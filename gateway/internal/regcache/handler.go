@@ -24,8 +24,11 @@ import (
 
 // Size and time limits.
 const (
-	MaxManifestBytes        = 4 << 20
-	DefaultMaxBlobBytes     = 10 << 30
+	MaxManifestBytes = 4 << 20
+	// MaxBlobBytes is the hard cap of one blob (task K2). A configured limit
+	// may lower it, never raise it.
+	MaxBlobBytes            = 8 << 30
+	DefaultMaxBlobBytes     = MaxBlobBytes
 	manifestTimeout         = 60 * time.Second
 	DefaultBlobFetchTimeout = 60 * time.Minute
 )
@@ -46,10 +49,10 @@ var manifestAccept = []string{
 }
 
 var (
-	errNotFound     = errors.New("not found upstream")
-	errUpstream     = errors.New("upstream error")
-	errMediaType    = errors.New("manifest media type not allowed")
-	errUnavailable  = errors.New("upstream unreachable and nothing cached")
+	errNotFound    = errors.New("not found upstream")
+	errUpstream    = errors.New("upstream error")
+	errMediaType   = errors.New("manifest media type not allowed")
+	errUnavailable = errors.New("upstream unreachable and nothing cached")
 )
 
 // Config of a Server.
@@ -60,7 +63,27 @@ type Config struct {
 	MaxBlobBytes     int64 // 0: DefaultMaxBlobBytes
 	BlobFetchTimeout time.Duration
 	Log              *slog.Logger
+	// MaxParallelFills bounds the blob downloads that run at once; 0 means
+	// DefaultMaxParallelFills.
+	MaxParallelFills int
+	// MinFreeBytes is the free space the cache volume keeps: a blob fill that
+	// would leave less is refused. 0 means DefaultMinFreeBytes.
+	MinFreeBytes int64
+	// FreeBytes reports the free space of the volume that holds a path; nil
+	// means FreeBytes of this package. Tests replace it.
+	FreeBytes func(string) (int64, error)
 }
+
+// Disk limits of the blob fills (review of K2, S1).
+const (
+	DefaultMaxParallelFills = 4
+	// DefaultMinFreeBytes is 10 GiB. Spec is silent; ADR 0007 refuses a run
+	// below 5 GB and pauses VMs below 2 GB, so the cache stops well above
+	// both and never pushes a running VM into them.
+	DefaultMinFreeBytes int64 = 10 << 30
+)
+
+var errNoSpace = errors.New("the cache volume is too full for this blob")
 
 // Server is the HTTP handler of the cache.
 type Server struct {
@@ -68,16 +91,23 @@ type Server struct {
 
 	mu      sync.Mutex
 	flights map[string]*flight
+	// reserved is the sum of the sizes the running fills expect, under mu.
+	reserved int64
+	slots    chan struct{}
 }
 
+// flight is one blob download and the requests that wait for it. The
+// download stops when the last of them hangs up.
 type flight struct {
-	done chan struct{}
-	err  error
+	done    chan struct{}
+	err     error // set before done is closed
+	waiters int   // under Server.mu
+	cancel  context.CancelFunc
 }
 
 // NewServer returns the handler.
 func NewServer(cfg Config) *Server {
-	if cfg.MaxBlobBytes <= 0 {
+	if cfg.MaxBlobBytes <= 0 || cfg.MaxBlobBytes > MaxBlobBytes {
 		cfg.MaxBlobBytes = DefaultMaxBlobBytes
 	}
 	if cfg.BlobFetchTimeout <= 0 {
@@ -86,7 +116,16 @@ func NewServer(cfg Config) *Server {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
-	return &Server{cfg: cfg, flights: map[string]*flight{}}
+	if cfg.MaxParallelFills <= 0 {
+		cfg.MaxParallelFills = DefaultMaxParallelFills
+	}
+	if cfg.MinFreeBytes <= 0 {
+		cfg.MinFreeBytes = DefaultMinFreeBytes
+	}
+	if cfg.FreeBytes == nil {
+		cfg.FreeBytes = FreeBytes
+	}
+	return &Server{cfg: cfg, flights: map[string]*flight{}, slots: make(chan struct{}, cfg.MaxParallelFills)}
 }
 
 type reqCountKey struct{}
@@ -129,52 +168,82 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, st *reqStat) {
 		return
 	}
 	p := r.URL.Path
-	switch {
-	case p == "/v2/" || p == "/v2":
+	switch p {
+	case "/v2/", "/v2":
 		w.Header().Set("Docker-Distribution-API-Version", "registry/2.0")
 		w.WriteHeader(http.StatusOK)
 		return
-	case p == "/_aviary/stats":
+	case "/_aviary/stats":
 		s.stats(w, r)
 		return
-	case !strings.HasPrefix(p, "/v2/"):
-		writeErr(w, http.StatusNotFound, "NOT_FOUND", "not found")
-		return
 	}
-	rest := p[len("/v2/"):]
-	mi := strings.LastIndex(rest, "/manifests/")
-	bi := strings.LastIndex(rest, "/blobs/")
-	var name, ref, kind string
+	repo, ref, kind, err := ParsePath(p)
 	switch {
-	case mi >= 0 && mi > bi:
-		name, ref, kind = rest[:mi], rest[mi+len("/manifests/"):], "manifest"
-	case bi >= 0:
-		name, ref, kind = rest[:bi], rest[bi+len("/blobs/"):], "blob"
-	default:
+	case errors.Is(err, errNoRoute):
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", "not found")
 		return
-	}
-	repo, err := NormalizeName(name)
-	if err != nil {
+	case errors.Is(err, ErrName):
 		st.result = "refused"
 		writeErr(w, http.StatusBadRequest, "NAME_INVALID", "invalid repository name")
 		return
-	}
-	if kind == "blob" {
-		if !ValidDigest(ref) {
-			st.result = "refused"
-			writeErr(w, http.StatusBadRequest, "DIGEST_INVALID", "invalid digest")
-			return
-		}
-		s.serveBlob(w, r, repo, ref, st)
+	case errors.Is(err, ErrDigest):
+		st.result = "refused"
+		writeErr(w, http.StatusBadRequest, "DIGEST_INVALID", "invalid digest")
 		return
-	}
-	if !ValidDigest(ref) && !ValidTag(ref) {
+	case err != nil:
 		st.result = "refused"
 		writeErr(w, http.StatusBadRequest, "MANIFEST_INVALID", "invalid reference")
 		return
 	}
+	if kind == KindBlob {
+		s.serveBlob(w, r, repo, ref, st)
+		return
+	}
 	s.serveManifest(w, r, repo, ref, st)
+}
+
+// The kinds of content ParsePath returns.
+const (
+	KindManifest = "manifest"
+	KindBlob     = "blob"
+)
+
+var errNoRoute = errors.New("no such route")
+
+// ParsePath reads "/v2/<name>/manifests/<ref>" or "/v2/<name>/blobs/<digest>".
+// It returns the normalized repository, the reference and the kind, or an
+// error: errNoRoute, ErrName, ErrDigest or ErrTag. Every part it returns has
+// passed its grammar, so a path built from it stays inside the cache.
+func ParsePath(p string) (repo, ref, kind string, err error) {
+	if !strings.HasPrefix(p, "/v2/") {
+		return "", "", "", errNoRoute
+	}
+	rest := p[len("/v2/"):]
+	mi := strings.LastIndex(rest, "/manifests/")
+	bi := strings.LastIndex(rest, "/blobs/")
+	var name string
+	switch {
+	case mi >= 0 && mi > bi:
+		name, ref, kind = rest[:mi], rest[mi+len("/manifests/"):], KindManifest
+	case bi >= 0:
+		name, ref, kind = rest[:bi], rest[bi+len("/blobs/"):], KindBlob
+	default:
+		return "", "", "", errNoRoute
+	}
+	repo, err = NormalizeName(name)
+	if err != nil {
+		return "", "", "", ErrName
+	}
+	if kind == KindBlob {
+		if !ValidDigest(ref) {
+			return "", "", "", ErrDigest
+		}
+		return repo, ref, kind, nil
+	}
+	if !ValidDigest(ref) && !ValidTag(ref) {
+		return "", "", "", ErrTag
+	}
+	return repo, ref, kind, nil
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
@@ -192,6 +261,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		"manifest_gets":     c.ManifestGets.Load(),
 		"blob_gets":         c.BlobGets.Load(),
 		"redirects":         c.RedirectFollow.Load(),
+		"probes":            c.Probes.Load(),
 	})
 }
 
@@ -217,6 +287,10 @@ func (s *Server) serveManifest(w http.ResponseWriter, r *http.Request, repo, ref
 func (s *Server) manifest(ctx context.Context, repo, ref string, st *reqStat) ([]byte, string, string, error) {
 	if ValidDigest(ref) {
 		if b, mt, err := s.cfg.Store.ReadManifest(ref); err == nil {
+			if err := s.confirm(ctx, KindManifest, repo, ref); err != nil {
+				st.result = "refused"
+				return nil, "", "", err
+			}
 			st.result = "hit"
 			return b, mt, ref, nil
 		}
@@ -243,6 +317,8 @@ func (s *Server) manifest(ctx context.Context, repo, ref string, st *reqStat) ([
 	if d != "" {
 		if b, mt, rerr := s.cfg.Store.ReadManifest(d); rerr == nil {
 			st.result = "hit"
+			// Upstream has just named d for this repository's tag.
+			_ = s.cfg.Store.AddManifestRepo(d, repo)
 			if d != cached {
 				_ = s.cfg.Store.SetTag(repo, ref, d)
 			}
@@ -300,8 +376,8 @@ func (s *Server) fetchManifest(ctx context.Context, repo, ref, want string) ([]b
 	case resp.ContentLength > MaxManifestBytes:
 		return nil, "", ErrTooLarge
 	}
-	mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if err != nil || !manifestTypes[mt] {
+	mt, ok := ManifestMediaType(resp.Header.Get("Content-Type"))
+	if !ok {
 		return nil, "", errMediaType
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxManifestBytes+1))
@@ -324,7 +400,48 @@ func (s *Server) fetchManifest(ctx context.Context, repo, ref, want string) ([]b
 	if err := s.cfg.Store.PutManifest(got, b, mt); err != nil {
 		return nil, "", err
 	}
+	if err := s.cfg.Store.AddManifestRepo(got, repo); err != nil {
+		return nil, "", err
+	}
 	return b, mt, nil
+}
+
+// confirm checks that repo may be served the cached content d of kind: the
+// repository is in the content's index, or one HEAD upstream says the
+// repository holds d, which is then recorded. Without it a digest learnt
+// from one repository would open the cached content to any other name.
+func (s *Server) confirm(ctx context.Context, kind, repo, d string) error {
+	path := "/v2/" + repo + "/blobs/" + d
+	has := s.cfg.Store.BlobHasRepo
+	add := s.cfg.Store.AddBlobRepo
+	var accept []string
+	if kind == KindManifest {
+		path = "/v2/" + repo + "/manifests/" + d
+		has, add, accept = s.cfg.Store.ManifestHasRepo, s.cfg.Store.AddManifestRepo, manifestAccept
+	}
+	if has(d, repo) {
+		return nil
+	}
+	s.cfg.Counters.Probes.Add(1)
+	ok, err := s.cfg.Upstream.Probe(ctx, repo, path, accept)
+	if err != nil {
+		return fmt.Errorf("%w: %v", errUnavailable, err)
+	}
+	if !ok {
+		return errNotFound
+	}
+	return add(d, repo)
+}
+
+// ManifestMediaType reads a Content-Type header and returns its media type
+// when it is one of the OCI or Docker v2 manifest types, the only ones the
+// cache stores or serves. Parameters are dropped.
+func ManifestMediaType(contentType string) (string, bool) {
+	mt, _, err := mime.ParseMediaType(contentType)
+	if err != nil || !manifestTypes[mt] {
+		return "", false
+	}
+	return mt, true
 }
 
 func digestOf(b []byte) string {
@@ -351,6 +468,18 @@ func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request, repo, d strin
 		}
 	}
 	defer func() { _ = f.Close() }()
+	// The blob may have been fetched for another repository, by this
+	// request's flight or long before.
+	ctx, cancel := context.WithTimeout(r.Context(), manifestTimeout)
+	err = s.confirm(ctx, KindBlob, repo, d)
+	cancel()
+	if err != nil {
+		if st.result == "hit" {
+			st.result = "refused"
+		}
+		s.fail(w, err, st)
+		return
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Docker-Content-Digest", d)
 	w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
@@ -361,38 +490,87 @@ func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request, repo, d strin
 }
 
 // fillBlob fetches a missing blob once, however many requests wait for it.
-// The download is detached from the first client, so its hang-up does not
-// fail the others.
+// The download runs on its own and goes on while at least one request waits
+// for it; when the last one hangs up it is cancelled, so an abandoned pull
+// does not go on filling the disk (review of K2, S1). At most
+// MaxParallelFills downloads run at once; the others wait for a slot.
 func (s *Server) fillBlob(ctx context.Context, repo, d string) error {
 	s.mu.Lock()
-	if f, ok := s.flights[d]; ok {
-		s.mu.Unlock()
-		select {
-		case <-f.done:
-			return f.err
-		case <-ctx.Done():
-			return ctx.Err()
+	f, ok := s.flights[d]
+	if !ok {
+		// A flight that ended between the caller's miss and this lock has
+		// already renamed the blob into place.
+		if fi, err := os.Stat(s.cfg.Store.blobPath(d)); err == nil && fi.Mode().IsRegular() {
+			s.mu.Unlock()
+			return nil
 		}
+		fctx, cancel := context.WithTimeout(context.Background(), s.cfg.BlobFetchTimeout)
+		f = &flight{done: make(chan struct{}), cancel: cancel}
+		s.flights[d] = f
+		go s.runFlight(fctx, f, repo, d)
 	}
-	// A flight that ended between the caller's miss and this lock has
-	// already renamed the blob into place.
-	if fi, err := os.Stat(s.cfg.Store.blobPath(d)); err == nil && fi.Mode().IsRegular() {
+	f.waiters++
+	s.mu.Unlock()
+	select {
+	case <-f.done:
+		return f.err
+	case <-ctx.Done():
+		s.mu.Lock()
+		f.waiters--
+		if f.waiters == 0 {
+			f.cancel()
+			// A request that comes later starts a new download.
+			if s.flights[d] == f {
+				delete(s.flights, d)
+			}
+		}
 		s.mu.Unlock()
-		return nil
+		return ctx.Err()
 	}
-	f := &flight{done: make(chan struct{})}
-	s.flights[d] = f
-	s.mu.Unlock()
+}
 
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.BlobFetchTimeout)
-	f.err = s.fetchBlob(fctx, repo, d)
-	cancel()
-
+func (s *Server) runFlight(ctx context.Context, f *flight, repo, d string) {
+	var err error
+	select {
+	case s.slots <- struct{}{}:
+		err = s.fetchBlob(ctx, repo, d)
+		<-s.slots
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	f.cancel()
 	s.mu.Lock()
-	delete(s.flights, d)
+	if s.flights[d] == f {
+		delete(s.flights, d)
+	}
 	s.mu.Unlock()
+	f.err = err
 	close(f.done)
-	return f.err
+}
+
+// reserve claims room for a blob of n bytes (n < 0: unknown, the blob limit
+// is claimed). It refuses when the volume's free space, less what running
+// fills already claimed and less n, would fall under MinFreeBytes. The
+// returned function gives the room back.
+func (s *Server) reserve(n int64) (func(), error) {
+	if n < 0 || n > s.cfg.MaxBlobBytes {
+		n = s.cfg.MaxBlobBytes
+	}
+	free, err := s.cfg.FreeBytes(s.cfg.Store.Root())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errNoSpace, err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if free-s.reserved-n < s.cfg.MinFreeBytes {
+		return nil, errNoSpace
+	}
+	s.reserved += n
+	return func() {
+		s.mu.Lock()
+		s.reserved -= n
+		s.mu.Unlock()
+	}, nil
 }
 
 func (s *Server) fetchBlob(ctx context.Context, repo, d string) error {
@@ -408,7 +586,18 @@ func (s *Server) fetchBlob(ctx context.Context, repo, d string) error {
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("%w: status %d", errUpstream, resp.StatusCode)
 	}
-	return s.cfg.Store.PutBlob(d, resp.Body, resp.ContentLength, s.cfg.MaxBlobBytes)
+	if resp.ContentLength > s.cfg.MaxBlobBytes {
+		return ErrTooLarge
+	}
+	release, err := s.reserve(resp.ContentLength)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := s.cfg.Store.PutBlob(d, resp.Body, resp.ContentLength, s.cfg.MaxBlobBytes); err != nil {
+		return err
+	}
+	return s.cfg.Store.AddBlobRepo(d, repo)
 }
 
 // ---- errors ----
@@ -417,6 +606,10 @@ func (s *Server) fail(w http.ResponseWriter, err error, st *reqStat) {
 	switch {
 	case errors.Is(err, errNotFound), errors.Is(err, fs.ErrNotExist):
 		writeErr(w, http.StatusNotFound, "MANIFEST_UNKNOWN", "not found")
+	case errors.Is(err, errNoSpace):
+		st.result += "/disk"
+		s.cfg.Log.Warn("disk", "err", err.Error())
+		writeErr(w, http.StatusInsufficientStorage, "UNAVAILABLE", "the Mac disk is too full")
 	default:
 		st.result += "/error"
 		s.cfg.Log.Warn("upstream", "err", err.Error())

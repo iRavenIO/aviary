@@ -368,6 +368,7 @@ func startPolicy(m wire.Start) policy.Policy {
 	p := policy.Policy{
 		Mode: policy.Mode(m.Mode), AgentRuleIDs: append([]string(nil), m.AgentRuleIDs...),
 		McpRuleIDs: append([]string(nil), m.McpRuleIDs...), LoopbackPorts: append([]int(nil), m.LoopbackPorts...),
+		RegistryPort: m.RegistryPort,
 	}
 	for _, r := range m.Policy.Rules {
 		p.Rules = append(p.Rules, policy.Rule{ID: r.ID, Protocol: r.Protocol, Host: r.Host, Port: r.Port})
@@ -384,6 +385,8 @@ func setModePolicy(start policy.Policy, m wire.SetMode) policy.Policy {
 	p := policy.Policy{
 		Mode: policy.Mode(m.Mode), McpRuleIDs: append([]string(nil), m.McpRuleIDs...),
 		LoopbackPorts: append([]int(nil), m.LoopbackPorts...),
+		// The registry forward comes with the start message only (task K2).
+		RegistryPort: start.RegistryPort,
 	}
 	agent := make(map[string]bool, len(m.AgentRules))
 	for _, r := range m.AgentRules {

@@ -136,7 +136,8 @@ func (st *stream) allowedBy(p policy.Policy) bool {
 	// in-flight check below then runs as allowlist on those rules. The Mac
 	// loopback forward (amendment C71) is no rule: Decide reads it from the
 	// policy as it is.
-	if !policy.IsLoopbackName(st.h.Name) {
+	// The registry forward (task K2) is no rule either.
+	if !policy.IsLoopbackName(st.h.Name) && !policy.IsRegistryName(st.h.Name) {
 		p = p.Effective()
 		p.Mode = policy.ModeAllowlist
 	}
@@ -268,6 +269,11 @@ func (st *stream) serveTLS(ic *idleConn, sni string) {
 	if policy.IsLoopbackName(sni) {
 		// Amendment C71: no leaf is minted for the forward's name.
 		st.end(wire.StatusReset, ReasonLoopbackPlainOnly)
+		return
+	}
+	if policy.IsRegistryName(sni) {
+		// Task K2: nor for the registry forward's name.
+		st.end(wire.StatusReset, ReasonRegistryPlainOnly)
 		return
 	}
 	if _, addr, err := policy.CanonicalHost(sni); err != nil || addr.IsValid() {

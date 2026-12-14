@@ -97,6 +97,64 @@ func IsLoopbackName(rawHost string) bool {
 	return err == nil && host == LoopbackName
 }
 
+// RegistryName is the VM-side name of the Mac registry cache, av-registry
+// (task K2). A plain http GET or HEAD to RegistryName on port RegistryVMPort
+// goes to 127.0.0.1:Policy.RegistryPort on the Mac, and only while the run's
+// policy allows RegistryUpstreamHost for the same request: the cache fetches
+// from the Mac, so a run must not reach through it a registry its own policy
+// refuses. No rule ever matches the name, in any mode, and a rule that names
+// it is refused (Validate), so only that path can allow it.
+const RegistryName = "registry.aviary.internal"
+
+// RegistryVMPort is the one port of RegistryName. Spec is silent: plain
+// HTTP on the default port, as the image's mirror setting names it.
+const RegistryVMPort = 80
+
+// RegistryUpstreamHost is the registry the cache fetches from. The forward is
+// open only when the policy allows this host for the request.
+const RegistryUpstreamHost = "registry-1.docker.io"
+
+// RegistryTokenHost is the one host the cache fetches anonymous tokens from.
+const RegistryTokenHost = "auth.docker.io"
+
+// RegistryBlobHosts are the only hosts the cache follows a blob redirect to.
+// SK-1 saw production.cloudfront.docker.com in a real pull from a VM; SK-2's
+// notes name Docker Hub's Cloudflare host. A host Docker Hub adds later is
+// refused until it is listed here (review of K2, B2).
+var RegistryBlobHosts = []string{"production.cloudflare.docker.com", "production.cloudfront.docker.com"}
+
+// RegistryHosts returns every host the cache may contact. The forward is
+// open only when the run's policy allows each of them.
+func RegistryHosts() []string {
+	return append([]string{RegistryUpstreamHost, RegistryTokenHost}, RegistryBlobHosts...)
+}
+
+// RegistryRuleID is the rule id a decision for the registry forward carries.
+// It is reserved like LoopbackRulePrefix: a rule whose id starts with it is
+// refused.
+const RegistryRuleID = "mac-registry"
+
+// IsRegistryName reports whether the canonical form of rawHost is RegistryName.
+func IsRegistryName(rawHost string) bool {
+	host, _, err := CanonicalHost(rawHost)
+	return err == nil && host == RegistryName
+}
+
+// IsReservedRuleID reports whether a rule of the config or the agent may not
+// carry id: the ids of the Mac loopback forward and of the registry forward.
+func IsReservedRuleID(id string) bool {
+	return strings.HasPrefix(id, LoopbackRulePrefix) || strings.HasPrefix(id, RegistryRuleID)
+}
+
+// NamesReservedHost reports whether the host pattern of a rule names
+// RegistryName, exactly or by a wildcard. Such a rule is refused, so no rule
+// can pass for the registry forward. A pattern that cannot be read is false:
+// Validate reports it on its own.
+func NamesReservedHost(pattern string) bool {
+	hp, err := parseHostPattern(pattern)
+	return err == nil && hp.matchRule(RegistryName)
+}
+
 // Rule protocols of spec 10.4.
 const (
 	ProtocolHTTP = "http"
@@ -178,6 +236,10 @@ type Policy struct {
 	// LoopbackPorts are the Mac loopback ports the forward may reach. Only
 	// ModeAgentMcp reads them. Never written after the policy is made.
 	LoopbackPorts []int
+	// RegistryPort is the Mac loopback port of av-registry, or 0 when the
+	// registry forward is off (task K2). It comes with the start message and
+	// holds in every mode; a mode change keeps it.
+	RegistryPort int
 }
 
 // loopbackPortListed reports whether p forwards port to the Mac loopback.
@@ -271,6 +333,8 @@ const (
 	ReasonCleartext       Reason = "credential rule needs https"
 	ReasonLoopback        Reason = "Mac loopback forward"
 	ReasonLoopbackDenied  Reason = "Mac loopback forward not allowed"
+	ReasonRegistry        Reason = "Mac registry cache"
+	ReasonRegistryDenied  Reason = "Mac registry cache not allowed"
 )
 
 // Decision is the result of Decide.
@@ -360,6 +424,9 @@ func Decide(p Policy, req Request) Decision {
 	}
 	if host == LoopbackName {
 		return decideLoopback(forward, deny, req)
+	}
+	if host == RegistryName {
+		return decideRegistry(forward, deny, req)
 	}
 	if isBlockedName(host) {
 		d := block(ReasonBlockedName, host)
@@ -492,6 +559,11 @@ func decideLoopback(p Policy, deny []hostPattern, req Request) Decision {
 	if req.Scheme != "http" {
 		return refuse("plain HTTP only")
 	}
+	// The registry cache is reached only through RegistryName, whose check
+	// covers the registry hosts (review of K2, S2).
+	if p.RegistryPort > 0 && req.Port == p.RegistryPort {
+		return refuse(fmt.Sprintf("port %d is the registry cache", req.Port))
+	}
 	if !p.loopbackPortListed(req.Port) {
 		return refuse(fmt.Sprintf("port %d is not forwarded", req.Port))
 	}
@@ -515,6 +587,91 @@ func decideLoopback(p Policy, deny []hostPattern, req Request) Decision {
 		Allowed: true, Reason: ReasonLoopback, RuleID: LoopbackRuleID(req.Port),
 		MaxRequestBytes: DefaultMaxRequestBytes, Host: LoopbackName, Path: path,
 	}
+}
+
+// decideRegistry decides a request to RegistryName (task K2). It is allowed
+// only when the registry forward is on, over plain http on RegistryVMPort, for
+// GET or HEAD with no body and no upgrade, and only when the same request to
+// RegistryUpstreamHost over https would be allowed by p in its own mode. The
+// answer to a refusal is the proxy's usual 403; the client then falls back to
+// the registry itself, which the policy judges as any other host.
+func decideRegistry(p Policy, deny []hostPattern, req Request) Decision {
+	refuse := func(why string) Decision {
+		d := block(ReasonRegistryDenied, why)
+		d.Host = RegistryName
+		return d
+	}
+	for _, hp := range deny {
+		if hp.matchDeny(RegistryName) {
+			d := block(ReasonDenied, hp.String())
+			d.Host = RegistryName
+			return d
+		}
+	}
+	if p.RegistryPort <= 0 {
+		return refuse("the registry cache is off")
+	}
+	if req.Scheme != "http" {
+		return refuse("plain HTTP only")
+	}
+	if req.Port != RegistryVMPort {
+		return refuse(fmt.Sprintf("port %d is not the registry port", req.Port))
+	}
+	if req.Method != "GET" && req.Method != "HEAD" {
+		return refuse("read only")
+	}
+	if req.WebSocket {
+		return refuse("no upgrade")
+	}
+	path, _, err := CanonicalPath(req.Path)
+	if err != nil {
+		d := block(ReasonBadPath, err.Error())
+		d.Host = RegistryName
+		return d
+	}
+	if req.BodyBytes != UnknownBodyBytes && req.BodyBytes != 0 {
+		d := block(ReasonBodyTooLarge, "a read has no body")
+		d.Host = RegistryName
+		d.Path = path
+		return d
+	}
+	// Only the registry API; not the helper's own pages (review of K2, N4).
+	if bare, _, _ := strings.Cut(path, "?"); bare != "/v2" && !strings.HasPrefix(bare, "/v2/") {
+		return refuse("registry API paths only")
+	}
+	// The cache is shared and cannot know the run's policy, so every host it
+	// may contact must be allowed here, and none always-blocked (review of
+	// K2, B2): the registry for this request, the token service and each
+	// pinned blob host.
+	up := p
+	up.RegistryPort = 0
+	checks := []Request{{Scheme: "https", Host: RegistryUpstreamHost, Port: 443, Method: req.Method, Path: path}}
+	checks = append(checks, Request{Scheme: "https", Host: RegistryTokenHost, Port: 443, Method: "GET", Path: "/token"})
+	for _, h := range RegistryBlobHosts {
+		checks = append(checks, Request{Scheme: "https", Host: h, Port: 443, Method: "GET", Path: "/"})
+	}
+	for _, c := range checks {
+		if !Decide(up, c).Allowed {
+			return refuse("the run's policy does not allow " + c.Host)
+		}
+	}
+	return Decision{
+		Allowed: true, Reason: ReasonRegistry, RuleID: RegistryRuleID,
+		MaxRequestBytes: 0, Host: RegistryName, Path: path,
+	}
+}
+
+// registryAllowed reports whether p could let a request through the registry
+// forward: the forward is on and a plain GET of the API root of
+// RegistryUpstreamHost would be allowed. It is a hint for a stream or a name,
+// not a decision; Decide decides each request.
+func registryAllowed(p Policy) bool {
+	if p.RegistryPort <= 0 || !ValidMode(p.Mode) {
+		return false
+	}
+	return Decide(p, Request{
+		Scheme: "http", Host: RegistryName, Port: RegistryVMPort, Method: "GET", Path: "/v2/",
+	}).Allowed
 }
 
 type matchResult int
@@ -653,6 +810,9 @@ func HostMayBeAllowed(p Policy, scheme, rawHost string, port int) bool {
 	if host == LoopbackName {
 		return scheme == "http" && forward.loopbackPortListed(port)
 	}
+	if host == RegistryName {
+		return scheme == "http" && port == RegistryVMPort && registryAllowed(forward)
+	}
 	for _, d := range p.Deny {
 		hp, err := parseHostPattern(d)
 		if err != nil || hp.matchDeny(host) {
@@ -703,6 +863,9 @@ func HostNamed(p Policy, rawHost string) bool {
 	if host == LoopbackName {
 		return p.Mode == ModeAgentMcp && len(p.LoopbackPorts) > 0
 	}
+	if host == RegistryName {
+		return registryAllowed(p)
+	}
 	p = p.Effective()
 	if p.Mode == ModeOpen {
 		return true
@@ -736,6 +899,12 @@ func Validate(p Policy) []error {
 			out = append(out, fmt.Errorf("loopback port %d is out of range or repeats", port))
 		}
 		seen[port] = true
+		if p.RegistryPort != 0 && port == p.RegistryPort {
+			out = append(out, fmt.Errorf("loopback port %d is the registry port", port))
+		}
+	}
+	if p.RegistryPort != 0 && (p.RegistryPort < MinLoopbackPort || p.RegistryPort > 65535) {
+		out = append(out, fmt.Errorf("registry port %d is out of range", p.RegistryPort))
 	}
 	for _, d := range p.Deny {
 		if _, err := parseHostPattern(d); err != nil {
@@ -748,8 +917,11 @@ func Validate(p Policy) []error {
 		}
 	}
 	for _, r := range p.Rules {
-		if strings.HasPrefix(r.ID, LoopbackRulePrefix) {
-			out = append(out, fmt.Errorf("rule %q: the id prefix %s is reserved", r.ID, LoopbackRulePrefix))
+		if IsReservedRuleID(r.ID) {
+			out = append(out, fmt.Errorf("rule %q: the id prefixes %s and %s are reserved", r.ID, LoopbackRulePrefix, RegistryRuleID))
+		}
+		if NamesReservedHost(r.Host) {
+			out = append(out, fmt.Errorf("rule %q: the host %s is reserved", r.ID, RegistryName))
 		}
 		if _, err := parseHostPattern(r.Host); err != nil {
 			out = append(out, fmt.Errorf("rule %q host: %w", r.ID, err))

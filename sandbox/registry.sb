@@ -1,0 +1,112 @@
+;; Sandbox profile of av-registry, the pull-through registry cache on the Mac
+;; (task K2). One cache serves every run; the gateway forwards a run's
+;; requests to it only when the run's policy allows the registry.
+;;
+;; av-registry listens on plain HTTP on a loopback address, fetches missing
+;; manifests and blobs from the registry over HTTPS, checks the registry's
+;; certificate against the system roots, and keeps what it fetched in its
+;; cache folder. It may read and write that folder only, start no process and
+;; reach no service of this Mac.
+;;
+;; aviaryd starts it as:
+;;   sandbox-exec -D HELPER=<path of av-registry>
+;;     -D HELPER_DIR=<folder that holds av-registry>
+;;     -D CACHE_ROOT=<the registry-cache folder> -f registry.sb <HELPER>
+;;     -root <CACHE_ROOT> -listen 127.0.0.1:<port>
+;; All three must be real paths: the profile compares paths after symlinks
+;; are resolved.
+;;
+;; Tested on macOS 27.2 by tests/security/sandbox-registry.sh.
+
+(version 1)
+
+;; Everything not allowed below is refused with EPERM.
+(deny default)
+
+;; ---- Shared base: the same in netstack.sb, proxy.sb, injector.sb and
+;; ---- imagebuilder.sb. It is what a Go binary needs to start on macOS.
+
+;; sandbox-exec applies the profile first and then executes the helper, so
+;; the helper's own file is the one program this profile lets it start.
+(allow process-exec (literal (param "HELPER")))
+;; dyld maps the helper's file.
+(allow file-read* (literal (param "HELPER")))
+;; dyld on macOS 27 opens the root folder at start and aborts the process
+;; when it cannot. This allows listing the names in "/" and nothing below it.
+(allow file-read-data (literal "/"))
+;; The system libraries and the dyld shared cache. The kernel maps the
+;; cache, so a Go binary starts without these on macOS 27.2.1; they are kept
+;; read-only so a later dyld that checks the files still starts. They hold
+;; no user data.
+(allow file-read*
+  (subpath "/usr/lib")
+  (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Library/dyld"))
+;; The kernel settings the Go runtime and libSystem read at start: page size
+;; and processor count (the runtime stops without them), the CPU feature
+;; flags (atomics, SHA and the constant-time mode used by crypto), the open
+;; file limit, and the OS version and boot settings libSystem checks.
+(allow sysctl-read
+  (sysctl-name
+    "hw.pagesize" "hw.pagesize_compat" "hw.ncpu" "hw.activecpu"
+    "hw.logicalcpu" "hw.logicalcpu_max" "hw.ephemeral_storage"
+    "kern.osrelease" "kern.osproductversion" "kern.osvariant_status"
+    "kern.iossupportversion" "kern.bootargs" "kern.maxfilesperproc"
+    "security.mac.lockdown_mode_state")
+  (sysctl-name-prefix "hw.optional."))
+;; /dev/null and /dev/urandom, read only. Go's crypto/rand uses getentropy,
+;; which needs no file; /dev/urandom stays readable for libraries that open
+;; it. A descriptor aviaryd passes in (standard error included) was opened
+;; before the profile applied and is not checked again.
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
+
+;; ---- End of the shared base.
+
+;; ---- Files.
+
+;; The cache folder: read and write, below it only (blobs, manifests, tags,
+;; their indexes and the partial downloads in tmp/).
+(allow file-read* file-write* (subpath (param "CACHE_ROOT")))
+
+;; ---- The listening socket.
+
+;; One TCP listener on a loopback address; av-registry refuses any other
+;; listen address itself. Inbound connections on loopback only.
+(allow network-bind (local tcp "localhost:*"))
+(allow network-inbound (local tcp "localhost:*"))
+
+;; ---- Outbound TCP.
+
+;; HTTPS only, to any host: the registry, its token service and the host its
+;; blob redirects name (checked by the helper's redirect rule). Port 443 only.
+;; No UDP: names resolve through mDNSResponder below.
+(allow network-outbound (remote tcp "*:443"))
+;; Never this Mac itself (review C-4): no service of the Mac is reachable
+;; through the cache.
+(deny network-outbound (remote tcp "localhost:*"))
+
+;; ---- Name resolution.
+
+;; Go resolves through libSystem, which asks mDNSResponder over its Unix
+;; socket. Opening it by its usual name resolves the /var symlink, which
+;; needs the metadata of /var.
+(allow network-outbound
+  (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+(allow file-read-metadata (literal "/var"))
+
+;; ---- Certificate trust.
+
+;; As in injector.sb: the platform verifier asks the trust daemon over Mach
+;; and needs to list the folder that holds the helper (the folder itself
+;; only), and the system certificate stores are read only. The keychains in
+;; /Library/Keychains, which can hold secrets, are not included.
+(allow mach-lookup (global-name "com.apple.trustd.agent" "com.apple.trustd"))
+(allow file-read* (literal (param "HELPER_DIR")))
+(allow file-read*
+  (subpath "/System/Library/Keychains")
+  (subpath "/System/Library/Security"))
+
+;; Stated for the reader; the default rule already refuses them. No file
+;; write outside the cache, no fork and no exec beyond the helper itself.
+(deny process-fork)

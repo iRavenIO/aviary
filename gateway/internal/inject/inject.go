@@ -449,6 +449,7 @@ func policyFromStart(m wire.Start, allow []netip.Prefix) (policy.Policy, error) 
 	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
 	p.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
 	p.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
+	p.RegistryPort = m.RegistryPort
 	fromStart, err := netcheck.ParseAllowPrivate(m.Policy.AllowPrivate)
 	if err != nil || !slices.Equal(fromStart, allow) {
 		return policy.Policy{}, fmt.Errorf("%w: policy.allowPrivate differs from the injector config", ErrControlFrame)
@@ -578,6 +579,10 @@ func (s *Server) setMode(m wire.SetMode) error {
 	// av-proxy; otherwise the switch is refused.
 	if id := policy.MissingRuleID(rules, m.McpRuleIDs); id != "" {
 		return fmt.Errorf("mcp rule %s is not in the policy", id)
+	}
+	// Review of K2, S2: the registry cache is never a loopback-forward port.
+	if old.pol.RegistryPort != 0 && slices.Contains(m.LoopbackPorts, old.pol.RegistryPort) {
+		return fmt.Errorf("loopback port %d is the registry port", old.pol.RegistryPort)
 	}
 	want := policy.Policy{McpRuleIDs: m.McpRuleIDs, LoopbackPorts: m.LoopbackPorts}
 	if string(old.pol.Mode) == m.Mode && (m.Mode != wire.ModeAgentMcp || policy.SameMcp(old.pol, want)) {

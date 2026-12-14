@@ -26,6 +26,10 @@ func TestFlags(t *testing.T) {
 	if code := run([]string{"-root", t.TempDir(), "extra"}, io.Discard, io.Discard, nil); code != 2 {
 		t.Fatalf("positional: exit %d", code)
 	}
+	// Negative (task K2): one blob is capped at 8 GiB; the flag may not raise it.
+	if code := run([]string{"-root", t.TempDir(), "-max-blob-bytes", "8589934593"}, io.Discard, io.Discard, nil); code != 2 {
+		t.Fatalf("blob limit over the cap: exit %d", code)
+	}
 }
 
 func TestServesAndStops(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,6 +93,9 @@ const (
 	// ReasonLoopbackPlainOnly: the Mac loopback forward takes plain HTTP
 	// only (amendment C71), so a TLS stream to its name is reset.
 	ReasonLoopbackPlainOnly = "the Mac loopback forward takes plain HTTP only"
+	// ReasonRegistryPlainOnly: the Mac registry cache forward (task K2) takes
+	// plain HTTP only, so no leaf is minted for its name.
+	ReasonRegistryPlainOnly = "the Mac registry cache forward takes plain HTTP only"
 	ReasonTooManyStreams    = "too many open streams"
 	ReasonPlaceholder       = "placeholder sent to a host whose rule names no credential"
 	ReasonHeaderTimeout     = "request head not read in time"
@@ -382,6 +386,7 @@ func policyFromStart(m wire.Start) (*policy.Policy, error) {
 	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
 	p.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
 	p.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
+	p.RegistryPort = m.RegistryPort
 	for _, c := range m.Policy.AllowPrivate {
 		pr, err := netip.ParsePrefix(c)
 		if err != nil {
@@ -521,6 +526,10 @@ func (s *Server) setMode(m wire.SetMode) error {
 	// the swap, or the switch is refused and the helper stops (fail closed).
 	if id := policy.MissingRuleID(rules, m.McpRuleIDs); id != "" {
 		return fmt.Errorf("mcp rule %s is not in the policy", id)
+	}
+	// Review of K2, S2: the registry cache is never a loopback-forward port.
+	if old.RegistryPort != 0 && slices.Contains(m.LoopbackPorts, old.RegistryPort) {
+		return fmt.Errorf("loopback port %d is the registry port", old.RegistryPort)
 	}
 	want := policy.Policy{McpRuleIDs: m.McpRuleIDs, LoopbackPorts: m.LoopbackPorts}
 	if string(old.Mode) == m.Mode && (m.Mode != wire.ModeAgentMcp || policy.SameMcp(*old, want)) {

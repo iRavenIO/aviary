@@ -9,16 +9,19 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 )
 
 // Docker Hub defaults of the spike. The upstream is fixed; only tests change it.
 const (
-	DefaultUpstream = "https://registry-1.docker.io"
-	DefaultRealm    = "https://auth.docker.io/token"
+	DefaultUpstream = "https://" + policy.RegistryUpstreamHost
+	DefaultRealm    = "https://" + policy.RegistryTokenHost + "/token"
 	maxTokenBody    = 64 << 10
 	maxRedirects    = 5
 )
@@ -38,6 +41,7 @@ type Counters struct {
 	ManifestGets   atomic.Int64
 	BlobGets       atomic.Int64
 	RedirectFollow atomic.Int64
+	Probes         atomic.Int64 // HEADs that confirm a repository holds cached content
 }
 
 // UpstreamConfig names the registry, the one auth realm accepted, and which
@@ -50,15 +54,16 @@ type UpstreamConfig struct {
 	Transport       http.RoundTripper // nil: a transport with timeouts
 }
 
-// DockerRedirect allows an https target under docker.com or docker.io, where
-// Docker Hub sends blob downloads (production.cloudflare.docker.com and
-// similar). Spec is silent: K2 replaces this with the run's allow list.
+// DockerRedirect allows an https target on port 443 whose host is one of the
+// pinned blob hosts, policy.RegistryBlobHosts, exactly. The gateway opens the
+// forward only when the run's policy allows each of those hosts, so the cache
+// never follows a redirect to a host the run's policy does not allow (review
+// of K2, B2).
 func DockerRedirect(u *url.URL) bool {
-	if u.Scheme != "https" || u.Port() != "" && u.Port() != "443" {
+	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" && u.Port() != "443" {
 		return false
 	}
-	h := strings.ToLower(u.Hostname())
-	return strings.HasSuffix(h, ".docker.com") || strings.HasSuffix(h, ".docker.io")
+	return slices.Contains(policy.RegistryBlobHosts, u.Hostname())
 }
 
 // Upstream fetches from one registry with the anonymous token flow.
@@ -112,6 +117,38 @@ func scopeFor(repo string) string { return "repository:" + repo + ":pull" }
 // retries once. On a redirect it follows to an allowed host without the
 // Authorization header. The caller closes the body.
 func (u *Upstream) Do(ctx context.Context, method, repo, path string, accept []string) (*http.Response, error) {
+	resp, err := u.authed(ctx, method, repo, path, accept)
+	if err != nil {
+		return nil, err
+	}
+	return u.follow(ctx, method, resp, accept)
+}
+
+// Probe sends one HEAD for repo to the registry path and reports whether the
+// registry holds it there: a 200, or a redirect with a Location, which the
+// registry sends only for content it would serve. The redirect is not
+// followed, so a probe never reaches another host. A 404 is false with no
+// error; any other answer is an error.
+func (u *Upstream) Probe(ctx context.Context, repo, path string, accept []string) (bool, error) {
+	resp, err := u.authed(ctx, http.MethodHead, repo, path, accept)
+	if err != nil {
+		return false, err
+	}
+	drain(resp)
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		return true, nil
+	case isRedirect(resp.StatusCode) && resp.Header.Get("Location") != "":
+		return true, nil
+	case resp.StatusCode == http.StatusNotFound:
+		return false, nil
+	}
+	return false, fmt.Errorf("%w: probe status %d", errUpstream, resp.StatusCode)
+}
+
+// authed sends one request to the registry and answers a Bearer challenge
+// once. It does not follow a redirect.
+func (u *Upstream) authed(ctx context.Context, method, repo, path string, accept []string) (*http.Response, error) {
 	scope := scopeFor(repo)
 	target := u.cfg.Base + path
 	resp, err := u.send(ctx, method, target, accept, u.cachedToken(scope))
@@ -134,7 +171,7 @@ func (u *Upstream) Do(ctx context.Context, method, repo, path string, accept []s
 			return nil, ErrAuth
 		}
 	}
-	return u.follow(ctx, method, resp, accept)
+	return resp, nil
 }
 
 // follow walks redirects by hand. The bearer token belongs to the registry

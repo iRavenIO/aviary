@@ -30,9 +30,16 @@ type fake struct {
 	redirectTo string            // base URL a blob GET is redirected to
 	shortBy    int               // announce this many more bytes than sent
 	hold       chan struct{}     // when set, blob GETs wait for it
+	// owners, when set, limits each blob to the repositories listed for
+	// it ("repo@digest"); another repository gets 404.
+	owners map[string]bool
 
 	down         atomic.Bool
 	blobGets     atomic.Int64
+	blobHeads    atomic.Int64
+	inflight     atomic.Int64 // blob GETs being answered
+	maxInflight  atomic.Int64
+	cancelled    atomic.Int64 // blob GETs the cache hung up on
 	manifestGets atomic.Int64
 	heads        atomic.Int64
 	tokens       atomic.Int64
@@ -84,6 +91,9 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			d = f.tags[repo+":"+ref]
 		}
 		b, ok := f.manifests[d]
+		if f.owners != nil && ValidDigest(ref) && !f.owners[repo+"@"+ref] {
+			ok = false
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -101,7 +111,15 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if i := strings.LastIndex(rest, "/blobs/"); i >= 0 {
 		d := rest[i+len("/blobs/"):]
-		f.blobGets.Add(1)
+		if r.Method == http.MethodHead {
+			f.blobHeads.Add(1)
+		} else {
+			f.blobGets.Add(1)
+		}
+		if f.owners != nil && !f.owners[rest[:i]+"@"+d] {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		if f.redirectTo != "" {
 			w.Header().Set("Location", f.redirectTo+"/cdn/"+d+"?sig=x")
 			w.WriteHeader(http.StatusTemporaryRedirect)
@@ -114,9 +132,22 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		hold := f.hold
 		f.mu.Unlock()
-		if hold != nil {
-			<-hold
+		for n := f.inflight.Add(1); ; {
+			if m := f.maxInflight.Load(); n <= m || f.maxInflight.CompareAndSwap(m, n) {
+				break
+			}
 		}
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				f.inflight.Add(-1)
+				f.cancelled.Add(1)
+				f.mu.Lock()
+				return
+			}
+		}
+		f.inflight.Add(-1)
 		f.mu.Lock()
 		w.Header().Set("Content-Length", strconv.Itoa(len(b)+f.shortBy))
 		_, _ = w.Write(b)
@@ -174,7 +205,8 @@ func newEnv(t *testing.T, f *fake, cdnHost string, maxBlob int64) *env {
 			return cdnHost != "" && u.Host == cdnHost
 		},
 	}, c)
-	s := NewServer(Config{Store: st, Upstream: up, Counters: c, MaxBlobBytes: maxBlob})
+	s := NewServer(Config{Store: st, Upstream: up, Counters: c, MaxBlobBytes: maxBlob,
+		FreeBytes: func(string) (int64, error) { return 1 << 50, nil }})
 	return &env{s: s, c: c, root: root, parent: parent, allowCDN: cdnHost}
 }
 
@@ -395,11 +427,16 @@ func TestRedirectToOtherHostRefused(t *testing.T) {
 
 func TestDockerRedirect(t *testing.T) {
 	for raw, want := range map[string]bool{
-		"https://production.cloudflare.docker.com/x":   true,
-		"https://registry-1.docker.io/x":               true,
-		"http://production.cloudflare.docker.com/x":    false,
-		"https://docker.com.evil.test/x":               false,
-		"https://evildocker.com/x":                     false,
+		"https://production.cloudflare.docker.com/x":    true,
+		"https://production.cloudfront.docker.com/x":    true,
+		"https://PRODUCTION.cloudflare.docker.com/x":    false,
+		"https://registry-1.docker.io/x":                false,
+		"https://other.docker.com/x":                    false,
+		"https://x.production.cloudflare.docker.com/x":  false,
+		"https://u@production.cloudflare.docker.com/x":  false,
+		"http://production.cloudflare.docker.com/x":     false,
+		"https://docker.com.evil.test/x":                false,
+		"https://evildocker.com/x":                      false,
 		"https://production.cloudflare.docker.com:8443": false,
 	} {
 		u, _ := url.Parse(raw)
@@ -585,17 +622,17 @@ func TestParseChallenge(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	for in, want := range map[string]string{
-		"python":            "library/python",
-		"library/python":    "library/python",
-		"a.b/c__d/e-f---g":  "a.b/c__d/e-f---g",
-		"..":                "",
-		"a/../b":            "",
-		"a//b":              "",
-		"a/":                "",
-		"A":                 "",
-		"a/_tags":           "",
-		"a..b":              "",
-		"":                  "",
+		"python":           "library/python",
+		"library/python":   "library/python",
+		"a.b/c__d/e-f---g": "a.b/c__d/e-f---g",
+		"..":               "",
+		"a/../b":           "",
+		"a//b":             "",
+		"a/":               "",
+		"A":                "",
+		"a/_tags":          "",
+		"a..b":             "",
+		"":                 "",
 	} {
 		got, err := NormalizeName(in)
 		if (err != nil) != (want == "") || got != want {

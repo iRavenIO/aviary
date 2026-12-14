@@ -279,6 +279,9 @@ func (ex *exchange) dial(req *httpcanon.Request) (net.Conn, string, int) {
 	if policy.IsLoopbackName(req.Host) {
 		return ex.dialLoopback(ctx, req)
 	}
+	if policy.IsRegistryName(req.Host) {
+		return ex.dialRegistry(ctx, req)
+	}
 	addr := net.JoinHostPort(req.Host, strconv.Itoa(req.Port))
 	raw, err := s.dialUpstream(ctx, req.Host, strconv.Itoa(req.Port), addr)
 	if err != nil {
@@ -340,6 +343,27 @@ func (ex *exchange) dialLoopback(ctx context.Context, req *httpcanon.Request) (n
 		return nil, ReasonDecisionDiffers, http.StatusForbidden
 	}
 	return conn, "", 0
+}
+
+// dialRegistry connects the Mac registry cache forward (task K2) to
+// 127.0.0.1 on the policy's registry port. Decide has already allowed the
+// request; this is the second check, so no other path reaches the cache. It
+// never resolves a name and never takes another address.
+func (ex *exchange) dialRegistry(ctx context.Context, req *httpcanon.Request) (net.Conn, string, int) {
+	port := ex.s.st.Load().pol.RegistryPort
+	if req.Scheme != "http" || req.Port != policy.RegistryVMPort || ex.rec.RuleID != policy.RegistryRuleID ||
+		port < policy.MinLoopbackPort || port > 65535 {
+		return nil, ReasonDecisionDiffers, http.StatusForbidden
+	}
+	target := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port))
+	var d net.Dialer
+	raw, err := d.DialContext(ctx, "tcp4", target.String())
+	if err != nil {
+		ex.s.log.Info("registry forward dial failed", "reason", err.Error())
+		return nil, ReasonUpstreamDial, http.StatusBadGateway
+	}
+	ex.rec.Address = target.Addr().String()
+	return raw, "", 0
 }
 
 // relayWebSocket relays frames both ways after a 101 answer. A frame from

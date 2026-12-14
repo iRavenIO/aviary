@@ -9,20 +9,26 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Layout under the root (each path part from a request is checked first):
 //
 //	blobs/sha256/<hex>                   blob bytes
+//	blobs/sha256/<hex>.repos             repositories that hold the blob
 //	manifests/sha256/<hex>               manifest bytes
 //	manifests/sha256/<hex>.type          its media type
+//	manifests/sha256/<hex>.repos         repositories that hold the manifest
 //	tags/<repo>/_tags/<tag>              "sha256:<hex>" of the tag's manifest
 //	tmp/                                 partial downloads, same file system
 //
 // "_tags" cannot be a repository component (a component starts with
 // [a-z0-9]), so a repository folder and a tag file never collide. The file
-// mtime is the last-used time.
+// mtime is the last-used time. A ".repos" file lists, one per line, the
+// repositories the content was fetched for or that upstream confirmed hold it
+// (task K2): content is served for a repository only when it is listed, so a
+// digest learnt from one repository never opens another one's content.
 
 // ErrDigestMismatch is returned when content does not hash to its digest.
 var (
@@ -31,9 +37,18 @@ var (
 	ErrTruncated      = errors.New("content shorter than announced")
 )
 
+// MaxReposPerEntry bounds a ".repos" file. Spec is silent: past the bound a
+// further repository is not recorded, so it is checked upstream on each use.
+const MaxReposPerEntry = 256
+
+// maxReposFileBytes bounds what is read of a ".repos" file.
+const maxReposFileBytes = MaxReposPerEntry * (MaxNameLength + 1)
+
 // Store is the folder of the cache.
 type Store struct {
 	root string
+	// reposMu orders the read-modify-write of the ".repos" files.
+	reposMu sync.Mutex
 }
 
 // OpenStore makes the folders under root (mode 0700) and removes stale
@@ -144,12 +159,17 @@ func (s *Store) put(final, d string, r io.Reader, want, limit int64) error {
 	return nil
 }
 
-// ReadManifest returns a cached manifest and its media type.
+// ReadManifest returns a cached manifest and its media type. The bytes are
+// hashed again and the type checked again before they are returned, so a
+// file changed on disk is never served (a manifest is at most 4 MiB).
 func (s *Store) ReadManifest(d string) ([]byte, string, error) {
 	p := s.manifestPath(d)
-	mt, err := os.ReadFile(p + ".type")
+	mt, err := readSmall(p+".type", 256)
 	if err != nil {
 		return nil, "", err
+	}
+	if !manifestTypes[string(mt)] {
+		return nil, "", errMediaType
 	}
 	f, _, err := openUsed(p)
 	if err != nil {
@@ -160,7 +180,91 @@ func (s *Store) ReadManifest(d string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if len(b) > MaxManifestBytes {
+		return nil, "", ErrTooLarge
+	}
+	if digestOf(b) != d {
+		return nil, "", ErrDigestMismatch
+	}
 	return b, string(mt), nil
+}
+
+// readSmall reads a regular file of at most limit bytes.
+func readSmall(p string, limit int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file: %s", p)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, ErrTooLarge
+	}
+	return b, nil
+}
+
+// BlobHasRepo reports whether repo is recorded for the cached blob d.
+func (s *Store) BlobHasRepo(d, repo string) bool { return s.hasRepo(s.blobPath(d), repo) }
+
+// AddBlobRepo records repo for the cached blob d.
+func (s *Store) AddBlobRepo(d, repo string) error { return s.addRepo(s.blobPath(d), repo) }
+
+// ManifestHasRepo reports whether repo is recorded for the cached manifest d.
+func (s *Store) ManifestHasRepo(d, repo string) bool { return s.hasRepo(s.manifestPath(d), repo) }
+
+// AddManifestRepo records repo for the cached manifest d.
+func (s *Store) AddManifestRepo(d, repo string) error { return s.addRepo(s.manifestPath(d), repo) }
+
+// readRepos returns the valid repository names of the index of content p. A
+// line that is not a normalized name is dropped.
+func readRepos(p string) []string {
+	b, err := readSmall(p+".repos", maxReposFileBytes)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if n, err := NormalizeName(line); err == nil && n == line && len(out) < MaxReposPerEntry {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func (s *Store) hasRepo(p, repo string) bool {
+	s.reposMu.Lock()
+	defer s.reposMu.Unlock()
+	for _, r := range readRepos(p) {
+		if r == repo {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) addRepo(p, repo string) error {
+	if n, err := NormalizeName(repo); err != nil || n != repo {
+		return ErrName
+	}
+	s.reposMu.Lock()
+	defer s.reposMu.Unlock()
+	have := readRepos(p)
+	for _, r := range have {
+		if r == repo {
+			return nil
+		}
+	}
+	if len(have) >= MaxReposPerEntry {
+		return nil
+	}
+	have = append(have, repo)
+	return writeAtomic(s.root, p+".repos", []byte(strings.Join(have, "\n")+"\n"))
 }
 
 // PutManifest stores verified manifest bytes under d. The media type file is

@@ -2,6 +2,7 @@ package wire
 
 import (
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,6 +87,10 @@ func (r Rule) validate(f string) error {
 	if strings.HasPrefix(r.ID, policy.LoopbackRulePrefix) {
 		return invalid(f+".id", "the prefix "+policy.LoopbackRulePrefix+" is reserved")
 	}
+	// Task K2: the id of the registry forward is reserved the same way.
+	if policy.IsReservedRuleID(r.ID) {
+		return invalid(f+".id", "the prefix "+policy.RegistryRuleID+" is reserved")
+	}
 	if err := checkText(f+".name", r.Name, MaxRuleNameBytes, false); err != nil {
 		return err
 	}
@@ -96,6 +101,11 @@ func (r Rule) validate(f string) error {
 	}
 	if err := checkHostPattern(f+".host", r.Host); err != nil {
 		return err
+	}
+	// Task K2: no rule may name the registry forward's name, so only the
+	// forward's own check can allow it.
+	if policy.NamesReservedHost(r.Host) {
+		return invalid(f+".host", "the name "+policy.RegistryName+" is reserved")
 	}
 	if err := checkPort(f+".port", r.Port, false); err != nil {
 		return err
@@ -213,6 +223,9 @@ type Start struct {
 	// LoopbackPorts are the Mac loopback ports the forward may reach. Only
 	// with mode agent-mcp.
 	LoopbackPorts []int `json:"loopbackPorts,omitempty"`
+	// RegistryPort is the Mac loopback port of av-registry (task K2), or 0
+	// when the registry forward is off. It holds in every mode.
+	RegistryPort int `json:"registryPort,omitempty"`
 }
 
 // Type returns TypeStart.
@@ -231,6 +244,13 @@ func (m Start) Validate() error {
 	}
 	if err := checkRuleIDs("mcpRuleIds", m.McpRuleIDs, m.Policy.Rules, true); err != nil {
 		return err
+	}
+	if m.RegistryPort != 0 && (m.RegistryPort < policy.MinLoopbackPort || m.RegistryPort > 65535) {
+		return invalid("registryPort", "not a loopback port of 1024 or above")
+	}
+	// Review of K2, S2: the cache is never a loopback-forward port.
+	if m.RegistryPort != 0 && slices.Contains(m.LoopbackPorts, m.RegistryPort) {
+		return invalid("registryPort", "also a loopback port")
 	}
 	if err := checkList("names", len(m.Names), MaxNames); err != nil {
 		return err

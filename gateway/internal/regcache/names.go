@@ -1,4 +1,4 @@
-// Package regcache is the throwaway pull-through registry cache of spike SK-2.
+// Package regcache is the pull-through registry cache of task K2 (spike SK-2).
 // It serves the read side of the OCI distribution API from a folder on the
 // Mac and fetches a missing manifest or blob from Docker Hub.
 //
