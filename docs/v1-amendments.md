@@ -1986,3 +1986,24 @@ an object like `metadata`.
 allows them with tolerant types. Their values are read past, not checked, like `metadata`; the
 parser's size, depth and duplicate-key limits still apply. The shapes are inferred.
 
+(8) Review of 14 December 2026 (`docs/reviews/k2-c88-review.md`, four passes). The new ChatGPT
+items are checked inside: content parts on every item, `tools` only on `additional_tools`;
+`additional_tools` holds only type, id, role and tools; `configuration_update` holds flat values
+only and refuses request-level names; `client_metadata`, `access_programs`, `stream_options` and
+`prompt_cache_options` are checked as small trees (depth 3, size caps). Banned names (tools, file
+references, server-side tools) are matched without case, `-`, `_` or `.`, at any depth. Shapes
+were fitted to real Codex runs (run F5 passed again on 14 December 2026). Open should-fix:
+`access_programs` is a deny list, not an allow list.
+
+## C89. Containers in the run (group K, 14 December 2026)
+
+The base image holds rootless Podman, `podman-docker` and Compose v2 (spike SK-1). The guest
+starts the agent user's systemd manager and Podman socket before the agent and gives the agent
+`DOCKER_HOST`. Docker Hub pulls go to the mirror `registry.aviary.internal`, which the gateway
+forwards to `av-registry`, a pull-through cache on a Mac loopback port (spike SK-2), only when the
+run's policy allows every Docker Hub host; otherwise Podman pulls direct and the normal policy
+judges it. The cache verifies every digest, keeps a 10 GiB free-disk floor and a size limit
+(`images.containerCacheLimitGiB`, default 20). Guest protocol 10 adds container list, log and
+action frames; XPC protocol 43 adds the container and cache image calls. Reviews:
+`docs/reviews/k2-c88-review.md`, `docs/reviews/k4-containers-review.md`.
+

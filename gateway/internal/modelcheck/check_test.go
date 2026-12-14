@@ -148,6 +148,24 @@ func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 		t.Fatalf("openai-chatgpt.request.json does not list the item types %v", extra)
 	}
 	in["itemTypes"] = types
+	if _, ok := in["itemMembers"]; !ok {
+		t.Fatal("openai-chatgpt.request.json has no itemMembers")
+	}
+	delete(in, "itemMembers")
+	if _, ok := in["flatItemTypes"]; !ok {
+		t.Fatal("openai-chatgpt.request.json has no flatItemTypes")
+	}
+	delete(in, "flatItemTypes")
+	var parts []any
+	for _, v := range in["contentParts"].([]any) {
+		if v != "reasoning_text" {
+			parts = append(parts, v)
+		}
+	}
+	if len(parts) != len(in["contentParts"].([]any))-1 {
+		t.Fatal("openai-chatgpt.request.json does not list the content part reasoning_text")
+	}
+	in["contentParts"] = parts
 	fields := chatgpt["fields"].(map[string]any)
 	for _, f := range chatgptOnlyFields {
 		if _, ok := fields[f]; !ok {
@@ -167,7 +185,7 @@ func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 	}
 	rt["types"] = tools
 	if !reflect.DeepEqual(read("openai-responses.request.json"), chatgpt) {
-		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path, the ChatGPT-only fields, additional_tools, configuration_update and namespace")
+		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path, the ChatGPT-only fields, additional_tools, configuration_update, itemMembers, flatItemTypes, reasoning_text and namespace")
 	}
 }
 

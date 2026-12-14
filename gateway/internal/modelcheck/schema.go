@@ -51,6 +51,15 @@ const (
 	checkInput         = "input"
 	checkInstructions  = "instructions"
 	checkResponseTools = "responses-tools"
+	// Bounded shapes for the extra fields of Codex in ChatGPT mode (review
+	// of C88, S3). Their logic and limits are in shapes.go. Each may be on
+	// several fields.
+	checkCountry      = "country"
+	checkShortNames   = "short-names"
+	checkScalarObject = "scalar-object"
+	checkStringObject = "string-object"
+	checkMetadataTree = "metadata-tree"
+	checkProgramTree  = "program-tree" // metadata-tree, and no tool name as a value
 )
 
 // The sections of a schema file that a check reads. A section is required
@@ -426,6 +435,7 @@ func (s *Schema) readFields(top *obj) (map[string]bool, error) {
 				return nil, fmt.Errorf("%s.check: %q is on two fields", where, f.check)
 			}
 			used[f.check] = true
+		case checkCountry, checkShortNames, checkScalarObject, checkStringObject, checkMetadataTree, checkProgramTree:
 		default:
 			return nil, fmt.Errorf("%s.check: unknown check %q", where, f.check)
 		}

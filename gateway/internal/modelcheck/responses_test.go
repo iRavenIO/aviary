@@ -32,7 +32,7 @@ const codexRequest = `{
     {"type": "input_text", "text": "fix the failing test"},
     {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo=", "detail": "auto"}
   ]},
-  {"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "Looking"}], "content": [{"type": "reasoning_text", "text": "hm"}], "encrypted_content": "gAAAAA"},
+  {"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "Looking"}], "content": null, "encrypted_content": "gAAAAA"},
   {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "shell", "arguments": "{\"command\":[\"ls\"]}"},
   {"type": "function_call_output", "call_id": "call_1", "output": "Cargo.toml\nsrc\n"},
   {"type": "custom_tool_call", "call_id": "call_2", "name": "apply_patch", "input": "*** Begin Patch"},
@@ -150,7 +150,7 @@ func TestResponsesAllowCodexRequest(t *testing.T) {
 		respBody(`,"tools":[]`),
 		partBody(`{"type":"input_image","image_url":"data:image/jpeg;base64,/9j="}`),
 		partBody(`{"type":"input_image","detail":"low"}`),
-		itemBody(`{"type":"reasoning","summary":[],"content":[{"type":"input_file"}]}`),
+		itemBody(`{"type":"reasoning","summary":[],"content":null,"encrypted_content":"e"}`),
 		respBody(`,"reasoning":null,"previous_response_id":null,"max_output_tokens":null`),
 	} {
 		if r := s.Check(responses, bearer(), cred, []byte(b)); !r.Allowed {
@@ -319,12 +319,12 @@ func TestResponsesLoadRefusesBadFiles(t *testing.T) {
 		return strings.Replace(src, old, new, 1)
 	}
 	cases := map[string]string{
-		"item allowed and denied":     repl(`"item_reference",`, `"item_reference", "reasoning",`),
-		"part allowed and denied":     repl(`"deniedContentParts": ["input_file"]`, `"deniedContentParts": ["input_file", "input_text"]`),
-		"tool type under denied":      repl(`"types": ["function",`, `"types": ["web_search_x", "function",`),
-		"unknown input key":           repl(`"fileKeys":`, `"extra": ["a"], "fileKeys":`),
-		"unknown tools key":           repl(`"deniedPrefixes":`, `"extra": ["a"], "deniedPrefixes":`),
-		"no input section":            repl(`"input": {
+		"item allowed and denied": repl(`"item_reference",`, `"item_reference", "reasoning",`),
+		"part allowed and denied": repl(`"deniedContentParts": ["input_file"]`, `"deniedContentParts": ["input_file", "input_text"]`),
+		"tool type under denied":  repl(`"types": ["function",`, `"types": ["web_search_x", "function",`),
+		"unknown input key":       repl(`"fileKeys":`, `"extra": ["a"], "fileKeys":`),
+		"unknown tools key":       repl(`"deniedPrefixes":`, `"extra": ["a"], "deniedPrefixes":`),
+		"no input section": repl(`"input": {
     "itemTypes"`, `"x": {
     "itemTypes"`),
 		"no responsesTools section":   repl(`"responsesTools": {`, `"x": {`),
