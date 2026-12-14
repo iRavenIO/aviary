@@ -70,7 +70,8 @@ final class FakeContainersClient: RunContainersClient, @unchecked Sendable {
             if _failActions {
                 throw AviaryError(.invalidState, message: "The run is not running.")
             }
-            return ContainerActionReply(runId: request.runId, id: request.id, action: request.action)
+            return ContainerActionReply(
+                runId: request.runId, id: request.id, action: request.action)
         }
     }
 }
@@ -174,7 +175,8 @@ enum ContainerFixtures {
     }
 
     @Test func plainTextDropsEscapesAndControls() {
-        let raw = Data("\u{1B}[31mred\u{1B}[0m\r\n\u{1B}]0;title\u{07}ok\u{08}\tdone".utf8)
+        let raw =
+            Data("\u{1B}[31mred\u{1B}[0m\r\n\u{1B}]0;title\u{07}ok\u{08}\tdone".utf8)
             + Data([0xFF])
         #expect(RunContainersModel.plainText(raw) == "red\nok\tdone\u{FFFD}")
     }

@@ -255,13 +255,16 @@ private struct ContainerLogPane: View {
         ScrollViewReader { proxy in
             AvScroll {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: model.logText.isEmpty ? RunContainersText.emptyLog : model.shownLog)
-                        .avStyle("mono")
-                        .foregroundStyle(
-                            model.logText.isEmpty ? Color.av.textTertiary : Color.av.textPrimary
-                        )
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    Text(
+                        verbatim: model.logText.isEmpty
+                            ? RunContainersText.emptyLog : model.shownLog
+                    )
+                    .avStyle("mono")
+                    .foregroundStyle(
+                        model.logText.isEmpty ? Color.av.textTertiary : Color.av.textPrimary
+                    )
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                     Color.clear.frame(height: 1).id(bottom)
                 }
                 .padding(Tokens.Spacing.s)

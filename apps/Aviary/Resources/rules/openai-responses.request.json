@@ -47,7 +47,7 @@
       "mcp_approval_response"
     ],
     "messageRoles": ["user", "assistant", "system", "developer"],
-    "contentParts": ["input_text", "output_text", "refusal", "input_image", "reasoning_text"],
+    "contentParts": ["input_text", "output_text", "refusal", "input_image"],
     "deniedContentParts": ["input_file"],
     "fileKeys": ["file_id"],
     "imageURLSchemes": ["data"]

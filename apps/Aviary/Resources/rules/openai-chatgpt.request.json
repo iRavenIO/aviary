@@ -18,11 +18,11 @@
     "text": { "type": ["object"] },
     "service_tier": { "type": ["string"] },
     "metadata": { "type": ["object"] },
-    "client_metadata": { "type": ["object"], "check": "string-object" },
-    "access_programs": { "type": ["array", "null"], "check": "short-names" },
-    "request_country": { "type": ["string", "null"], "check": "country" },
-    "stream_options": { "type": ["object", "null"], "check": "scalar-object" },
-    "prompt_cache_options": { "type": ["object", "null"], "check": "scalar-object" },
+    "client_metadata": { "type": ["object"] },
+    "access_programs": { "type": ["array", "object", "string", "null"] },
+    "request_country": { "type": ["string", "null"] },
+    "stream_options": { "type": ["object", "null"] },
+    "prompt_cache_options": { "type": ["object", "null"] },
     "previous_response_id": { "type": ["string", "null"] },
     "max_output_tokens": { "type": ["number", "null"] }
   },
@@ -54,14 +54,10 @@
       "mcp_approval_response"
     ],
     "messageRoles": ["user", "assistant", "system", "developer"],
-    "contentParts": ["input_text", "output_text", "refusal", "input_image", "reasoning_text"],
+    "contentParts": ["input_text", "output_text", "refusal", "input_image"],
     "deniedContentParts": ["input_file"],
     "fileKeys": ["file_id"],
-    "imageURLSchemes": ["data"],
-    "itemMembers": {
-      "additional_tools": ["type", "id", "role", "tools"]
-    },
-    "flatItemTypes": ["configuration_update"]
+    "imageURLSchemes": ["data"]
   },
   "responsesTools": {
     "types": ["function", "custom", "local_shell", "namespace"],
