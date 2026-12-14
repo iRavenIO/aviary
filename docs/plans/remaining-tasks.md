@@ -276,6 +276,23 @@ fault, files, do, tests, prove. Tests go into
 
 ---
 
+## 4b. Group N: start a new run from the app (owner, 14 December 2026)
+
+The owner asked for a New Run flow in the app and approved the design below in words. Order:
+N first, then K, S, H. It goes out in 0.3.0.
+
+- Where: a "New Run" button in the main window and in the menu bar popover (its ⌘N today only
+  opens the Runs page), and ⌘N in the app's menu.
+- The sheet, main part: the project folder (the Mac's open panel), the agent, the model and the
+  effort. Part "More" (folded): network mode and allow list, files mode, guest user (agent or
+  root), change apply mode, VM CPUs and memory, profile.
+- Start sends `StartRunRequest` with `detached: true`, the same way `resumeRun` does, then opens
+  the run's page on its Terminal tab.
+- The app remembers the last choices per folder (no secret in them).
+- The daemon stays the judge: the sheet sends only what the person chose; refusals show as the
+  daemon's message. A choice that widens the posture (network open, root) shows the same warning
+  text the CLI shows.
+
 ## 5. Group K: containers in the run
 
 Decisions: `next-version-plan.md:860-896`. Nothing of stage K is built; commit `d52203d`
@@ -680,5 +697,5 @@ no subcommands, so the events of one run are an option of the command that exist
 ## 9. Open questions for the owner
 
 1. V6 needs his `codex login` on this Mac. Without it the Codex scenario is skipped.
-2. SK-2: the cache helper may need one new Go module (an approval-point download).
-3. SH-1 installs herdr-app with Homebrew (an approval-point download).
+2. SK-2: the cache helper may need one new Go module (an approval-point download). Approved by the owner on 14 December 2026.
+3. SH-1 installs herdr-app with Homebrew (an approval-point download). Approved by the owner on 14 December 2026.
