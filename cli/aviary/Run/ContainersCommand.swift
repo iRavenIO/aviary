@@ -26,8 +26,11 @@ struct ContainersCommand: ParsableCommand {
     /// The line printed where log bytes were no longer kept or the log began again.
     static let gapLine = "--- earlier log lines are no longer kept ---"
 
-    /// The most `containerLog` calls one read without `--follow` makes.
+    /// The most `containerLog` calls with bytes one read makes before it stops or pauses.
     static let maxReads = ContainerLimits.logKeptBytes / ContainerLimits.logReplyBytes + 2
+
+    /// The most 250 ms waits a read without `--follow` makes for the log to arrive: 5 s.
+    static let maxWaits = 20
 
     /// Seconds between two list calls while following: the daemon keeps the VM's list coming
     /// for about ten seconds after a call, so asking every five keeps its watch on.
@@ -135,6 +138,9 @@ struct ContainersCommand: ParsableCommand {
             in context: CLIContext, services: ListServices,
             pause: @Sendable () async -> Void = {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
+            },
+            wait: @Sendable () async -> Void = {
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
         ) async -> Int32 {
             let connection: DaemonConnection
@@ -159,6 +165,8 @@ struct ContainersCommand: ParsableCommand {
                 var after = 0
                 var reads = 0
                 var tick = 0
+                var waits = 0
+                var settled = false
                 while true {
                     let reply = try await connection.containerLog(
                         ContainerLogRequest(runId: runId, id: row.id, after: after))
@@ -172,8 +180,23 @@ struct ContainersCommand: ParsableCommand {
                     }
                     printer.add(reply.data, to: context)
                     after = reply.next
-                    reads += 1
-                    if !reply.data.isEmpty, reads < ContainersCommand.maxReads { continue }
+                    if !reply.data.isEmpty {
+                        reads += 1
+                        settled = false
+                        if reads < ContainersCommand.maxReads { continue }
+                    }
+                    if !follow, reply.data.isEmpty, waits < ContainersCommand.maxWaits,
+                        !printer.started || !settled
+                    {
+                        // The daemon asks the VM for a log only on the first call, so the
+                        // first reads come back empty until the VM sends it. Wait for it, and
+                        // once it comes, wait once more for the rest.
+                        if printer.started { settled = true }
+                        waits += 1
+                        await wait()
+                        if Task.isCancelled { return ExitStatus.failure }
+                        continue
+                    }
                     guard follow else { break }
                     if Task.isCancelled { return ExitStatus.failure }
                     await pause()

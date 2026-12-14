@@ -31,11 +31,13 @@ private func row(_ name: String, id: String = "abc123def4567890", state: Contain
 
     private func logs(
         _ world: RunWorld, _ arguments: [String],
-        pause: @escaping @Sendable () async -> Void = {}
+        pause: @escaping @Sendable () async -> Void = {},
+        wait: @escaping @Sendable () async -> Void = {}
     ) async throws -> Int32 {
         let command = try #require(
             try AviaryCommand.parseAsRoot(arguments) as? ContainersCommand.Logs)
-        return await command.perform(in: world.context, services: services(world), pause: pause)
+        return await command.perform(
+            in: world.context, services: services(world), pause: pause, wait: wait)
     }
 
     @Test func theListIsATableWithCleanedNames() async throws {
@@ -99,7 +101,45 @@ private func row(_ name: String, id: String = "abc123def4567890", state: Contain
         }
         #expect(try await logs(world, ["containers", "logs", runId, "web"]) == 0)
         #expect(world.stdout == "ready\ncleared\nlast\n")
-        #expect(world.daemon.containerFake { $0.logAfters } == [0, 22])
+        #expect(world.daemon.containerFake { $0.logAfters } == [0, 22, 22])
+    }
+
+    /// The VM run of K9: the daemon asks the VM for a log on the first call, so the first
+    /// reads are empty. Without --follow the CLI waits for the log.
+    @Test func withoutFollowTheFirstEmptyReadsAreWaitedOut() async throws {
+        let world = try RunWorld()
+        world.daemon.containerFake {
+            $0 = ContainerFake()
+            $0.containers = [row("web")]
+            $0.logs["abc123def4567890"] = Data("GET / 200\n".utf8)
+            $0.emptyReads = 3
+        }
+        let waits = Mutex(0)
+        let status = try await logs(world, ["containers", "logs", runId, "web"]) {
+        } wait: {
+            waits.withLock { $0 += 1 }
+        }
+        #expect(status == 0)
+        #expect(world.stdout == "GET / 200\n")
+        // Three empty reads, the log, then one more wait for the rest.
+        #expect(waits.withLock { $0 } == 4)
+        #expect(world.daemon.containerFake { $0.logAfters } == [0, 0, 0, 0, 10, 10])
+    }
+
+    @Test func withoutFollowAnEmptyLogEndsAfterFiveSeconds() async throws {
+        let world = try RunWorld()
+        world.daemon.containerFake {
+            $0 = ContainerFake()
+            $0.containers = [row("web")]
+        }
+        let waits = Mutex(0)
+        let status = try await logs(world, ["containers", "logs", runId, "web"]) {
+        } wait: {
+            waits.withLock { $0 += 1 }
+        }
+        #expect(status == 0)
+        #expect(world.stdout.isEmpty)
+        #expect(waits.withLock { $0 } == ContainersCommand.maxWaits)
     }
 
     @Test func aContainerIsFoundByTheStartOfItsId() async throws {

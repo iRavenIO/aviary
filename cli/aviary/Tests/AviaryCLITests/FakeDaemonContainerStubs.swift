@@ -10,6 +10,9 @@ struct ContainerFake {
     var logs: [String: Data] = [:]
     /// Ids whose next log call answers `missed` once, from the start.
     var missOnce: Set<String> = []
+    /// Log calls answered with no bytes before the log is given, as the daemon does before
+    /// the VM sends a log it was just asked for.
+    var emptyReads = 0
     var listCalls = 0
     var logAfters: [Int] = []
 }
@@ -44,11 +47,13 @@ extension FakeDaemon {
 
     func containerLog(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try! XPCEnvelope.decode(ContainerLogRequest.self, from: request)
-        let (fake, missed) = containerFake { fake -> (ContainerFake, Bool) in
+        let (fake, missed, empty) = containerFake { fake -> (ContainerFake, Bool, Bool) in
             fake.logAfters.append(decoded.after)
-            return (fake, fake.missOnce.remove(decoded.id) != nil)
+            let empty = fake.emptyReads > 0
+            if empty { fake.emptyReads -= 1 }
+            return (fake, !empty && fake.missOnce.remove(decoded.id) != nil, empty)
         }
-        let log = fake.logs[decoded.id] ?? Data()
+        let log = empty ? Data() : fake.logs[decoded.id] ?? Data()
         let from = missed ? 0 : min(decoded.after, log.count)
         let data = log.subdata(in: from..<min(log.count, from + ContainerLimits.logReplyBytes))
         Self.answer(
