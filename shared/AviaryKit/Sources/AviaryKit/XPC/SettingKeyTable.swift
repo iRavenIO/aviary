@@ -145,6 +145,15 @@ extension RunSettingKey {
     ]
 }
 
+/// Global setting keys that are not a row of a run's Settings tab (level G only).
+public enum GlobalSettingKey {
+    /// The size limit of the Mac's container image cache, av-registry (next version plan,
+    /// stage K, task K3), in GiB. Oldest last-used content goes first past it.
+    public static let containerCacheLimitGiB = "images.containerCacheLimitGiB"
+    /// The default of `containerCacheLimitGiB`.
+    public static let defaultContainerCacheLimitGiB = 20
+}
+
 extension RunSettingKey {
     /// How the Settings tab and the CLI name a value of `run.network.mode` (next version plan,
     /// D2). The stored values do not change. Nil for a value that has no such name.

@@ -179,6 +179,7 @@ public enum BuiltInDefaults {
                     ("maxAgeDays", .int(14)),
                     ("keepVersions", .int(2)),
                     ("concurrentBuilds", .int(1)),
+                    ("containerCacheLimitGiB", .int(20)),
                 ])
             ),
             (

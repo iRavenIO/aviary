@@ -296,8 +296,9 @@ import Testing
     /// Amendment C66 changed it: `run.agent.skipPermissions` defaults to true.
     /// Next version plan A7 changed it: the context and auto defaults are gone.
     /// Next version plan E4 changed it: `run.filesystem.syncFromMac` defaults to true.
+    /// Task K3 changed it: `images.containerCacheLimitGiB` defaults to 20.
     static let frozenWebAppHash =
-        "74b3c134be2a3cd921b6efa12a3d362cd28a7dce9dd8f79a737e5b3e6cb6caea"
+        "a5e3e3eeb87810ecff4cc336e1e46a5c5151c6eb6a1410c5ac10a699a299f08c"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

@@ -23,6 +23,11 @@ public struct DataFolder: Sendable, Equatable {
     public var blobs: URL { root.appendingPathComponent("blobs", isDirectory: true) }
     public var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
     public var downloads: URL { root.appendingPathComponent("downloads", isDirectory: true) }
+    /// `registry-cache/`: the container image cache of av-registry (stage K, task K3). Made by
+    /// the daemon when it starts the helper, not by `open`.
+    public var registryCache: URL {
+        root.appendingPathComponent("registry-cache", isDirectory: true)
+    }
     public var images: URL { root.appendingPathComponent("images", isDirectory: true) }
     public var baseImages: URL { images.appendingPathComponent("base", isDirectory: true) }
     public var projectImages: URL { images.appendingPathComponent("project", isDirectory: true) }

@@ -101,6 +101,15 @@
             "G"
           ],
           "x-aviary-spec": "5.16"
+        },
+        "containerCacheLimitGiB": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 20,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "next version plan, stage K"
         }
       },
       "additionalProperties": false

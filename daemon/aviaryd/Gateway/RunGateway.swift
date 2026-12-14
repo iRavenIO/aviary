@@ -75,6 +75,10 @@ public struct GatewayPlan: Sendable {
     public var blockRanges: [GatewayBlockRange] = []
     /// `run.network.tlsPassthrough`, the bypass list (ruling M7), in the start of all helpers.
     public var bypass: [String] = []
+    /// The Mac loopback port of av-registry (task K3), or 0 when the cache is off. Sent in the
+    /// start of every helper; the gateway opens the forward only for a run whose policy allows
+    /// the registry.
+    public var registryPort: Int = 0
 
     public init(
         runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -114,7 +118,7 @@ public struct GatewayPlan: Sendable {
             mode: mode, names: names,
             policy: GatewayPolicy(
                 rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass),
-            agentRuleIds: agentRuleIds, mcp: mcp)
+            agentRuleIds: agentRuleIds, mcp: mcp, registryPort: registryPort)
     }
 
     public var injectorConfig: GatewayInjectorConfig {

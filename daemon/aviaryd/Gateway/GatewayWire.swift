@@ -258,16 +258,20 @@ public struct GatewayStart: Sendable, Equatable {
     /// The MCP rules and Mac loopback ports of mode `agent-mcp` (amendment C71). Empty in
     /// every other mode.
     public var mcp: GatewayMcp
+    /// The Mac loopback port of av-registry, the container image cache (task K3), or 0 when
+    /// the cache is off. The Go `wire.Start.RegistryPort`: sent only when not 0, in every mode.
+    public var registryPort: Int
 
     public init(
         mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy(),
-        agentRuleIds: [String] = [], mcp: GatewayMcp = GatewayMcp()
+        agentRuleIds: [String] = [], mcp: GatewayMcp = GatewayMcp(), registryPort: Int = 0
     ) {
         self.mode = mode
         self.names = names
         self.policy = policy
         self.agentRuleIds = agentRuleIds
         self.mcp = mcp
+        self.registryPort = registryPort
     }
 }
 
@@ -582,6 +586,10 @@ extension GatewayWire {
                 sink.strings(start.agentRuleIds)
             }
             emit(start.mcp, into: &sink)
+            // Task K3: optional on the wire, so a start without the cache is unchanged.
+            if start.registryPort != 0 {
+                sink.raw(",\"registryPort\":\(start.registryPort)")
+            }
             sink.raw("}")
         case .injectorConfig(let config):
             sink.raw("{\"credentials\":[")
@@ -796,6 +804,12 @@ enum ControlCheck {
                 guard seenIds.insert(id).inserted else { throw invalid(field, "duplicate rule id") }
             }
             try mcp(start.mode, start.mcp, held: held)
+            // The Go `Start.Validate`: 0, or a loopback port of 1024 or above.
+            if start.registryPort != 0 {
+                guard (GatewayWire.minLoopbackPort...65535).contains(start.registryPort) else {
+                    throw invalid("registryPort", "not a loopback port of 1024 or above")
+                }
+            }
         case .injectorConfig(let config):
             try list("credentials", config.credentials.count, GatewayWire.maxCredentials)
             var slots = Set<String>()

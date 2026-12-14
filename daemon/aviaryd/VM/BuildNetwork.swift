@@ -74,7 +74,8 @@ public final class BuildNetwork: Sendable {
                 }
                 return entry.plan(
                     vm: vm, macAddress: mac, helpersFolder: helpersFolder,
-                    sandboxFolder: sandboxFolder, rulesFolder: rulesFolder)
+                    sandboxFolder: sandboxFolder, rulesFolder: rulesFolder,
+                    registryPort: plans.registryPort)
             }
         } else {
             registered = nil

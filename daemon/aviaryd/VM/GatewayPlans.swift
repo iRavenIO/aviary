@@ -65,9 +65,10 @@ public struct GatewayPlanEntry: Sendable {
         self.onStopped = onStopped
     }
 
-    /// The gateway's plan for `vm`.
+    /// The gateway's plan for `vm`. `registryPort` is the port of av-registry, or 0 (task K3).
     public func plan(
-        vm: VMID, macAddress: String, helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL
+        vm: VMID, macAddress: String, helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL,
+        registryPort: Int = 0
     ) -> GatewayPlan {
         var plan = GatewayPlan(
             runID: caName ?? vm.rawValue, mode: mode, rules: rules, deny: deny,
@@ -76,6 +77,7 @@ public struct GatewayPlanEntry: Sendable {
             modeRules: modeRules)
         plan.blockRanges = blockRanges
         plan.bypass = bypass
+        plan.registryPort = registryPort
         return plan
     }
 }
@@ -97,8 +99,16 @@ public final class GatewayPlans: Sendable {
     }
 
     private let state = Mutex(State())
+    private let registry = Mutex(0)
 
     public init() {}
+
+    /// The Mac loopback port of av-registry that a newly attached gateway gets (task K3), or 0
+    /// while the cache does not run. A running gateway keeps the port it started with.
+    public var registryPort: Int {
+        get { registry.withLock { $0 } }
+        set { registry.withLock { $0 = newValue } }
+    }
 
     /// Registers what the VM of `owner` must enforce. Throws `conflict` when `owner` has an
     /// entry already: an entry is never replaced silently.

@@ -391,17 +391,20 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
     public struct Images: Codable, Sendable, Equatable, Hashable {
         public var autoRebuild: Bool?
         public var concurrentBuilds: Int?
+        public var containerCacheLimitGiB: Int?
         public var keepVersions: Int?
         public var maxAgeDays: Int?
 
         public init(
             autoRebuild: Bool? = nil,
             concurrentBuilds: Int? = nil,
+            containerCacheLimitGiB: Int? = nil,
             keepVersions: Int? = nil,
             maxAgeDays: Int? = nil
         ) {
             self.autoRebuild = autoRebuild
             self.concurrentBuilds = concurrentBuilds
+            self.containerCacheLimitGiB = containerCacheLimitGiB
             self.keepVersions = keepVersions
             self.maxAgeDays = maxAgeDays
         }
@@ -1805,6 +1808,13 @@ public enum ConfigKeyTable {
             keyClass: nil,
             levels: [.global],
             defaultValue: 1,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "images.containerCacheLimitGiB",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: 20,
             hint: nil
         ),
         ConfigKeyInfo(

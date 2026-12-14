@@ -326,6 +326,28 @@ enum LiveServeServices {
         // Task 15: the gateways of runs, also the target of the Allow push (ruling G1).
         let runGateways = live.runGateways(credentials: credentials, links: hostKeychain)
 
+        // Task K3: the Mac's container image cache, av-registry, one for every run. Its size
+        // limit holds before the helper writes and again after each run ends. A missing helper
+        // leaves the cache off: every gateway then gets registry port 0.
+        let registryStore = RegistryCacheStore(root: setup.folder.registryCache)
+        let registryLimit: @Sendable () -> Int64 = {
+            RegistryCacheStore.limitBytes(
+                gib: (try? resolver.resolve(loader.load(), projectFolder: nil))?
+                    .config.settings.images?.containerCacheLimitGiB)
+        }
+        let registryPlans = live.network.plans
+        let registryLog = setup.log
+        let registrySupervisor = HelperSupervisor { line in
+            registryLog.write("\(line.helper)[\(line.pid)]: \(line.text)")
+        }
+        registryStore.enforce(limit: registryLimit())
+        let registry = await RegistryHelper.start(
+            helpersFolder: resources.helpers, sandboxFolder: resources.sandboxProfiles,
+            cacheRoot: setup.folder.registryCache, supervisor: registrySupervisor,
+            log: { line in registryLog.write(line) },
+            onExit: { _ in registryPlans.registryPort = 0 })
+        registryPlans.registryPort = registry?.port ?? 0
+
         // M4 plan task 10b: the final checkpoint and change set of every run. av-diff and
         // diff.sb come from the bundle's Contents/Helpers and Contents/Resources/sandbox, like
         // the gateway helpers.
@@ -482,7 +504,10 @@ enum LiveServeServices {
             log: { [log = setup.log] line in log.write(line) },
             checkpoints: checkpoints, history: history,
             cleanup: AccessEndAtRunEnd(
-                inner: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder), access: access))
+                inner: RegistryCacheLimitAtRunEnd(
+                    inner: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder),
+                    store: registryStore, limit: registryLimit),
+                access: access))
 
         var standbyParts = parts
         standbyParts.standby = standby
@@ -657,6 +682,7 @@ enum LiveServeServices {
                 await startCleanups.value
                 await coordinator.stopCleanups()
                 await images.close()
+                await registry?.stop()
                 await live.close()
             })
         services.goldenImages = goldenImages
@@ -2064,6 +2090,30 @@ final class ServeWatches: Sendable {
         case .resumed(let ids): "Free disk space is back. Resumed: \(names(ids))."
         case .unreadable(let message): "The free disk space could not be read: \(message)"
         }
+    }
+}
+
+/// The end-of-run clean-up, then the size limit of the container image cache (task K3). The
+/// run's end is the hook because a run's pulls are what grow the cache, and the clean-up of
+/// `RunCleaning` already runs once per ended run, off the run's own path.
+struct RegistryCacheLimitAtRunEnd: RunCleaning {
+    let inner: any RunCleaning
+    let store: RegistryCacheStore
+    let limit: @Sendable () -> Int64
+
+    func runEnded(run: RunID) async -> [String] {
+        await inner.runEnded(run: run) + enforce()
+    }
+
+    func runEndedWithoutWork(run: RunID) async -> [String] {
+        await inner.runEndedWithoutWork(run: run) + enforce()
+    }
+
+    private func enforce() -> [String] {
+        let removed = store.enforce(limit: limit())
+        return removed > 0
+            ? ["Removed \(removed) bytes of container images, the oldest used, to keep the cache "
+                + "within its limit."] : []
     }
 }
 

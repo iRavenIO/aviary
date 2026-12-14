@@ -332,6 +332,9 @@ enum SchemaChecks {
             case "concurrentBuilds":
                 guard c.permits(entry, child, [.global]) else { continue }
                 c.integer(entry.value, child, minimum: 1, hint: nil)
+            case "containerCacheLimitGiB":
+                guard c.permits(entry, child, [.global]) else { continue }
+                c.integer(entry.value, child, minimum: 1, hint: nil)
             case "keepVersions":
                 guard c.permits(entry, child, [.global]) else { continue }
                 c.integer(entry.value, child, minimum: 1, hint: nil)
@@ -348,6 +351,7 @@ enum SchemaChecks {
     static let keysGlobalImages: [String] = [
         "autoRebuild",
         "concurrentBuilds",
+        "containerCacheLimitGiB",
         "keepVersions",
         "maxAgeDays",
     ]
