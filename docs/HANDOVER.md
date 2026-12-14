@@ -915,3 +915,14 @@ the managing session may take "Weekly, Fable" to about 94%. Reading at this poin
 
 Release 0.2.0 (12 December 2026): tag `v0.2.0`, signed, notarized and stapled `Aviary-0.2.0.dmg` (110611483 bytes, SHA-256 06045a25705d80465df42cf32a1368898562c0714ea250e61bd5953dba89be64). Groups K, S and H go in the next version (0.3.0, set in `project.yml`).
 
+Release 0.2.1 (14 December 2026): a patch on 0.2.0 with only the ChatGPT model check of
+b53c44b (amendment C88). Commit a7b5d32 is on no branch; tag `v0.2.1` holds it. Signed,
+notarized and stapled `Aviary-0.2.1.dmg` (110630256 bytes, SHA-256
+2e6d2f42cfb6490e2708fb3e1ec16d037ad5f50d5c9e24c7411f9eb752d693eb); its file list matches
+0.2.0. Checked: gateway `go test -race` and vet, the Swift tests that load the ChatGPT rules,
+and the `f5-codex-chatgpt` scenario in a VM. Go: the Homebrew `go` binary is broken, so Go
+1.27.1 was rebuilt from Homebrew's own source into `.build/go1.27.1` (pass
+`GO=$PWD/.build/go1.27.1/bin/go`). Under the cached Go 1.26.0 the wire test
+`TestStrictDecoderUnknownFieldAllocatesLittle` fails. A release build must start from an
+empty `.build/xcode`, because an incremental build kept a stale `av-registry` in the app.
+
