@@ -305,7 +305,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     ///   - limit: the time limit of this call; the client's own limit when nil.
     ///   - retry: whether a failed call on a kept connection may be sent again. It must be false
     ///     for a call that changes the project: a second send could apply twice.
-    fileprivate func perform<T: Sendable>(
+    func perform<T: Sendable>(
         limit customLimit: TimeInterval? = nil, retry: Bool = true,
         _ call: @escaping @Sendable (DaemonConnection) async throws -> T
     ) async throws -> T {
@@ -767,6 +767,34 @@ extension LiveDaemonClient: FileImportClient {
             try await $0.importFiles(request, files: handles)
         }
         return reply.paths
+    }
+}
+
+// MARK: Containers of a run (K5, protocol 43)
+
+/// The container calls of the Containers tab (next version plan, K6). Tests use a fake.
+public protocol RunContainersClient: Sendable {
+    /// The last list of a run. Each call keeps the daemon watching for about ten seconds.
+    func containers(_ request: ContainersRequest) async throws -> ContainersReply
+    func containerLog(_ request: ContainerLogRequest) async throws -> ContainerLogReply
+    func containerAction(_ request: ContainerActionRequest) async throws -> ContainerActionReply
+}
+
+/// The list and the log are reads and are tried again; an action is not, so a stop or a remove
+/// is never sent twice.
+extension LiveDaemonClient: RunContainersClient {
+    public func containers(_ request: ContainersRequest) async throws -> ContainersReply {
+        try await perform { try await $0.containers(request) }
+    }
+
+    public func containerLog(_ request: ContainerLogRequest) async throws -> ContainerLogReply {
+        try await perform { try await $0.containerLog(request) }
+    }
+
+    public func containerAction(_ request: ContainerActionRequest) async throws
+        -> ContainerActionReply
+    {
+        try await perform(retry: false) { try await $0.containerAction(request) }
     }
 }
 

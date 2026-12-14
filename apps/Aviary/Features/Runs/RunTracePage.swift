@@ -10,6 +10,8 @@ enum TraceTab: String, CaseIterable, Hashable {
     case terminal = "Terminal"
     case timeline = "Timeline"
     case network = "Network"
+    /// The containers of the run's VM and their logs (next version plan, K6).
+    case containers = "Containers"
     case changes = "Changes"
     /// The writes to the agent's memory, from its own tool calls.
     case memory = "Memory"
@@ -66,6 +68,8 @@ struct RunTracePage: View {
     /// The call behind "Take the Mac's"; nil with no daemon.
     private let macSync: (any MacSyncClient)?
     @State private var contextFiles: ContextFilesModel?
+    /// The Containers tab (K6); nil with no daemon.
+    @State private var containers: RunContainersModel?
     /// The run whose agent keeps retrying blocked requests, read again as events arrive.
     @State private var stuckRun: StuckRun?
     /// The Runs page's right panel (ruling H1); nil outside the Runs page.
@@ -117,7 +121,10 @@ struct RunTracePage: View {
             contextFiles: (changesClient as? any ContextFilesClient).map {
                 ContextFilesModel(runId: run.id, client: $0)
             },
-            macSync: changesClient as? any MacSyncClient)
+            macSync: changesClient as? any MacSyncClient,
+            containers: (changesClient as? any RunContainersClient).map {
+                RunContainersModel(client: $0, runId: run.id, runActive: active)
+            })
     }
 
     /// For tests: models that are already loaded.
@@ -132,9 +139,10 @@ struct RunTracePage: View {
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
         onDelete: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
         settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil,
-        macSync: (any MacSyncClient)? = nil
+        macSync: (any MacSyncClient)? = nil, containers: RunContainersModel? = nil
     ) {
         self.macSync = macSync
+        self._containers = State(initialValue: containers)
         self._contextFiles = State(initialValue: contextFiles)
         self._settingsTab = State(initialValue: settingsTab)
         self.shells = shells
@@ -281,7 +289,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
-        case .terminal, .changes, .memory, .context, .settings: []
+        case .terminal, .containers, .changes, .memory, .context, .settings: []
         }
     }
 
@@ -385,6 +393,12 @@ struct RunTracePage: View {
                 } else {
                     RunTabPlaceholder()
                 }
+            case .containers:
+                if let containers {
+                    RunContainersTab(model: containers, runActive: runActive, now: now)
+                } else {
+                    RunTabPlaceholder()
+                }
             case .changes:
                 RunChangesContent(
                     model: changesTab, onLater: { tab = .timeline }, range: traceModel.timeRange,
@@ -477,6 +491,7 @@ struct RunTracePage: View {
         if tab == .terminal { return "terminal" }
         if tab == .settings { return "slider.horizontal.3" }
         if tab == .context { return "gauge.with.dots.needle.33percent" }
+        if tab == .containers { return "shippingbox" }
         return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 
