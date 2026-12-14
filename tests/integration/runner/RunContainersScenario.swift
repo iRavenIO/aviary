@@ -161,7 +161,9 @@ struct ContainersScenario: HostScenario {
             "  K9 cache blobs after run A: \(afterA.count) (\(Self.bytes(afterA, in: cache)) bytes)"
         )
         checks.expect(
-            afterA.count > before.count, "K9", "run A's pulls left blobs in the registry cache",
+            // The cache outlives scenario runs, so a second run finds the blobs already there.
+            !afterA.isEmpty && afterA.count >= before.count, "K9",
+            "the registry cache holds run A's blobs",
             measured: "\(before.count) -> \(afterA.count)")
         try await Task.sleep(for: .seconds(3))
         let recordsA = try Self.records(session, run: idA)
