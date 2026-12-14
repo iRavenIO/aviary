@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -364,4 +365,75 @@ func TestFuzzSeedsDecode(t *testing.T) {
 		t.Fatalf("%d framed seeds for %d files, %d payload seeds for %d files",
 			len(frames), len(hexFiles), len(payloads), len(jsonFiles))
 	}
+}
+
+// FuzzContainerFrames runs the decoders on container frames (task K4): an
+// error, or a container message whose every field is within its bounds and
+// that encodes back to itself, never a panic. It also checks that
+// CleanContainerText makes a text a row may carry out of any input.
+func FuzzContainerFrames(f *testing.F) {
+	id := "0123456789ab"
+	for _, s := range []string{
+		`{"type":"containers","containers":[]}`,
+		`{"type":"containers","containers":[{"id":"` + id + `","name":"web","image":"nginx","ports":"8080->80/tcp","project":"app","state":"running","exitCode":0,"startedAt":1}]}`,
+		`{"type":"containers","containers":[{"id":"` + id + `","name":"a\u0000","image":"","ports":"","project":"","state":"running","exitCode":0,"startedAt":0}]}`,
+		`{"type":"containers","containers":[{"id":"../x/` + id + `","name":"","image":"","ports":"","project":"","state":"paused","exitCode":256,"startedAt":-1}]}`,
+		`{"type":"containerLog","id":"` + id + `","sequence":0,"data":"aGVsbG8K"}`,
+		`{"type":"containerLog","id":"` + id + `","sequence":0,"data":""}`,
+		`{"type":"containerWatch","on":true}`, `{"type":"containerWatch","on":1}`,
+		`{"type":"containerLogWatch","id":"` + id + `","on":false}`,
+		`{"type":"containerAction","id":"` + id + `","action":"remove"}`,
+		`{"type":"containerAction","id":"` + id + `/../x","action":"kill"}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, payload []byte) {
+		clean := CleanContainerText(string(payload))
+		if err := (check{context: "fuzz"}).str(clean, "text", singleLine, ContainerTextBytes, true); err != nil {
+			t.Fatalf("CleanContainerText(%q) = %q: %v", payload, clean, err)
+		}
+		var m Message
+		if g, err := DecodeGuestControl(payload); err == nil {
+			m = g
+		} else if h, err := DecodeHostControl(payload); err == nil {
+			m = h
+		} else {
+			return
+		}
+		switch v := m.(type) {
+		case Containers:
+			if len(v.Rows) > ContainerRows {
+				t.Fatalf("%d rows", len(v.Rows))
+			}
+			for _, r := range v.Rows {
+				if !IsContainerID(r.ID) || !slices.Contains(ContainerStates, r.State) {
+					t.Fatalf("row %#v", r)
+				}
+			}
+		case ContainerLog:
+			if !IsContainerID(v.ID) || len(v.Data) == 0 || len(v.Data) > ContainerLogBytes {
+				t.Fatalf("log %q, %d bytes", v.ID, len(v.Data))
+			}
+		case ContainerLogWatch:
+			if !IsContainerID(v.ID) {
+				t.Fatalf("log watch %q", v.ID)
+			}
+		case ContainerAction:
+			if !IsContainerID(v.ID) || !slices.Contains(ContainerActions, v.Action) {
+				t.Fatalf("action %#v", v)
+			}
+		default:
+			return
+		}
+		out, err := Marshal(m)
+		if err != nil {
+			t.Fatalf("a decoded %s does not encode: %v", m.Type(), err)
+		}
+		if _, err := MarshalFrame(m); err != nil {
+			t.Fatalf("%s: %v", m.Type(), err)
+		}
+		if again, err := Marshal(m); err != nil || !bytes.Equal(again, out) {
+			t.Fatalf("%s: the encoding is not stable", m.Type())
+		}
+	})
 }

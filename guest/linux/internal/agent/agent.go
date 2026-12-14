@@ -121,6 +121,10 @@ type Config struct {
 	// Run serves the run messages and the terminal channel. Nil means this
 	// guest is a build guest only and refuses them.
 	Run *run.Runner
+	// NewContainers makes the container watcher of a live run for the agent
+	// user uid (next version plan, task K4). Nil means run.NewContainerWatcher
+	// on the user's Podman socket; tests inject a fake.
+	NewContainers func(uid int, send func(proto.GuestControl) bool) Containers
 	// InstanceID is the guest instance id sent in hello. Empty means a new
 	// random one, which is what a real guest uses: each start of
 	// aviary-guest gets its own (review finding R22-2).
@@ -171,6 +175,20 @@ type Agent struct {
 	restored    bool // a restoreState was taken; guarded by mu
 	buildCtx    context.Context
 	buildCancel context.CancelFunc
+
+	// The containers of a live run (task K4); see containers in control.go.
+	// mu guards these fields but containersLive.
+	runUID           int
+	containers       Containers
+	containersCtx    context.Context
+	containersCancel context.CancelFunc
+	containersEnded  bool
+	containerActing  int
+	containerActs    sync.WaitGroup
+	// containersMu guards containersLive. A container frame is sent under
+	// its read lock, so none goes out once stopContainers has taken it.
+	containersMu   sync.RWMutex
+	containersLive bool
 }
 
 // New checks the configuration and returns an agent.
@@ -226,6 +244,8 @@ func New(cfg Config) (*Agent, error) {
 		// agentExited is an answer like the others: kept until the host has
 		// read it.
 		cfg.Run.OnExit(func(e proto.AgentExited) {
+			// The run ends: no container frame after agentExited (K4).
+			a.stopContainers()
 			a.logf("agent exited: code %d, signal %d", e.Code, e.Signal)
 			a.reply(e)
 		})
@@ -322,6 +342,7 @@ func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) er
 	}
 
 	<-ctx.Done()
+	a.stopContainers()
 	for _, l := range listeners {
 		_ = l.Close()
 	}

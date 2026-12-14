@@ -41,8 +41,12 @@ public enum GuestProtocol {
     /// the panel keeps its tier 1 wording. Protocol 9 adds `accessRequest` (guest to host) and
     /// `accessAnswer` (host to guest): the agent asks the person for access with
     /// `aviary-request` (next version plan, C5 and C6); a guest of protocol 8 or older never sends
-    /// the request. Guests of protocol 6 to 9 are accepted (`oldestAccepted`).
-    public static let current = 9
+    /// the request. Protocol 10 adds the containers of a run VM: `containers` and
+    /// `containerLog` (guest to host), `containerWatch`, `containerLogWatch` and
+    /// `containerAction` (host to guest; next version plan, K4). The guest sends container frames
+    /// only while the host watches, so a host of protocol 9 or older gets none. Guests of
+    /// protocol 6 to 10 are accepted (`oldestAccepted`).
+    public static let current = 10
 
     /// The oldest guest protocol this build accepts. B13 accepts the current protocol and the
     /// previous one; protocol 8 only adds a message the guest sends unasked, so a guest of
@@ -54,6 +58,9 @@ public enum GuestProtocol {
 
     /// The first protocol with `accessRequest`, `accessAnswer` and `aviary-request` (C6).
     public static let firstAccessRequestProtocol = 9
+
+    /// The first protocol with the container frames (K4).
+    public static let firstContainersProtocol = 10
 
     /// The first protocol with the image session (premium plan E, section 1.11).
     public static let firstImageSessionProtocol = 7
@@ -222,6 +229,21 @@ public enum GuestLimits {
     public static let accessReasonBytes = 500
     /// `port` in `accessRequest`; 0 means no port.
     public static let accessPort: ClosedRange<Int> = 0...65_535
+
+    // Containers of a run VM (next version plan, K4). They mirror the `Container...` limits of
+    // `guest/linux/internal/proto/limits.go`; like the access limits, they are not in the
+    // shared limits fixture.
+
+    /// The rows of `containers`.
+    public static let containerRows = 200
+    /// Each text of a row (`name`, `image`, `ports`, `project`), cleaned by the guest.
+    public static let containerTextBytes = 256
+    /// `data` in `containerLog`, before base64.
+    public static let containerLogBytes = 32 * 1024
+    /// The length of a container id: lowercase hexadecimal digits.
+    public static let containerIdBytes: ClosedRange<Int> = 12...64
+    /// `exitCode` in a row; -1 when Podman gave none.
+    public static let containerExitCode: ClosedRange<Int> = -1...255
 
     // Run VMs (M2a). Spec is silent: every number below.
     //
@@ -474,6 +496,11 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     /// Guest protocol 9: the agent asks the person for access (`aviary-request`). Untrusted:
     /// every field is a claim of the agent's process and the host checks it again.
     case accessRequest(GuestAccessRequest)
+    /// Guest protocol 10: the containers of the agent's Podman, while the host watches.
+    /// Untrusted: every text is the agent's.
+    case containers([GuestContainerRow])
+    /// Guest protocol 10: a chunk of one container's log, while the host watches it.
+    case containerLog(GuestContainerLog)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -491,7 +518,64 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .contextData: "contextData"
         case .permissionMode: "permissionMode"
         case .accessRequest: "accessRequest"
+        case .containers: "containers"
+        case .containerLog: "containerLog"
         }
+    }
+}
+
+/// The state of a container row (K4). The guest maps every Podman state to one of these.
+public enum GuestContainerState: String, Sendable, Equatable, Hashable, CaseIterable {
+    case running
+    case exited
+    case created
+}
+
+/// One container of the agent's Podman (K4). It comes from the untrusted guest, which read it
+/// from the agent's Podman: the decode refuses anything over a limit.
+public struct GuestContainerRow: Sendable, Equatable, Hashable {
+    /// 12 to 64 lowercase hexadecimal digits.
+    public var id: String
+    /// Cleaned texts of at most `GuestLimits.containerTextBytes`; each may be empty.
+    public var name: String
+    public var image: String
+    /// For example `127.0.0.1:8080->80/tcp, 5432/tcp`.
+    public var ports: String
+    /// The Compose project.
+    public var project: String
+    public var state: GuestContainerState
+    /// -1 to 255; -1 when Podman gave none.
+    public var exitCode: Int
+    /// Unix seconds; 0 means never started.
+    public var startedAt: Int
+
+    public init(
+        id: String, name: String, image: String, ports: String, project: String,
+        state: GuestContainerState, exitCode: Int, startedAt: Int
+    ) {
+        self.id = id
+        self.name = name
+        self.image = image
+        self.ports = ports
+        self.project = project
+        self.state = state
+        self.exitCode = exitCode
+        self.startedAt = startedAt
+    }
+}
+
+/// `containerLog` (K4): a chunk of a container's log, bytes as Podman gave them.
+public struct GuestContainerLog: Sendable, Equatable, Hashable {
+    public var id: String
+    /// Counts the chunks of one log watch from 0.
+    public var sequence: Int
+    /// 1 to `GuestLimits.containerLogBytes` bytes. On the wire it is canonical base64.
+    public var data: [UInt8]
+
+    public init(id: String, sequence: Int, data: [UInt8]) {
+        self.id = id
+        self.sequence = sequence
+        self.data = data
     }
 }
 
@@ -994,12 +1078,21 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     case configureSession(ConfigureSession)
     /// Guest protocol 9: the answer to the `accessRequest` with `id`.
     case accessAnswer(GuestAccessAnswer)
+    /// Guest protocol 10: send `containers` every two seconds (true) or stop.
+    case containerWatch(Bool)
+    /// Guest protocol 10: follow the log of a container (true) or stop.
+    case containerLogWatch(GuestContainerLogWatch)
+    /// Guest protocol 10: an action on a container of the last list the guest sent.
+    case containerAction(GuestContainerAction)
 
     /// The value of the `type` member.
     public var typeName: String {
         switch self {
         case .configureSession: "configureSession"
         case .accessAnswer: "accessAnswer"
+        case .containerWatch: "containerWatch"
+        case .containerLogWatch: "containerLogWatch"
+        case .containerAction: "containerAction"
         case .configureBuild: "configureBuild"
         case .provisionStep: "provisionStep"
         case .collectManifest: "collectManifest"
@@ -1012,6 +1105,36 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
         case .contextList: "contextList"
         case .contextRead: "contextRead"
         }
+    }
+}
+
+/// `containerLogWatch` (K4).
+public struct GuestContainerLogWatch: Sendable, Equatable, Hashable {
+    public var id: String
+    public var on: Bool
+
+    public init(id: String, on: Bool) {
+        self.id = id
+        self.on = on
+    }
+}
+
+/// What `containerAction` asks for (K4).
+public enum GuestContainerActionKind: String, Sendable, Equatable, Hashable, CaseIterable {
+    case start
+    case stop
+    case restart
+    case remove
+}
+
+/// `containerAction` (K4). The guest acts only on an id of the last list it sent.
+public struct GuestContainerAction: Sendable, Equatable, Hashable {
+    public var id: String
+    public var action: GuestContainerActionKind
+
+    public init(id: String, action: GuestContainerActionKind) {
+        self.id = id
+        self.action = action
     }
 }
 
@@ -1239,6 +1362,16 @@ extension GuestControlMessage: GuestWireMessage {
                     size: try f.integer("size"),
                     data: try f.base64("data", limit: GuestLimits.contextDataBytes),
                     truncated: try f.bool("truncated")))
+        case "containers":
+            let f = try WireFields(members, type, keys: ["containers"])
+            message = .containers(
+                try f.containerRows("containers", limit: GuestLimits.containerRows))
+        case "containerLog":
+            let f = try WireFields(members, type, keys: ["id", "sequence", "data"])
+            message = .containerLog(
+                GuestContainerLog(
+                    id: try f.string("id"), sequence: try f.integer("sequence"),
+                    data: try f.base64("data", limit: GuestLimits.containerLogBytes)))
         case "sessionCleaned":
             let f = try WireFields(members, type, keys: ["foundFiles", "privilegeFault"])
             let fault = try f.string("privilegeFault")
@@ -1331,6 +1464,21 @@ extension GuestControlMessage: GuestWireMessage {
         case .sessionCleaned(let cleaned):
             members["foundFiles"] = .array(cleaned.foundFiles.map { .string($0) })
             members["privilegeFault"] = .string(cleaned.privilegeFault ?? "")
+        case .containers(let rows):
+            members["containers"] = .array(
+                rows.map {
+                    .object([
+                        "id": .string($0.id), "name": .string($0.name), "image": .string($0.image),
+                        "ports": .string($0.ports), "project": .string($0.project),
+                        "state": .string($0.state.rawValue),
+                        "exitCode": WireJSON.integer($0.exitCode),
+                        "startedAt": WireJSON.integer($0.startedAt),
+                    ])
+                })
+        case .containerLog(let log):
+            members["id"] = .string(log.id)
+            members["sequence"] = WireJSON.integer(log.sequence)
+            members["data"] = .string(Data(log.data).base64EncodedString())
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1415,6 +1563,23 @@ extension GuestControlMessage: GuestWireMessage {
             if let fault = cleaned.privilegeFault {
                 try check.string(
                     fault, "privilegeFault", .singleLine, GuestLimits.privilegeFaultBytes)
+            }
+        case .containers(let rows):
+            try check.count(rows.count, "containers", GuestLimits.containerRows)
+            for row in rows {
+                try check.containerRow(row)
+            }
+            // Review N-1: an id names one row; the list is keyed by it.
+            guard Set(rows.map(\.id)).count == rows.count else {
+                throw GuestWireError.message(check.context, "an id is in more than one row")
+            }
+        case .containerLog(let log):
+            try check.containerId(log.id)
+            try check.integer(log.sequence, "sequence", 0...GuestLimits.maxSafeInteger)
+            guard (1...GuestLimits.containerLogBytes).contains(log.data.count) else {
+                throw GuestWireError.message(
+                    check.context,
+                    "\"data\" is not 1 to \(GuestLimits.containerLogBytes) bytes")
             }
         }
     }
@@ -1557,6 +1722,19 @@ extension HostControlMessage: GuestWireMessage {
             message = .accessAnswer(
                 GuestAccessAnswer(
                     id: try f.string("id"), allowed: try f.bool("allowed"), grant: grant))
+        case "containerWatch":
+            let f = try WireFields(members, type, keys: ["on"])
+            message = .containerWatch(try f.bool("on"))
+        case "containerLogWatch":
+            let f = try WireFields(members, type, keys: ["id", "on"])
+            message = .containerLogWatch(
+                GuestContainerLogWatch(id: try f.string("id"), on: try f.bool("on")))
+        case "containerAction":
+            let f = try WireFields(members, type, keys: ["id", "action"])
+            message = .containerAction(
+                GuestContainerAction(
+                    id: try f.string("id"),
+                    action: try f.choice("action", GuestContainerActionKind.self)))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1660,6 +1838,14 @@ extension HostControlMessage: GuestWireMessage {
             members["id"] = .string(answer.id)
             members["allowed"] = .bool(answer.allowed)
             if let grant = answer.grant { members["grant"] = .string(grant.rawValue) }
+        case .containerWatch(let on):
+            members["on"] = .bool(on)
+        case .containerLogWatch(let watch):
+            members["id"] = .string(watch.id)
+            members["on"] = .bool(watch.on)
+        case .containerAction(let action):
+            members["id"] = .string(action.id)
+            members["action"] = .string(action.action.rawValue)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1728,6 +1914,12 @@ extension HostControlMessage: GuestWireMessage {
             if answer.grant != nil, !answer.allowed {
                 throw GuestWireError.message(check.context, "\"grant\" is set on a denied answer")
             }
+        case .containerWatch:
+            break
+        case .containerLogWatch(let watch):
+            try check.containerId(watch.id)
+        case .containerAction(let action):
+            try check.containerId(action.id)
         }
     }
 }
@@ -2260,6 +2452,23 @@ struct WireFields {
         return result
     }
 
+    func containerRows(_ key: String, limit: Int) throws(AviaryError) -> [GuestContainerRow] {
+        var result: [GuestContainerRow] = []
+        let keys: Set<String> = [
+            "id", "name", "image", "ports", "project", "state", "exitCode", "startedAt",
+        ]
+        for f in try objects(key, limit: limit, keys: keys) {
+            result.append(
+                GuestContainerRow(
+                    id: try f.string("id"), name: try f.string("name"),
+                    image: try f.string("image"), ports: try f.string("ports"),
+                    project: try f.string("project"),
+                    state: try f.choice("state", GuestContainerState.self),
+                    exitCode: try f.integer("exitCode"), startedAt: try f.integer("startedAt")))
+        }
+        return result
+    }
+
     /// `base64(key)` that refuses, before decoding, a text longer than `limit` bytes take.
     func base64(_ key: String, limit: Int) throws(AviaryError) -> [UInt8] {
         let text = try string(key)
@@ -2336,6 +2545,32 @@ struct WireCheck {
                 context,
                 "\"\(field)\" is \(value), outside \(range.lowerBound) to \(range.upperBound)")
         }
+    }
+
+    /// A container id (K4): 12 to 64 lowercase hexadecimal digits, so it can hold no `/`.
+    func containerId(_ id: String) throws(AviaryError) {
+        let scalars = id.unicodeScalars
+        guard GuestLimits.containerIdBytes.contains(id.utf8.count),
+            scalars.allSatisfy({
+                (0x30...0x39).contains($0.value) || (0x61...0x66).contains($0.value)
+            })
+        else {
+            throw GuestWireError.message(
+                context, "\"id\" is not 12 to 64 lowercase hexadecimal digits")
+        }
+    }
+
+    /// One row of `containers` (K4), from the untrusted guest.
+    func containerRow(_ row: GuestContainerRow) throws(AviaryError) {
+        try containerId(row.id)
+        for (text, field) in [
+            (row.name, "name"), (row.image, "image"), (row.ports, "ports"),
+            (row.project, "project"),
+        ] {
+            try string(text, field, .singleLine, GuestLimits.containerTextBytes, allowEmpty: true)
+        }
+        try integer(row.exitCode, "exitCode", GuestLimits.containerExitCode)
+        try integer(row.startedAt, "startedAt", 0...GuestLimits.maxSafeInteger)
     }
 
     func count(_ count: Int, _ field: String, _ limit: Int) throws(AviaryError) {

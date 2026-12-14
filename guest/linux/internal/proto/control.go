@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"slices"
@@ -642,6 +643,10 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 		m, err = decodeContextListed(members, typ)
 	case "contextData":
 		m, err = decodeContextData(members, typ)
+	case "containers":
+		m, err = decodeContainers(members, typ)
+	case "containerLog":
+		m, err = decodeContainerLog(members, typ)
 	case "sessionCleaned":
 		f := newFields(members, typ, "foundFiles", "privilegeFault")
 		m = SessionCleaned{
@@ -739,6 +744,15 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 			}
 		}
 		m, err = ans, f.err
+	case "containerWatch":
+		f := newFields(members, typ, "on")
+		m, err = ContainerWatch{On: f.boolean("on")}, f.err
+	case "containerLogWatch":
+		f := newFields(members, typ, "id", "on")
+		m, err = ContainerLogWatch{ID: f.string("id"), On: f.boolean("on")}, f.err
+	case "containerAction":
+		f := newFields(members, typ, "id", "action")
+		m, err = ContainerAction{ID: f.string("id"), Action: f.string("action")}, f.err
 	default:
 		return nil, unknownType(typ, contextHostControl)
 	}
@@ -1378,7 +1392,10 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 // an invalid byte becomes U+FFFD. A text longer than AccessReasonBytes is cut,
 // without splitting a character or an escape, and ends with
 // AccessReasonCutMark; the result is at most AccessReasonBytes.
-func CleanAccessReason(s string) string {
+func CleanAccessReason(s string) string { return cleanText(s, AccessReasonBytes) }
+
+// cleanText is CleanAccessReason with a bound of limit bytes.
+func cleanText(s string, limit int) string {
 	var pieces []string
 	total := 0
 	for _, r := range s {
@@ -1394,15 +1411,255 @@ func CleanAccessReason(s string) string {
 		pieces = append(pieces, p)
 		total += len(p)
 	}
-	if total <= AccessReasonBytes {
+	if total <= limit {
 		return strings.Join(pieces, "")
 	}
 	var b strings.Builder
 	for _, p := range pieces {
-		if b.Len()+len(p) > AccessReasonBytes-len(AccessReasonCutMark) {
+		if b.Len()+len(p) > limit-len(AccessReasonCutMark) {
 			break
 		}
 		b.WriteString(p)
 	}
 	return b.String() + AccessReasonCutMark
+}
+
+// The containers of the run's VM (next version plan, task K4; guest protocol
+// 10). The guest reads the agent's rootless Podman and sends what it finds
+// while the host watches. Every field comes from the agent's Podman, so it is
+// untrusted: the guest cleans each text with CleanContainerText and drops a
+// row whose id is not a container id; the host checks the same bounds again.
+
+// ContainerStates are the states a container row may have.
+var ContainerStates = []string{"running", "exited", "created"}
+
+// ContainerActions are the actions containerAction may ask for.
+var ContainerActions = []string{"start", "stop", "restart", "remove"}
+
+// CleanContainerText cleans one text of a container row as CleanAccessReason
+// does, cut to ContainerTextBytes.
+func CleanContainerText(s string) string { return cleanText(s, ContainerTextBytes) }
+
+// IsContainerID reports whether s is ContainerIDMinBytes to
+// ContainerIDMaxBytes lowercase hexadecimal digits. Only such an id goes into
+// a frame or a Podman path, so it can hold no '/', '.' or '?'.
+func IsContainerID(s string) bool {
+	if len(s) < ContainerIDMinBytes || len(s) > ContainerIDMaxBytes {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ContainerRow is one container of the agent's Podman.
+type ContainerRow struct {
+	// ID is a container id (IsContainerID).
+	ID string
+	// Name, Image, Ports and Project are cleaned texts of at most
+	// ContainerTextBytes; each may be empty. Ports reads like
+	// "127.0.0.1:8080->80/tcp, 5432/tcp"; Project is the Compose project.
+	Name    string
+	Image   string
+	Ports   string
+	Project string
+	// State is one of ContainerStates.
+	State string
+	// ExitCode is ContainerExitCodeMin to ContainerExitCodeMax.
+	ExitCode int64
+	// StartedAt is the start time in Unix seconds; 0 means never started.
+	StartedAt int64
+}
+
+// Containers goes from the guest to the host: the containers of the agent's
+// Podman, at most ContainerRows.
+type Containers struct {
+	Rows []ContainerRow
+}
+
+// ContainerLog goes from the guest to the host: a chunk of one container's
+// log, bytes as Podman gave them.
+type ContainerLog struct {
+	ID string
+	// Sequence counts the chunks of one log watch from 0.
+	Sequence int64
+	// Data is 1 to ContainerLogBytes bytes; on the wire canonical base64.
+	Data []byte
+}
+
+// ContainerWatch goes from the host to the guest: send containers every two
+// seconds (On) or stop.
+type ContainerWatch struct {
+	On bool
+}
+
+// ContainerLogWatch goes from the host to the guest: follow the log of the
+// container ID (On) or stop.
+type ContainerLogWatch struct {
+	ID string
+	On bool
+}
+
+// ContainerAction goes from the host to the guest: one of ContainerActions on
+// the container ID. The guest acts only on an id of the last list it sent.
+type ContainerAction struct {
+	ID     string
+	Action string
+}
+
+func (Containers) Type() string        { return "containers" }
+func (Containers) guestControl()       {}
+func (ContainerLog) Type() string      { return "containerLog" }
+func (ContainerLog) guestControl()     {}
+func (ContainerWatch) Type() string    { return "containerWatch" }
+func (ContainerWatch) hostControl()    {}
+func (ContainerLogWatch) Type() string { return "containerLogWatch" }
+func (ContainerLogWatch) hostControl() {}
+func (ContainerAction) Type() string   { return "containerAction" }
+func (ContainerAction) hostControl()   {}
+
+func (m Containers) members() map[string]value {
+	rows := make([]value, 0, len(m.Rows))
+	for _, r := range m.Rows {
+		rows = append(rows, objectValue(map[string]value{
+			"id":        stringValue(r.ID),
+			"name":      stringValue(r.Name),
+			"image":     stringValue(r.Image),
+			"ports":     stringValue(r.Ports),
+			"project":   stringValue(r.Project),
+			"state":     stringValue(r.State),
+			"exitCode":  intValue(r.ExitCode),
+			"startedAt": intValue(r.StartedAt),
+		}))
+	}
+	return map[string]value{"containers": arrayValue(rows)}
+}
+
+func (m ContainerLog) members() map[string]value {
+	return map[string]value{
+		"id":       stringValue(m.ID),
+		"sequence": intValue(m.Sequence),
+		"data":     stringValue(base64.StdEncoding.EncodeToString(m.Data)),
+	}
+}
+
+func (m ContainerWatch) members() map[string]value {
+	return map[string]value{"on": {kind: kindBool, b: m.On}}
+}
+
+func (m ContainerLogWatch) members() map[string]value {
+	return map[string]value{"id": stringValue(m.ID), "on": {kind: kindBool, b: m.On}}
+}
+
+func (m ContainerAction) members() map[string]value {
+	return map[string]value{"id": stringValue(m.ID), "action": stringValue(m.Action)}
+}
+
+// containerID refuses a text that is not a container id.
+func (c check) containerID(id, field string) error {
+	if !IsContainerID(id) {
+		return refuse(c.context, "%q is not %d to %d lowercase hexadecimal digits",
+			field, ContainerIDMinBytes, ContainerIDMaxBytes)
+	}
+	return nil
+}
+
+// Validate refuses more than ContainerRows rows, an id that is not a
+// container id or is in two rows, an unknown state, a text over ContainerTextBytes or with a
+// control character, and numbers out of range.
+func (m Containers) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := c.count(len(m.Rows), "containers", ContainerRows); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(m.Rows))
+	for _, r := range m.Rows {
+		// Review N-1: an id names one row; the host keys its list by it.
+		if seen[r.ID] {
+			return refuse(c.context, "the id %s is in more than one row", r.ID)
+		}
+		seen[r.ID] = true
+		if err := firstError(
+			c.containerID(r.ID, "id"),
+			c.str(r.Name, "name", singleLine, ContainerTextBytes, true),
+			c.str(r.Image, "image", singleLine, ContainerTextBytes, true),
+			c.str(r.Ports, "ports", singleLine, ContainerTextBytes, true),
+			c.str(r.Project, "project", singleLine, ContainerTextBytes, true),
+			c.choice(r.State, "state", ContainerStates...),
+			c.integer(r.ExitCode, "exitCode", ContainerExitCodeMin, ContainerExitCodeMax),
+			c.integer(r.StartedAt, "startedAt", 0, MaxSafeInteger),
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Validate refuses an id that is not a container id, a sequence out of range
+// and data that is empty or over ContainerLogBytes.
+func (m ContainerLog) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := firstError(
+		c.containerID(m.ID, "id"),
+		c.integer(m.Sequence, "sequence", 0, MaxSafeInteger),
+	); err != nil {
+		return err
+	}
+	if len(m.Data) == 0 {
+		return refuse(c.context, `"data" is empty`)
+	}
+	if len(m.Data) > ContainerLogBytes {
+		return refuse(c.context, `"data" is more than %d bytes`, ContainerLogBytes)
+	}
+	return nil
+}
+
+func (ContainerWatch) Validate() error { return nil }
+
+// Validate refuses an id that is not a container id.
+func (m ContainerLogWatch) Validate() error {
+	return newCheck(contextHostControl, m).containerID(m.ID, "id")
+}
+
+// Validate refuses an id that is not a container id and an unknown action.
+func (m ContainerAction) Validate() error {
+	c := newCheck(contextHostControl, m)
+	return firstError(
+		c.containerID(m.ID, "id"),
+		c.choice(m.Action, "action", ContainerActions...),
+	)
+}
+
+func decodeContainers(members map[string]value, typ string) (Containers, error) {
+	f := newFields(members, typ, "containers")
+	rows := []ContainerRow{}
+	f.objects("containers", ContainerRows,
+		[]string{"id", "name", "image", "ports", "project", "state", "exitCode", "startedAt"},
+		func(g *fields) {
+			rows = append(rows, ContainerRow{
+				ID:        g.string("id"),
+				Name:      g.string("name"),
+				Image:     g.string("image"),
+				Ports:     g.string("ports"),
+				Project:   g.string("project"),
+				State:     g.string("state"),
+				ExitCode:  g.integer("exitCode"),
+				StartedAt: g.integer("startedAt"),
+			})
+		})
+	if f.err != nil {
+		return Containers{}, f.err
+	}
+	return Containers{Rows: rows}, nil
+}
+
+func decodeContainerLog(members map[string]value, typ string) (ContainerLog, error) {
+	f := newFields(members, typ, "id", "sequence", "data")
+	m := ContainerLog{ID: f.string("id"), Sequence: f.integer("sequence")}
+	m.Data = f.base64Limit("data", ContainerLogBytes)
+	return m, f.err
 }

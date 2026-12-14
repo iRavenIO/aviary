@@ -491,24 +491,26 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 9)
+        #expect(GuestProtocol.current == 10)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
         #expect(GuestProtocol.firstSystemFilesProtocol == 6)
         #expect(GuestProtocol.firstContextFilesProtocol == 6)
         #expect(GuestProtocol.firstImageSessionProtocol == 7)
         // Protocol 8 added permissionMode (amendment C66, tier 2) and protocol 9 the access
-        // requests (C6); guests of protocol 6 to 8 are still accepted (`oldestAccepted`), 5 and
-        // 10 are not (B13).
+        // requests (C6), protocol 10 the container frames (K4); guests of protocol 6 to 9 are
+        // still accepted (`oldestAccepted`), 5 and 11 are not (B13).
         #expect(GuestProtocol.oldestAccepted == 6)
         #expect(GuestProtocol.firstPermissionModeProtocol == 8)
         #expect(GuestProtocol.firstAccessRequestProtocol == 9)
+        #expect(GuestProtocol.accepts(10))
         #expect(GuestProtocol.accepts(9))
         #expect(GuestProtocol.accepts(8))
         #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
         #expect(!GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(10))
+        #expect(!GuestProtocol.accepts(11))
+        try GuestProtocol.check(10)
         try GuestProtocol.check(9)
         try GuestProtocol.check(8)
         try GuestProtocol.check(7)
@@ -517,7 +519,7 @@ import Testing
             try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(10)
+            try GuestProtocol.check(11)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)
@@ -1162,5 +1164,108 @@ enum GuestFixtures {
         #expect(throws: AviaryError.self) {
             try host("{\"type\":\"accessAnswer\",\"id\":\"a\",\"allowed\":1}")
         }
+    }
+}
+
+/// The container frames of guest protocol 10 (next version plan, K4).
+@Suite struct GuestContainerMessageTests {
+    static let id = "0123456789abcdef"
+    /// The same text as `goldenContainers` in `guest/linux/internal/proto/containers_test.go`.
+    static let golden =
+        "{\"containers\":[{\"exitCode\":0,\"id\":\"0123456789abcdef\",\"image\":\"nginx\","
+        + "\"name\":\"web\",\"ports\":\"8080->80/tcp\",\"project\":\"app\","
+        + "\"startedAt\":1700000000,\"state\":\"running\"}],\"type\":\"containers\"}"
+
+    private func guest(_ json: String) throws -> GuestControlMessage {
+        try GuestControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    private func host(_ json: String) throws -> HostControlMessage {
+        try HostControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    private func row(_ id: String = id) -> GuestContainerRow {
+        GuestContainerRow(
+            id: id, name: "web", image: "nginx", ports: "8080->80/tcp", project: "app",
+            state: .running, exitCode: 0, startedAt: 1_700_000_000)
+    }
+
+    @Test func protocolTen() {
+        #expect(GuestProtocol.current == 10)
+        #expect(GuestProtocol.firstContainersProtocol == 10)
+    }
+
+    @Test func containerFramesRoundTripWithTheGoFieldNames() throws {
+        let list = GuestControlMessage.containers([row()])
+        #expect(String(decoding: try list.payload(), as: UTF8.self) == Self.golden)
+        #expect(try guest(Self.golden) == list)
+        let log = GuestControlMessage.containerLog(
+            GuestContainerLog(id: Self.id, sequence: 2, data: [0, 0xFF, 0x1B, 0x0A]))
+        #expect(try guest(String(decoding: try log.payload(), as: UTF8.self)) == log)
+        let action = HostControlMessage.containerAction(
+            GuestContainerAction(id: Self.id, action: .stop))
+        #expect(
+            String(decoding: try action.payload(), as: UTF8.self)
+                == "{\"action\":\"stop\",\"id\":\"\(Self.id)\",\"type\":\"containerAction\"}")
+        for message: HostControlMessage in [
+            action, .containerWatch(true),
+            .containerLogWatch(GuestContainerLogWatch(id: Self.id, on: false)),
+        ] {
+            #expect(try host(String(decoding: try message.payload(), as: UTF8.self)) == message)
+        }
+    }
+
+    /// Security negative tests of K4: an over-long list, a bad state word, an id with `/`, a
+    /// log chunk over the limit, a dirty text. The guest's frames are the agent's data.
+    @Test func badContainerFramesAreRefused() throws {
+        let one = String(Self.golden.dropFirst("{\"containers\":[".count).prefix { $0 != "]" })
+        let many = Array(repeating: one, count: GuestLimits.containerRows + 1)
+            .joined(separator: ",")
+        let long = String(repeating: "a", count: GuestLimits.containerTextBytes + 1)
+        let bigLog = Data(repeating: 1, count: GuestLimits.containerLogBytes + 1)
+            .base64EncodedString()
+        for json in [
+            "{\"type\":\"containers\",\"containers\":[\(many)]}",
+            Self.golden.replacingOccurrences(of: "\"running\"", with: "\"paused\""),
+            Self.golden.replacingOccurrences(of: Self.id, with: "0123/56789abcdef"),
+            Self.golden.replacingOccurrences(of: Self.id, with: "../../containers"),
+            Self.golden.replacingOccurrences(of: Self.id, with: "0123456789ABCDEF"),
+            Self.golden.replacingOccurrences(of: Self.id, with: "0123456789a"),
+            Self.golden.replacingOccurrences(of: "\"web\"", with: "\"\(long)\""),
+            Self.golden.replacingOccurrences(of: "\"web\"", with: "\"a\\u001bb\""),
+            Self.golden.replacingOccurrences(of: "\"web\"", with: "\"a\\nb\""),
+            Self.golden.replacingOccurrences(of: "\"exitCode\":0", with: "\"exitCode\":256"),
+            Self.golden.replacingOccurrences(of: ":1700000000", with: ":-1"),
+            Self.golden.replacingOccurrences(of: "\"state\"", with: "\"pid\":1,\"state\""),
+            "{\"type\":\"containerLog\",\"id\":\"\(Self.id)\",\"sequence\":0,\"data\":\"\(bigLog)\"}",
+            "{\"type\":\"containerLog\",\"id\":\"\(Self.id)\",\"sequence\":0,\"data\":\"\"}",
+            "{\"type\":\"containerLog\",\"id\":\"a/b\",\"sequence\":0,\"data\":\"aGk=\"}",
+            "{\"type\":\"containers\",\"containers\":[\(one),\(one)]}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json.prefix(200))") { try guest(json) }
+        }
+        for json in [
+            "{\"type\":\"containerAction\",\"id\":\"\(Self.id)/../x\",\"action\":\"stop\"}",
+            "{\"type\":\"containerAction\",\"id\":\"\(Self.id)\",\"action\":\"kill\"}",
+            "{\"type\":\"containerLogWatch\",\"id\":\"x\",\"on\":true}",
+            "{\"type\":\"containerWatch\",\"on\":1}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try host(json) }
+        }
+        // Nothing over a limit is sent either.
+        let full = GuestControlMessage.containers(
+            Array(repeating: row(), count: GuestLimits.containerRows + 1))
+        #expect(throws: AviaryError.self) { try full.payload() }
+        let log = GuestControlMessage.containerLog(
+            GuestContainerLog(
+                id: Self.id, sequence: 0,
+                data: Array(repeating: 0, count: GuestLimits.containerLogBytes + 1)))
+        #expect(throws: AviaryError.self) { try log.payload() }
+        // The edges are taken.
+        let edge = GuestControlMessage.containerLog(
+            GuestContainerLog(
+                id: String(repeating: "f", count: 64), sequence: 0,
+                data: Array(repeating: 0, count: GuestLimits.containerLogBytes)))
+        #expect(try guest(String(decoding: try edge.payload(), as: UTF8.self)) == edge)
     }
 }

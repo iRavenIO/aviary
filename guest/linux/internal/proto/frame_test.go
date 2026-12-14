@@ -319,7 +319,7 @@ func TestPorts(t *testing.T) {
 	if PortForward != 1018 || PortForward >= FirstUnprivilegedPort {
 		t.Fatalf("forward port %d", PortForward)
 	}
-	if ProtocolNumber != 9 {
+	if ProtocolNumber != 10 {
 		t.Fatalf("protocol number %d", ProtocolNumber)
 	}
 }

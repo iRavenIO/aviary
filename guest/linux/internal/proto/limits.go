@@ -48,8 +48,13 @@ const (
 // E, section 1.11). Protocol 8 adds permissionMode, the agent's permission mode
 // as a hook reported it (first test fixes plan, point 8, task P2). Protocol 9
 // adds accessRequest and accessAnswer: the agent asks the person for access
-// with aviary-request (next version plan, task C5).
-const ProtocolNumber = 9
+// with aviary-request (next version plan, task C5). Protocol 10 adds the
+// containers of the run's VM: containers and containerLog from the guest,
+// containerWatch, containerLogWatch and containerAction from the host (next
+// version plan, task K4). The guest sends container frames only while the
+// host watches, so a host older than 10, which never sends containerWatch,
+// gets none.
+const ProtocolNumber = 10
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //
@@ -209,4 +214,27 @@ const (
 	AccessReasonBytes = 500
 	// AccessPortMax bounds port in accessRequest; 0 means no port.
 	AccessPortMax int64 = 65_535
+
+	// The containers of the run's VM (next version plan, task K4). The
+	// rows, text and chunk bounds are the plan's; the rest is marked. Like
+	// the access bounds they are not in the shared limits fixture: the host
+	// checks the same bounds again.
+	//
+	// ContainerRows limits the rows of containers.
+	ContainerRows = 200
+	// ContainerTextBytes limits each text of a row (name, image, ports,
+	// project) after it is cleaned. The worst containers message, each text
+	// at twice its length in JSON, is about 450 KB.
+	ContainerTextBytes = 256
+	// ContainerLogBytes limits data in containerLog, before base64.
+	ContainerLogBytes = 32 * 1024
+	// ContainerIDMinBytes and ContainerIDMaxBytes bound a container id: 12
+	// to 64 lowercase hexadecimal digits.
+	ContainerIDMinBytes = 12
+	ContainerIDMaxBytes = 64
+	// ContainerExitCodeMin and ContainerExitCodeMax bound exitCode in a
+	// row. Spec is silent: -1 stands for an exit code Podman did not give or
+	// gave out of range.
+	ContainerExitCodeMin int64 = -1
+	ContainerExitCodeMax int64 = 255
 )

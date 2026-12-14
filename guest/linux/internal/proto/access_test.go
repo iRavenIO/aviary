@@ -34,7 +34,7 @@ func TestAccessFramesRoundTrip(t *testing.T) {
 	if back, err := DecodeHostControl(out); err != nil || back != ans {
 		t.Fatalf("decoded %#v, %v", back, err)
 	}
-	if ProtocolNumber != 9 {
+	if ProtocolNumber < 9 {
 		t.Fatalf("protocol %d", ProtocolNumber)
 	}
 }

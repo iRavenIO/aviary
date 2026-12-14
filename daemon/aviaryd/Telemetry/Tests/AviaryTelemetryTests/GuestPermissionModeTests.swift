@@ -105,3 +105,58 @@ import Testing
         #expect(outcome.inbound == Self.request)
     }
 }
+
+/// Next version plan, K4: the container frames exist from guest protocol 10 on, and only a run
+/// VM sends them. Untrusted: the guest is run by the agent.
+@Suite("Guest container frames") struct GuestContainerFrameTests {
+    private static let list = GuestControlMessage.containers([
+        GuestContainerRow(
+            id: "0123456789abcdef", name: "web", image: "nginx", ports: "", project: "",
+            state: .running, exitCode: 0, startedAt: 0)
+    ])
+
+    private func send(protocolNumber: Int, kind: GuestVMKind = .run) async throws
+        -> (refusal: String?, inbound: GuestControlMessage?)
+    {
+        let connector = TestConnector()
+        let channels = GuestChannels(
+            connector: connector, settings: Fixture.fastSettings(),
+            clock: SuspendingTelemetryClock(), handlers: Recorder().handlers, kind: kind)
+        await channels.start()
+        let guest = try #require(await connector.nextGuest(.control))
+        try guest.send(.hello(Fixture.hello(protocolNumber: protocolNumber)))
+        _ = try await channels.waitForHello()
+        try guest.send(Self.list)
+        if protocolNumber < GuestProtocol.firstContainersProtocol || kind != .run {
+            _ = await guest.waitForEndOfStream()
+            let refusal = await channels.status().refused[.control]
+            await channels.close()
+            return (refusal, nil)
+        }
+        var iterator = channels.inbound.makeAsyncIterator()
+        let first = await iterator.next()
+        let refusal = await channels.status().refused[.control]
+        await channels.close()
+        return (refusal, first)
+    }
+
+    /// Security negative test: a guest that said it speaks protocol 9 or older is refused.
+    @Test(arguments: [6, 9]) func anOlderGuestsListIsRefused(_ number: Int) async throws {
+        let outcome = try await send(protocolNumber: number)
+        #expect(
+            outcome.refusal?.contains("containers from a guest of an older protocol") == true)
+        #expect(outcome.inbound == nil)
+    }
+
+    /// Security negative test: a build VM has no agent and no containers.
+    @Test func aBuildVMsListIsRefused() async throws {
+        let outcome = try await send(protocolNumber: 10, kind: .build)
+        #expect(outcome.refusal?.contains("containers from a build VM") == true)
+    }
+
+    @Test func aProtocol10GuestsListIsPassedOn() async throws {
+        let outcome = try await send(protocolNumber: 10)
+        #expect(outcome.refusal == nil)
+        #expect(outcome.inbound == Self.list)
+    }
+}

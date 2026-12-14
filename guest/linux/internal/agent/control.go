@@ -185,18 +185,28 @@ func (a *Agent) heartbeat(ctx context.Context, cc *controlConn) {
 // sent; a manifest is answered with status manifestFailed instead (review
 // finding R22-1). Validation keeps every valid message within one frame, so
 // this is a guard, not a path a valid answer takes.
-func (a *Agent) reply(m proto.GuestControl) {
+func (a *Agent) reply(m proto.GuestControl) { a.replyKeptBelow(m, 0) }
+
+// replyKeptBelow is reply when fewer than limit answers are kept, and false
+// without sending otherwise; a limit of 0 means none. The check and the
+// keeping happen under one lock, so callers at once cannot pass the limit
+// together (review SF-2).
+func (a *Agent) replyKeptBelow(m proto.GuestControl, limit int) bool {
 	frame, err := proto.MarshalFrame(m)
 	if err != nil {
 		a.logf("control channel: cannot encode %s, dropped: %v", m.Type(), err)
 		if _, ok := m.(proto.Manifest); ok {
 			a.reply(proto.Status{State: StateManifestFailed})
 		}
-		return
+		return true
 	}
 	a.replyMu.Lock()
 	defer a.replyMu.Unlock()
 	a.answersMu.Lock()
+	if limit > 0 && len(a.answers) >= limit {
+		a.answersMu.Unlock()
+		return false
+	}
 	a.answerCount++
 	number := a.answerCount
 	a.answers = append(a.answers, heldAnswer{number: number, kind: m.Type(), frame: frame})
@@ -207,15 +217,16 @@ func (a *Agent) reply(m proto.GuestControl) {
 	a.answersMu.Unlock()
 
 	if a.control == nil {
-		return
+		return true
 	}
 	if err := a.control.write(frame); err != nil {
 		a.logf("control channel: cannot send %s, kept for the next connection: %v", m.Type(), err)
 		_ = a.control.c.Close()
 		a.control = nil
-		return
+		return true
 	}
 	a.markSent(number, a.control)
+	return true
 }
 
 // dispatch hands a message to the worker. Poweroff does not wait in line: it
@@ -229,6 +240,10 @@ func (a *Agent) dispatch(m proto.HostControl) bool {
 	// aviary-request waits for it.
 	if ans, ok := m.(proto.AccessAnswer); ok {
 		a.answerAccess(ans)
+		return true
+	}
+	// Nor do the container messages (K4): they only start, stop or hand off.
+	if a.containerMessage(m) {
 		return true
 	}
 	a.mu.Lock()
@@ -288,6 +303,7 @@ func (a *Agent) work(ctx context.Context) {
 			return
 		case <-a.power:
 			a.dropQueued()
+			a.stopContainers()
 			if err := a.cfg.Poweroff(ctx); err != nil {
 				a.logf("poweroff failed: %v", err)
 			}
@@ -625,6 +641,9 @@ func (a *Agent) configureRun(ctx context.Context, m proto.ConfigureRun) {
 		a.reply(proto.Status{State: StateConfigureFailed})
 		return
 	}
+	a.mu.Lock()
+	a.runUID = int(m.GuestUser.UID)
+	a.mu.Unlock()
 	if m.CACertificate != "" {
 		if err := a.cfg.InstallCA(ctx, m.CACertificate); err != nil {
 			a.logf("configureRun %s failed: install the CA: %v", m.RunID, err)
@@ -650,7 +669,9 @@ func (a *Agent) startAgent(m proto.StartAgent) {
 			state = StateRefused
 		}
 		a.reply(proto.Status{State: state})
+		return
 	}
+	a.startContainers()
 }
 
 // signalAgent signals the agent's process group. The signal of the
@@ -691,4 +712,141 @@ func (a *Agent) flush(m proto.Flush) {
 		return
 	}
 	a.reply(answer)
+}
+
+// The containers of a live run (next version plan, task K4; guest protocol
+// 10). The watcher starts when the agent starts and stops for good when the
+// agent exits, on poweroff and when Serve ends; no goroutine of it is left.
+// The guest sends container frames only after the host asked with
+// containerWatch or containerLogWatch, which a host of protocol 9 or older
+// never sends, so such a host gets none.
+//
+// Container frames are answers like the others (the host numbers every
+// answer, R22-7), so they are kept until a host message shows the host read
+// them. A frame is offered only while fewer than ContainerHeldMax answers are
+// kept; otherwise the watcher waits. So a flood of log chunks can never push
+// agentExited or another answer out of the HeldLimit kept answers: at most
+// ContainerHeldMax-1 kept, plus one frame from each of the watcher's
+// goroutines (one list, run.ContainerLogWatches logs), stays below HeldLimit.
+// Since the check and the keeping are one step (replyKeptBelow), container
+// frames never make more than ContainerHeldMax kept answers.
+// The host confirms by sending any message; a host that watches sends
+// containerWatch on again, which changes nothing else, to confirm.
+
+// ContainerHeldMax is the number of kept answers at which container frames
+// wait.
+const ContainerHeldMax = 8
+
+// ContainerActions is the most container actions run at once; a further one
+// is dropped with a line on the console. Spec is silent: 4.
+const ContainerActions = 4
+
+// Containers is what the agent needs of run.ContainerWatcher.
+type Containers interface {
+	Watch(on bool)
+	WatchLog(m proto.ContainerLogWatch) error
+	Act(ctx context.Context, m proto.ContainerAction) error
+	Close()
+}
+
+// startContainers makes the watcher of the run that just started. It does
+// nothing after the run ended or once the agent closes.
+func (a *Agent) startContainers() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.containers != nil || a.containersEnded || a.closing {
+		return
+	}
+	newWatcher := a.cfg.NewContainers
+	if newWatcher == nil {
+		newWatcher = func(uid int, send func(proto.GuestControl) bool) Containers {
+			return run.NewContainerWatcher(run.ContainerConfig{UID: uid, Send: send, Log: a.logf})
+		}
+	}
+	a.containersMu.Lock()
+	a.containersLive = true
+	a.containersMu.Unlock()
+	a.containers = newWatcher(a.runUID, a.sendContainerFrame)
+	a.containersCtx, a.containersCancel = context.WithCancel(context.Background())
+}
+
+// stopContainers stops the watcher for good and waits for its goroutines and
+// for the actions under way.
+func (a *Agent) stopContainers() {
+	a.containersMu.Lock()
+	a.containersLive = false
+	a.containersMu.Unlock()
+	a.mu.Lock()
+	c, cancel := a.containers, a.containersCancel
+	a.containers, a.containersCancel = nil, nil
+	a.containersEnded = true
+	a.mu.Unlock()
+	if c == nil {
+		return
+	}
+	cancel()
+	a.containerActs.Wait()
+	c.Close()
+}
+
+// sendContainerFrame is the watcher's Send: false while ContainerHeldMax
+// answers are kept or once the run ended.
+func (a *Agent) sendContainerFrame(m proto.GuestControl) bool {
+	a.containersMu.RLock()
+	defer a.containersMu.RUnlock()
+	if !a.containersLive {
+		return false
+	}
+	return a.replyKeptBelow(m, ContainerHeldMax)
+}
+
+// containerMessage handles containerWatch, containerLogWatch and
+// containerAction; false for any other message. Without a live run it logs
+// and drops them. An action runs on its own goroutine, so a slow Podman never
+// holds the control channel; its result shows in the next list. The watcher
+// acts only on an id of the last list it sent.
+func (a *Agent) containerMessage(m proto.HostControl) bool {
+	switch m.(type) {
+	case proto.ContainerWatch, proto.ContainerLogWatch, proto.ContainerAction:
+	default:
+		return false
+	}
+	a.mu.Lock()
+	c, ctx := a.containers, a.containersCtx
+	if c == nil {
+		a.mu.Unlock()
+		// Review N-4: a run VM serves one run per boot, so once its agent
+		// exited the containers stay off until the next boot.
+		a.logf("ignored %s: no run is live", m.Type())
+		return true
+	}
+	switch m := m.(type) {
+	case proto.ContainerWatch:
+		a.mu.Unlock()
+		c.Watch(m.On)
+	case proto.ContainerLogWatch:
+		a.mu.Unlock()
+		if err := c.WatchLog(m); err != nil {
+			a.logf("containerLogWatch %s: %v", m.ID, err)
+		}
+	case proto.ContainerAction:
+		if a.containerActing >= ContainerActions {
+			a.mu.Unlock()
+			a.logf("dropped containerAction %s %s: %d actions are under way", m.Action, m.ID, ContainerActions)
+			return true
+		}
+		a.containerActing++
+		a.containerActs.Add(1)
+		a.mu.Unlock()
+		go func() {
+			defer a.containerActs.Done()
+			if err := c.Act(ctx, m); err != nil {
+				a.logf("containerAction %s %s: %v", m.Action, m.ID, err)
+			}
+			a.mu.Lock()
+			a.containerActing--
+			a.mu.Unlock()
+		}()
+	}
+	return true
 }

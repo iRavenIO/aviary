@@ -360,7 +360,8 @@ final class FakeBuildSession: BuildVMSession {
         case .cleanImage:
             continuation.yield(.status(GuestStatus(state: script.cleanAnswer)))
         case .poweroff, .configureRun, .startAgent, .signal, .flush, .contextList, .contextRead,
-            .configureSession, .accessAnswer:
+            .configureSession, .accessAnswer, .containerWatch, .containerLogWatch,
+            .containerAction:
             break
         }
     }
