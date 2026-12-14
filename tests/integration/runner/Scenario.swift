@@ -71,6 +71,7 @@ enum Catalog {
         CodexChatGPTScenario(),
         MacSyncScenario(),
         PodmanSpikeScenario(),
+        ContainersScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.
