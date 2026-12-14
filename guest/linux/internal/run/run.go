@@ -131,6 +131,10 @@ type Config struct {
 	RootGrantAfter func(d time.Duration, f func()) (stop func() bool)
 	RootGrantProcs func() ([]RootProc, error)
 	RootGrantPoll  time.Duration
+	// UserManager starts the guest user's systemd manager and Podman socket
+	// before the agent starts (usermanager.go). Nil means the system's
+	// UserManager, which does nothing without /usr/bin/podman.
+	UserManager func(uid int, name string)
 }
 
 type state int
@@ -227,6 +231,9 @@ func New(cfg Config) *Runner {
 	if cfg.ForwardDialWait <= 0 {
 		cfg.ForwardDialWait = ForwardDialWait
 	}
+	if cfg.UserManager == nil {
+		cfg.UserManager = UserManager{Log: cfg.Log}.Ensure
+	}
 	return &Runner{cfg: cfg, hub: newHub(cfg.HeldOutput, cfg.Log)}
 }
 
@@ -311,6 +318,9 @@ func (r *Runner) Start(m proto.StartAgent) error {
 		r.mu.Lock()
 		r.agentTerm = m.Term
 		r.mu.Unlock()
+		// The agent's docker and docker compose need the user's Podman
+		// socket; bounded, never fatal.
+		r.cfg.UserManager(int(conf.GuestUser.UID), conf.GuestUser.Name)
 		err = r.start(conf, m)
 	}
 	if err == nil {

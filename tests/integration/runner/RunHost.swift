@@ -300,6 +300,11 @@ final class HostSession: @unchecked Sendable {
         }
     }
 
+    /// The gateway helpers copied from `.build/go` to `Contents/Helpers`: the same list the app
+    /// bundle gets (`project.yml`, the `for h in ...` loop), so the daemon finds each one in
+    /// both. A test keeps the two lists equal.
+    static let goHelpers = ["av-netstack", "av-proxy", "av-injector", "av-diff", "av-registry"]
+
     /// The symlinks of an app's `Contents` folder, pointing at the built files (R17).
     private func makeContents() throws {
         let fm = FileManager.default
@@ -311,27 +316,21 @@ final class HostSession: @unchecked Sendable {
         for url in [guest, agents, helpers] {
             try fm.createDirectory(at: url, withIntermediateDirectories: true)
         }
-        let copies: [(URL, URL)] = [
-            (
-                guest.appendingPathComponent("aviary-guest-linux-arm64"),
-                go.appendingPathComponent("aviary-guest")
-            ),
-            (guest.appendingPathComponent("aviary-guest.service"), repo.guestUnit),
-            (layout.contents.appendingPathComponent("Resources/cloud-init"), repo.templates),
-            (helpers.appendingPathComponent("avx-imagebuilder"), repo.imageBuilder),
-            (
-                helpers.appendingPathComponent("av-netstack"),
-                go.appendingPathComponent("av-netstack")
-            ),
-            (helpers.appendingPathComponent("av-diff"), go.appendingPathComponent("av-diff")),
-            (helpers.appendingPathComponent("av-proxy"), go.appendingPathComponent("av-proxy")),
-            (
-                helpers.appendingPathComponent("av-injector"),
-                go.appendingPathComponent("av-injector")
-            ),
-            (layout.contents.appendingPathComponent("Resources/sandbox"), repo.sandbox),
-            (layout.contents.appendingPathComponent("Resources/rules"), repo.rules),
-        ]
+        let copies: [(URL, URL)] =
+            [
+                (
+                    guest.appendingPathComponent("aviary-guest-linux-arm64"),
+                    go.appendingPathComponent("aviary-guest")
+                ),
+                (guest.appendingPathComponent("aviary-guest.service"), repo.guestUnit),
+                (layout.contents.appendingPathComponent("Resources/cloud-init"), repo.templates),
+                (helpers.appendingPathComponent("avx-imagebuilder"), repo.imageBuilder),
+                (layout.contents.appendingPathComponent("Resources/sandbox"), repo.sandbox),
+                (layout.contents.appendingPathComponent("Resources/rules"), repo.rules),
+            ]
+            + Self.goHelpers.map {
+                (helpers.appendingPathComponent($0), go.appendingPathComponent($0))
+            }
         for (link, target) in copies {
             try require(
                 fm.fileExists(atPath: target.path),
