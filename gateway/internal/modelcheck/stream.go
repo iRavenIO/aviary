@@ -262,6 +262,18 @@ func (c *checker) field(f fieldSpec) (Result, error) {
 		}
 		r = roleResponseTool
 	}
+	if f.check == checkMetadataTree || f.check == checkProgramTree {
+		if k == kindNull {
+			return allow(), c.skip()
+		}
+		return c.metadataTree(f.check == checkProgramTree)
+	}
+	if shape, ok := shapeChecks[f.check]; ok {
+		if k == kindNull {
+			return allow(), c.skip()
+		}
+		return c.shape(shape, k)
+	}
 	if k != kindArray || (r == roleNone && !f.hasItems) {
 		return allow(), c.skip()
 	}

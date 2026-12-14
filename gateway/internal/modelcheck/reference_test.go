@@ -66,6 +66,23 @@ func (sc *Schema) refCheckField(name string, f fieldSpec, v *value) Result {
 			}
 		}
 	}
+	if f.check == checkMetadataTree || f.check == checkProgramTree {
+		if v.kind == kindNull {
+			return allow()
+		}
+		size := 0
+		r := sc.refMeta(name, v, 0, &size, f.check == checkProgramTree)
+		if r.Allowed && size > maxMetaBytes {
+			return deny(ReasonWrongType, name)
+		}
+		return r
+	}
+	if sh, ok := shapeChecks[f.check]; ok {
+		if v.kind == kindNull {
+			return allow()
+		}
+		return sc.refShape(name, sh, v)
+	}
 	switch f.check {
 	case checkMessages:
 		return sc.refCheckMessages(name, v)
@@ -236,7 +253,6 @@ func (sc *Schema) refCheckTools(name string, v *value) Result {
 	return allow()
 }
 
-
 // sameResult reports whether the streaming check and the tree check of the
 // first version give the same answer for body.
 func sameResult(t testing.TB, sc *Schema, body []byte) {
@@ -300,8 +316,13 @@ func (sc *Schema) refCheckInput(name string, v *value) Result {
 			return deny(ReasonWrongType, at)
 		}
 		t := typeInfoOf(true, itemMessage, in.itemsDenied, in.items)
+		t.memberList = in.memberIndex[itemMessage]
 		if tv, ok := it.field("type"); ok {
 			t = typeInfoOf(tv.kind == kindString, tv.s, in.itemsDenied, in.items)
+			if tv.kind == kindString {
+				t.memberList = in.memberIndex[tv.s]
+				t.flat = in.flat[tv.s]
+			}
 		}
 		switch {
 		case !t.isString:
@@ -314,8 +335,55 @@ func (sc *Schema) refCheckInput(name string, v *value) Result {
 		if r := sc.refInputFileKeys(at, it); !r.Allowed {
 			return r
 		}
-		switch {
-		case t.message:
+		tools, hasTools := it.field("tools")
+		if hasTools && !t.extraTools {
+			return deny(ReasonUnknownField, at+".tools")
+		}
+		if t.memberList > 0 {
+			for _, m := range it.obj {
+				if !in.memberSets[t.memberList-1][m.key] {
+					return deny(ReasonUnknownField, at+"."+fieldName(m.key))
+				}
+			}
+			for _, m := range it.obj {
+				switch m.key {
+				case "type", "role", "content", "tools":
+					continue
+				}
+				ok := m.val.kind == kindNull
+				if m.val.kind == kindString {
+					ok = memberString.scalarOK(kindString, []byte(m.val.s), nil)
+				}
+				if !ok {
+					return deny(ReasonWrongType, at+"."+fieldName(m.key))
+				}
+			}
+		}
+		if t.flat {
+			if _, ok := it.field("output"); ok {
+				return deny(ReasonUnknownField, at+".output")
+			}
+			for _, m := range it.obj {
+				switch m.key {
+				case "type", "role", "content":
+					continue
+				}
+				if r := sc.refFlatMember(at, m); !r.Allowed {
+					return r
+				}
+			}
+		}
+		if t.memberList > 0 || t.flat {
+			if role, ok := it.field("role"); ok {
+				if role.kind != kindString {
+					return deny(ReasonWrongType, at+".role")
+				}
+				if !in.roles[role.s] {
+					return deny(ReasonUnknownRole, at+".role")
+				}
+			}
+		}
+		if t.message {
 			role, ok := it.field("role")
 			if !ok || role.kind != kindString {
 				return deny(ReasonWrongType, at+".role")
@@ -323,19 +391,24 @@ func (sc *Schema) refCheckInput(name string, v *value) Result {
 			if !in.roles[role.s] {
 				return deny(ReasonUnknownRole, at+".role")
 			}
-			if r := sc.refCheckParts(at, it, "content"); !r.Allowed {
-				return r
+			if cv, ok := it.field("content"); ok && cv.kind == kindNull {
+				return deny(ReasonWrongType, at+".content")
 			}
-		case t.output:
-			if r := sc.refCheckParts(at, it, "output"); !r.Allowed {
-				return r
-			}
-		case t.extraTools:
-			tv, ok := it.field("tools")
-			if !ok {
+		}
+		if ov, ok := it.field("output"); ok && t.output && ov.kind == kindNull {
+			return deny(ReasonWrongType, at+".output")
+		}
+		if r := sc.refCheckParts(at, it, "content"); !r.Allowed {
+			return r
+		}
+		if r := sc.refCheckParts(at, it, "output"); !r.Allowed {
+			return r
+		}
+		if t.extraTools {
+			if !hasTools {
 				return deny(ReasonMissingField, at+".tools")
 			}
-			if r := sc.refCheckResponseTools(at+".tools", tv); !r.Allowed {
+			if r := sc.refCheckResponseTools(at+".tools", tools); !r.Allowed {
 				return r
 			}
 		}
@@ -354,7 +427,7 @@ func (sc *Schema) refInputFileKeys(at string, o *value) Result {
 
 func (sc *Schema) refCheckParts(at string, o *value, key string) Result {
 	v, ok := o.field(key)
-	if !ok || v.kind == kindString {
+	if !ok || v.kind == kindString || v.kind == kindNull {
 		return allow()
 	}
 	at += "." + key
@@ -426,6 +499,138 @@ func (sc *Schema) refCheckToolList(name string, v *value, inNamespace bool) Resu
 			return deny(ReasonMissingField, at+".tools")
 		}
 		if r := sc.refCheckToolList(at+".tools", inner, true); !r.Allowed {
+			return r
+		}
+	}
+	return allow()
+}
+
+// refShape is the tree form of the bounded shapes of shapes.go.
+func (sc *Schema) refShape(name string, sh shapeSpec, v *value) Result {
+	if v.kind != sh.container {
+		return deny(ReasonWrongType, name)
+	}
+	fits := func(x *value) bool {
+		if x.kind == kindString {
+			return sh.scalarOK(kindString, []byte(x.s), sc.responseTools.denied)
+		}
+		return sh.scalarOK(x.kind, nil, sc.responseTools.denied)
+	}
+	switch v.kind {
+	case kindString:
+		if !fits(v) {
+			return deny(ReasonWrongType, name)
+		}
+	case kindArray:
+		for i := range v.arr {
+			if i >= sh.maxItems {
+				return deny(ReasonWrongType, name)
+			}
+			if !fits(&v.arr[i]) {
+				return deny(ReasonWrongType, index(name, i))
+			}
+		}
+	case kindObject:
+		for n, m := range v.obj {
+			_, file := sc.input.fileKeyIndex[m.key]
+			switch {
+			case file:
+				return deny(ReasonFileReference, name+"."+fieldName(m.key))
+			case n >= sh.maxItems:
+				return deny(ReasonWrongType, name)
+			case !fits(&m.val):
+				return deny(ReasonWrongType, name+"."+fieldName(m.key))
+			}
+		}
+	}
+	return allow()
+}
+
+// refFlatMember is the tree form of the flat rule of flat.go.
+func (sc *Schema) refFlatMember(at string, m member) Result {
+	name := at + "." + fieldName(m.key)
+	switch {
+	case sc.bannedKey([]byte(m.key), false, true):
+		return deny(ReasonUnknownField, name)
+	case !flatKindOK(flatKindOf([]byte(m.key)), m.val.kind):
+		return deny(ReasonWrongType, name)
+	case m.val.kind == kindString:
+		if !flatTop.scalarOK(kindString, []byte(m.val.s), nil) {
+			return deny(ReasonWrongType, name)
+		}
+		return allow()
+	case m.val.kind != kindObject:
+		if !flatTop.scalarOK(m.val.kind, nil, nil) {
+			return deny(ReasonWrongType, name)
+		}
+		return allow()
+	}
+	for n, in := range m.val.obj {
+		at := name + "." + fieldName(in.key)
+		switch {
+		case sc.bannedKey([]byte(in.key), false, true):
+			return deny(ReasonUnknownField, at)
+		case n >= maxFlatMembers:
+			return deny(ReasonWrongType, name)
+		case in.val.kind != kindString:
+			if !flatNested.scalarOK(in.val.kind, nil, nil) {
+				return deny(ReasonWrongType, at)
+			}
+		case len(in.val.s) > maxFlatValueBytes:
+			return deny(ReasonWrongType, at)
+		case isTypeKey([]byte(in.key)) && sc.toolName([]byte(in.val.s)):
+			return deny(ReasonServerSideTool, at)
+		}
+	}
+	return allow()
+}
+
+// refMeta is the tree form of metadata.go. Its size counting stops at the
+// first fault, as the streaming check's does.
+func (sc *Schema) refMeta(at string, v *value, depth int, size *int, programs bool) Result {
+	return sc.refMetaTyped(at, v, depth, size, programs, false)
+}
+
+func (sc *Schema) refMetaTyped(at string, v *value, depth int, size *int, programs, typed bool) Result {
+	switch v.kind {
+	case kindString:
+		*size += len(v.s)
+		switch {
+		case len(v.s) > maxMetaStringBytes:
+			return deny(ReasonWrongType, at)
+		case typed && sc.toolName([]byte(v.s)):
+			return deny(ReasonServerSideTool, at)
+		case programs && sc.bannedKey([]byte(v.s), true, false):
+			return deny(ReasonServerSideTool, at)
+		}
+		return allow()
+	case kindObject, kindArray:
+		if depth > maxMetaDepth {
+			return deny(ReasonWrongType, at)
+		}
+	default:
+		return allow()
+	}
+	if v.kind == kindArray {
+		for i := range v.arr {
+			if i >= maxMetaMembers {
+				return deny(ReasonWrongType, at)
+			}
+			if r := sc.refMetaTyped(index(at, i), &v.arr[i], depth+1, size, programs, false); !r.Allowed {
+				return r
+			}
+		}
+		return allow()
+	}
+	for n, m := range v.obj {
+		*size += len(m.key)
+		switch {
+		case sc.bannedKey([]byte(m.key), true, false):
+			return deny(ReasonUnknownField, at+"."+fieldName(m.key))
+		case n >= maxMetaMembers:
+			return deny(ReasonWrongType, at)
+		}
+		if r := sc.refMetaTyped(at+"."+fieldName(m.key), &m.val, depth+1, size, programs, isTypeKey([]byte(m.key))); !r.Allowed {
 			return r
 		}
 	}
