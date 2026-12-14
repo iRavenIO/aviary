@@ -340,7 +340,7 @@ Result of SK-1 (14 December 2026, `docs/spikes/sk1-podman-compose.md`): Ubuntu p
    and port), and how a digest is verified before a blob is served.
 4. Write `docs/spikes/sk2-registry-cache.md` and fill "Result of SK-2" below.
 
-Result of SK-2: (to be filled: helper choice, folder layout, mirror host and port, auth flow)
+Result of SK-2 (14 December 2026, `docs/spikes/sk2-registry-cache.md`): helper `av-registry` (Go stdlib only, no new module) on a Mac loopback port; blobs and manifests by digest, verified while written; tags under `tags/<repo>/_tags/<tag>`, checked upstream on each request; anonymous token from auth.docker.io only. Two pulls of python:3.12: the first made 21 upstream requests, the second one tag check. Proposed VM path: the reserved name `registry.aviary.internal`, forwarded by the gateway like `mac.aviary.internal`; the mirror is offered only to runs whose policy allows the registry hosts. Open for K2's review: a cached blob is served for any repository name (safe only for anonymous pulls).
 
 ### K1. Image: Podman, Compose and the mirror setting (builder) (spike)
 
