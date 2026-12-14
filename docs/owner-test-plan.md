@@ -2352,3 +2352,27 @@ Not verified:
 - `make lint` fails with 62 swift format errors in 20 files that this work did not touch (listed
   in `.build/test-logs/lint.log` on the managing session's disk).
 
+
+## 59. New Run, containers and the ChatGPT checks (14 December 2026, for 0.3.0)
+
+What to test by hand:
+
+1. New Run: in the Runs page press "+" (or File > New Run…, ⌘N). Choose a folder, the agent,
+   the model. Open "More", set Network to "Allow list" and add one host. Press Start. Expected:
+   the run's page opens on its Terminal tab. Open New Run again on the same folder: your last
+   choices are filled in.
+2. Containers: in a new run's terminal type `docker compose up -d` with a `compose.yaml` of two
+   services (for example nginx and redis). Expected: the run's Containers tab lists both as
+   running; a click on one shows its log; Stop, Restart and Remove work (Remove asks first).
+3. Cache: start a second run and pull the same image. Expected: it is fast, and Images >
+   Container images lists the image with its size.
+4. CLI: `aviary containers <run>` and `aviary containers logs <run> <name>`.
+5. Codex with your ChatGPT sign-in still answers.
+
+Verified by scenarios: `k-containers` passed (Compose up, the list on the Mac, the logs, the
+second pull made no Docker Hub blob request, deleting a run keeps the cache), `f5-codex-chatgpt`
+passed with the stricter checks.
+
+Not verified: the New Run sheet in the running app (only render images), the Containers tab and
+the Images tabs in the running app, the cache with Docker Hub hosts other than the two pinned
+download hosts, a VM image without network Open.
