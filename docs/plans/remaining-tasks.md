@@ -694,6 +694,22 @@ no subcommands, so the events of one run are an option of the command that exist
 - Needs its own plan (`docs/plans/agent-browser-plan.md`) after spikes SG-1 and SG-2, and
   the owner's approval (`next-version-plan.md:898-919`).
 
+## 7b. Group M: a macOS VM for a desktop app such as Claude (owner, 14 December 2026)
+
+The owner asked to run the Claude desktop app, with its full graphics, inside an Aviary VM, and
+approved in words a spike and then a plan. Order: after H.
+
+- Why a macOS guest: Aviary's VMs are Linux, and the Claude desktop app has no Linux build.
+  Virtualization.framework runs a macOS guest with graphics on Apple silicon.
+- SM-1 (spike, manager): get a macOS restore image (about 15 GB, approved by the owner on 14
+  December 2026; check free disk first, ADR 0007), install it in a VM, show it in a window, send
+  its network through the gateway, install the Claude app and sign in by hand. Measure disk, boot
+  time and memory. Record the result in `docs/spikes/`.
+- Known limits: the window shows the whole macOS desktop, not one app; Apple's licence allows
+  two macOS VMs per Mac; each VM takes about 40 to 60 GB.
+- After the spike: its own plan (`docs/plans/macos-vm-plan.md`) and the owner's approval before
+  any build.
+
 ## 9. Open questions for the owner
 
 1. V6 needs his `codex login` on this Mac. Without it the Codex scenario is skipped.
