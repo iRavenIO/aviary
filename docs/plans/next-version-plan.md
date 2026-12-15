@@ -784,6 +784,8 @@ F2 and F3. Gate.
 
 ## 10b. Stage H: the run in herdr (outline; its own plan after the spike)
 
+Dropped by the owner on 15 December 2026 (`remaining-tasks.md` section 7).
+
 Owner's request, 11 December 2026: in the terminal, a view like the run's page, with tabs: at
 least the right sidebar, the Timeline tab and the Network tab. Built on herdr-app
 (`herdrdev/herdr-app`, Apache 2.0, macOS on Apple silicon), which takes JavaScript mods

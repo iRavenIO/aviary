@@ -37,7 +37,7 @@ This file turns the open list of `docs/HANDOVER.md` (section 14, "Resume point, 
 | 3 | C: chain rule review | C1, C2 | manager (review), builder | nothing |
 | 4 | K: containers in the run | SK-1, SK-2, K1 to K9 | mixed | the two spikes |
 | 5 | S: the Mac's SSH key on request | SS-1, S1 to S7 | mixed | spike SS-1 |
-| 6 | H: the run in herdr | SH-1, H1 to H6, H2b | mixed | spike SH-1 |
+| 6 | H: the run in herdr (dropped 15 December 2026) | H1, H2, H2b built as CLI commands | - | - |
 | 7 | G: gate, screenshots, release | G1 to G4 | manager | all above |
 
 Groups V, L and C touch different files and may run side by side. Owner's decision (12 December 2026):
@@ -579,6 +579,11 @@ Result of SS-1: (to be filled: the rule's shape, the record kind, the handler's 
 ---
 
 ## 7. Group H: the run in herdr
+
+Dropped by the owner on 15 December 2026 ("H ro dige anjam nade va hazfesh kon"). Nothing of
+herdr was built: no spike SH-1, no herdr-app install, no mod. H1, H2 and H2b stay as plain CLI
+commands (`aviary activity` and `aviary network` with `--run --json --follow`, `aviary ps
+--json`), useful without herdr. The rest of this section is kept only as a record.
 
 Decisions: `next-version-plan.md:785-807`. herdr-app is optional; the mod reads only through
 the `aviary` CLI.
