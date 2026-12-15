@@ -274,6 +274,65 @@ func discover(h Host, workspace, rel string, depth int, names map[string]bool, t
 // configure does the file system part of configureRun: the share, the project
 // path, the VM-local folders. The home files come after, in Configure.
 func configure(h Host, m proto.ConfigureRun, log func(string, ...any)) error {
+	_, err := setUpFiles(h, m, log)
+	return err
+}
+
+// setUpFiles is configure, and returns the protected paths of a Direct mount
+// run (protect.go); nil for an isolated run.
+func setUpFiles(h Host, m proto.ConfigureRun, log func(string, ...any)) (*protection, error) {
+	if m.FilesystemMode == proto.FilesystemModeDirect {
+		return setUpDirect(h, m, log)
+	}
+	return nil, setUpIsolated(h, m, log)
+}
+
+// setUpDirect mounts the share and binds its workspace onto the project path,
+// as an isolated run does, but binds nothing into the project: no VM-local
+// folder (shared folder plan, W3). Then it makes the protected paths
+// read-only, before the agent starts.
+func setUpDirect(h Host, m proto.ConfigureRun, log func(string, ...any)) (*protection, error) {
+	if err := checkMountPath(m.MountPath, m.GuestUser.Home); err != nil {
+		return nil, err
+	}
+	if len(m.VMLocalFolders) > 0 {
+		return nil, errors.New("a direct run has no VM-local folders")
+	}
+	if err := h.MkdirAll(ShareMount, 0o755); err != nil {
+		return nil, fmt.Errorf("make %s: %w", ShareMount, err)
+	}
+	if err := h.Mount(m.ShareTag, ShareMount, VirtiofsType, ShareFlags); err != nil {
+		return nil, fmt.Errorf("mount the share: %w", err)
+	}
+	workspace := path.Join(ShareMount, m.WorkspaceSubpath)
+	if err := h.MkdirAll(m.MountPath, 0o755); err != nil {
+		return nil, fmt.Errorf("make %s: %w", m.MountPath, err)
+	}
+	if err := h.Bind(workspace, m.MountPath); err != nil {
+		return nil, fmt.Errorf("bind the workspace onto %s: %w", m.MountPath, err)
+	}
+	if err := bindVolumes(h, m); err != nil {
+		return nil, err
+	}
+	if len(m.ProtectedPaths) == 0 {
+		return nil, nil
+	}
+	p, ok := h.(Protector)
+	if !ok {
+		return nil, errors.New("this guest cannot protect paths")
+	}
+	pr, err := protectPaths(h, p, []string{m.MountPath, workspace}, m.ProtectedPaths)
+	if err != nil {
+		return nil, err
+	}
+	for _, line := range pr.notProtectedLines() {
+		log("%s", line)
+	}
+	return pr, nil
+}
+
+// setUpIsolated is the file system part of an isolated run.
+func setUpIsolated(h Host, m proto.ConfigureRun, log func(string, ...any)) error {
 	if err := checkMountPath(m.MountPath, m.GuestUser.Home); err != nil {
 		return err
 	}

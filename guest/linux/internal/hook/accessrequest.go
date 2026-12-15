@@ -45,6 +45,7 @@ const (
 )
 
 const accessUsage = "usage: aviary-request host|port|folder <target> [--port <n>] [--reason <text>]\n" +
+	"       aviary-request path <path in the project> [--reason <text>]\n" +
 	"       aviary-request root [--] <command> [<argument>...]\n" +
 	"       aviary-request root-release [--] [<command> [<argument>...]]"
 

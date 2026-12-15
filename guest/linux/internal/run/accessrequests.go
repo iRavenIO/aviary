@@ -236,6 +236,13 @@ func (r *Runner) serveAccess(a *accessRequests, conn *net.UnixConn) {
 		}
 		req.Reason = cmd.shown
 	}
+	// A path request is for a path this run protects now; any other path
+	// is not read-only because of Aviary, so the person is not asked.
+	if req.Kind == proto.AccessKindPath && r.protection().object(req.Target) == "" {
+		r.cfg.Log("access request refused: %s is not a protected path", req.Target)
+		writeAccessAnswer(conn, false)
+		return
+	}
 	id, err := accessID()
 	if err != nil {
 		writeAccessAnswer(conn, false)
@@ -262,7 +269,41 @@ func (r *Runner) serveAccess(a *accessRequests, conn *net.UnixConn) {
 			allowed = false
 		}
 	}
+	// "This session" and "This project" both lift the read-only bind for
+	// the rest of this run; the host stores "This project" itself. The bind
+	// is off before the front hears "allowed".
+	if allowed && msg.Kind == proto.AccessKindPath {
+		allowed = r.liftProtection(msg.Target)
+	}
 	writeAccessAnswer(conn, allowed)
+}
+
+// protection returns the protected paths of the run, nil when none.
+func (r *Runner) protection() *protection {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.protect
+}
+
+// liftProtection takes the read-only bind of the protected path target off
+// (shared folder plan, section 4). A target that is not protected now does
+// nothing and is false.
+func (r *Runner) liftProtection(target string) bool {
+	lifted, err := r.protection().lift(target)
+	if err != nil {
+		r.cfg.Log("path grant failed: %v", err)
+		return false
+	}
+	if lifted {
+		r.cfg.Log("protected path %s is writable for this run", target)
+	}
+	return lifted
+}
+
+// NotProtected returns the protected paths of a Direct mount run that were
+// not protected, one line each: "not protected: <path> (<reason>)".
+func (r *Runner) NotProtected() []string {
+	return r.protection().notProtectedLines()
 }
 
 // readAccessLine reads up to one line feed within wait. More than

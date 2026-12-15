@@ -174,6 +174,8 @@ type Runner struct {
 	forwards forwardSet
 	// contextBusy is set while a context read runs (one at a time).
 	contextBusy bool
+	// protect is the protected paths of a Direct mount run; nil otherwise.
+	protect *protection
 }
 
 // New returns a Runner. Host, Terminals and a default for every other field
@@ -265,7 +267,8 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 	if r.cfg.Host == nil {
 		return errors.New("this guest cannot set up a run")
 	}
-	if err := configure(r.cfg.Host, m, r.cfg.Log); err != nil {
+	protect, err := setUpFiles(r.cfg.Host, m, r.cfg.Log)
+	if err != nil {
 		return err
 	}
 	if err := WriteSystemFiles(systemRoot, m.SystemFiles); err != nil {
@@ -278,6 +281,7 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 	in := newIntake(newInputQueue(r.cfg.InputQueue), r.cfg.InputQueue)
 	r.mu.Lock()
 	r.conf = m
+	r.protect = protect
 	r.input = in
 	r.st = stateConfigured
 	r.mu.Unlock()
