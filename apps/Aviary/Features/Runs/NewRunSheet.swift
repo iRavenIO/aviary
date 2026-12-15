@@ -23,6 +23,8 @@ struct NewRunSheet: View {
     @State private var cpusText = ""
     @State private var memoryText = ""
     @State private var modelText = ""
+    /// The folder whose Direct mount waits for the person's confirmation.
+    @State private var confirmingFolder: String?
 
     static let width: CGFloat = 560
     /// The title of a choice that is not sent.
@@ -105,6 +107,29 @@ struct NewRunSheet: View {
         .padding(Tokens.Spacing.l)
         .frame(width: Self.width, alignment: .leading)
         .background(Color.av.bgWindow)
+        .sheet(
+            isPresented: Binding(
+                get: { confirmingFolder != nil }, set: { if !$0 { confirmingFolder = nil } })
+        ) {
+            DirectShareConfirmView(
+                folder: confirmingFolder ?? "",
+                onConfirm: {
+                    if let folder = confirmingFolder {
+                        DirectShareConfirmation.remember(folder: folder, in: defaults)
+                    }
+                    confirmingFolder = nil
+                    onStart(choice)
+                },
+                onCancel: { confirmingFolder = nil })
+        }
+    }
+
+    private func start() {
+        if DirectShareConfirmation.needsConfirmation(choice, defaults: defaults) {
+            confirmingFolder = choice.folder
+        } else {
+            onStart(choice)
+        }
     }
 
     private var folderRow: some View {
@@ -172,6 +197,14 @@ struct NewRunSheet: View {
                     FilesystemMode.allCases.map { ($0, SessionSettingsText.filesystemMode($0)) },
                     selection: $choice.filesystemMode)
             }
+            if DirectShareConfirmation.impliesDirect(choice) {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    Text(verbatim: DirectShareConfirmation.caption)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
+            }
             GridRow {
                 label("Guest user")
                 optionPicker(
@@ -224,7 +257,7 @@ struct NewRunSheet: View {
             Button("Cancel", action: onCancel)
                 .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
-            Button(busy ? "Starting\u{2026}" : "Start") { onStart(choice) }
+            Button(busy ? "Starting\u{2026}" : "Start") { start() }
                 .buttonStyle(.primaryPill)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!choice.canStart || busy)
