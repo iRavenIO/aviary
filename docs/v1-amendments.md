@@ -2007,3 +2007,33 @@ judges it. The cache verifies every digest, keeps a 10 GiB free-disk floor and a
 action frames; XPC protocol 43 adds the container and cache image calls. Reviews:
 `docs/reviews/k2-c88-review.md`, `docs/reviews/k4-containers-review.md`.
 
+
+## C90. Direct mount is built, with read-only protected paths (group W, 15 December 2026)
+
+Spec 9.12 and 9.13 are built as written: `--fs direct` and the New Run choice share the project
+folder itself with the run's VM (the `workspace` entry of a multiple-directory share), with no
+copy, Review, Apply or Undo; one Direct run per project; the 3.11 confirmation once per project
+in the app and a one-line notice in the CLI; the secret list before start; the start snapshot
+(clonefile, at most 5 GB) and the run-end list with "Can run on your Mac" flags.
+
+Added by the owner's request: the files that run by themselves (`.git/hooks`, `.git/config`,
+`.gitmodules`, `.gitattributes`, `.claude`, `.codex`, `.cursor`, `.factory`, `.mcp.json`,
+`.vscode`, `.idea`, `.zed`, `.husky`, `.pre-commit-config.yaml`, `lefthook.yml`,
+`.lefthook.yml`, `.envrc`) are bound read-only by root in the guest, with their parent folders
+pinned. The agent asks for one with the new access kind `path` (answers Deny, This session,
+This project; `.git/hooks`, `.git/config` and `.claude` can never be stored for a project).
+Guest protocol 11 and XPC protocol 44.
+
+Limit, chosen by the owner (way B of `docs/reviews/w-direct-review.md`): the binds stop
+mistakes, not an agent that works against them. APFS ignores case, so another spelling of a
+protected name reaches the same file; a protected name missing at start can be created. The
+run-end list flags both. The confirmation says so. A guard layer in the guest (FUSE) is left
+for a later version. The live FSEvents record of 9.12 is not built.
+
+## C91. The access request panel (group W, 15 December 2026)
+
+When an access request opens, the app shows a panel under the menu bar icon without taking the
+keyboard from the terminal, with the run, the agent, the project path, the kind, the target,
+the agent's reason and the answer buttons; a notification carries the same text. When no app
+has read the requests for 5 seconds, the daemon opens the app in the background (at most once
+in 30 seconds). Reason: runs started in a terminal must never wait for an answer nobody sees.
