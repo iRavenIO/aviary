@@ -18,6 +18,26 @@ import Testing
             forwardedPorts: ports, furtherFolders: folders)
     }
 
+    @Test func aDirectRunGetsTheSharedFolderParagraph() {
+        var facts = Self.facts(copy: false)
+        facts.isDirect = true
+        facts.hasRequestCommand = true
+        let text = AgentGuide.text(facts)
+        #expect(text.contains("shared with the Mac"))
+        #expect(text.contains(".git/hooks"))
+        #expect(text.contains("`aviary-request path <path in the project>"))
+        #expect(text.contains("no force push"))
+        #expect(text.split(separator: "\n").count <= 60)
+    }
+
+    @Test func anIsolatedRunGetsNoSharedFolderParagraph() {
+        var facts = Self.facts(copy: true)
+        facts.hasRequestCommand = true
+        let text = AgentGuide.text(facts)
+        #expect(!text.contains("shared with the Mac"))
+        #expect(!text.contains("aviary-request path"))
+    }
+
     @Test func theAllowListSaysAHostIsARule() {
         let text = AgentGuide.text(Self.facts(.allowList))
         #expect(text.contains("Only allowed hosts answer."))

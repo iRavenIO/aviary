@@ -52,12 +52,14 @@ public enum AgentGuide {
         /// True when `docker` and `docker compose` work in the VM (guest protocol 10 or more;
         /// stage K).
         public var hasContainers: Bool
+        /// True for a run whose filesystem mode is `direct` (shared-folder plan, W8).
+        public var isDirect: Bool
 
         public init(
             network: Network, workspaceIsCopy: Bool, projectPath: String,
             forwardedPorts: [Int] = [], furtherFolders: [String] = [],
             hasRequestCommand: Bool = false, filesSyncFromMac: Bool = false,
-            hasContainers: Bool = false
+            hasContainers: Bool = false, isDirect: Bool = false
         ) {
             self.network = network
             self.workspaceIsCopy = workspaceIsCopy
@@ -67,6 +69,7 @@ public enum AgentGuide {
             self.hasRequestCommand = hasRequestCommand
             self.filesSyncFromMac = filesSyncFromMac
             self.hasContainers = hasContainers
+            self.isDirect = isDirect
         }
     }
 
@@ -103,6 +106,9 @@ public enum AgentGuide {
             lines.append(
                 "The project is at \(facts.projectPath). It is the person's own folder on the Mac:")
             lines.append("your changes land there directly.")
+        }
+        if facts.isDirect {
+            lines += directLines(hasRequestCommand: facts.hasRequestCommand)
         }
         for folder in facts.furtherFolders {
             lines.append("\(folder) is a further folder of the person, read-only.")
@@ -148,5 +154,29 @@ public enum AgentGuide {
             "Secrets are held outside the VM. An API key you see here is a placeholder; that is")
         lines.append("expected.")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The paragraph of a Direct run: the shared folder, the read-only paths, shared history.
+    static func directLines(hasRequestCommand: Bool) -> [String] {
+        var lines = [
+            "You work in the person's own project folder, shared with the Mac. Every change is in",
+            "their folder at once, and they may edit the same files while you work. There is no",
+            "review step and no undo; commits you make are in their repository.",
+            "These paths are read-only for you: .git/hooks, .git/config, .gitmodules,",
+            ".gitattributes, .claude, .codex, .cursor, .factory, .mcp.json, .vscode, .idea, .zed,",
+            ".husky, .pre-commit-config.yaml, lefthook.yml, .lefthook.yml, .envrc.",
+        ]
+        if hasRequestCommand {
+            lines += [
+                "To change one, ask the person: `aviary-request path <path in the project>",
+                "--reason \"<why>\"`. The path is relative to the project root.",
+            ]
+        } else {
+            lines.append("To change one, say which path and why; the person can allow it.")
+        }
+        lines.append(
+            "Do not rewrite git history the person already has (no force push, no rebase of shared")
+        lines.append("commits) unless they ask.")
+        return lines
     }
 }
