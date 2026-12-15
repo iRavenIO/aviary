@@ -97,12 +97,19 @@ enum AccessRule {
     /// Spec is silent: a blocked country or address is a property of an address, not of a
     /// name, and the daemon does not resolve names. The gateway's firewall still refuses such
     /// an address after any answer, so an answer never lifts that block.
-    static func facts(run: Run, mode: NetworkMode, forbidden: ForbiddenFolders)
-        -> RunPolicyFacts
-    {
+    static func facts(
+        run: Run, mode: NetworkMode, forbidden: ForbiddenFolders,
+        paths: ProjectAllowedPaths? = nil
+    ) -> RunPolicyFacts {
         let deny = denyList(of: run.effectiveConfig)
         return RunPolicyFacts(
             mode: mode, forbidden: forbidden,
+            // Shared folder plan, W4: only a Direct mount run has protected paths to ask for.
+            protectedPaths: run.filesystemMode == .direct
+                ? ProjectAllowedPaths.sent(
+                    all: RunCoordinator.directProtectedPaths,
+                    allowed: paths?.allowed(project: run.projectId) ?? [])
+                : nil,
             isDenied: { host, _ in
                 let name = host.lowercased()
                 if (try? AllowRules.gatewayRule(ConfigRule(host: name, id: "probe"))) == nil {
@@ -160,7 +167,14 @@ final class AccessAnswers: Sendable {
         var endedSet: Set<String> = []
     }
 
-    init(rules: any AccessRuleActing, clock: any TelemetryClock, events: AccessEvents) {
+    /// Where a `project` answer to a path request is kept (shared folder plan, W4).
+    private let paths: ProjectAllowedPaths?
+
+    init(
+        rules: any AccessRuleActing, clock: any TelemetryClock, events: AccessEvents,
+        paths: ProjectAllowedPaths? = nil
+    ) {
+        self.paths = paths
         self.rules = rules
         self.clock = clock
         self.events = events
@@ -199,6 +213,21 @@ final class AccessAnswers: Sendable {
                 throw AccessRule.notOffered(answer, for: request)
             }
             events.line("run \(request.runId) access \(answer.rawValue): root in the VM")
+            return nil
+        }
+        if request.kind == .path {
+            // Shared folder plan, W4: no gateway rule. `session` holds for this run only, in
+            // the guest; `project` also keeps the path for the project's next Direct runs.
+            guard request.answers.contains(answer) else {
+                throw AccessRule.notOffered(answer, for: request)
+            }
+            if answer == .project {
+                guard let paths else {
+                    throw AviaryError(.invalidState, message: "No place keeps allowed paths.")
+                }
+                try paths.allow(path: request.target, project: run.projectId)
+            }
+            events.line("run \(request.runId) access \(answer.rawValue): path \(request.target)")
             return nil
         }
         let id = AccessRule.newID()
@@ -360,13 +389,13 @@ final class LiveAccessRequests: AccessRequestServing {
     init(
         rules: any AccessRuleActing, facts: @escaping Facts, events: AccessEvents,
         clock: any TelemetryClock = SuspendingTelemetryClock(),
-        waker: AppWaker = AppWaker(appContents: nil)
+        waker: AppWaker = AppWaker(appContents: nil), paths: ProjectAllowedPaths? = nil
     ) {
         self.facts = facts
         self.events = events
         self.clock = clock
         self.waker = waker
-        self.answers = AccessAnswers(rules: rules, clock: clock, events: events)
+        self.answers = AccessAnswers(rules: rules, clock: clock, events: events, paths: paths)
         self.book = AccessRequests(
             clock: clock,
             onExpire: { ended in

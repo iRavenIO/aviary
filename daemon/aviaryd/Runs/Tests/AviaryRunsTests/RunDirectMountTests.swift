@@ -119,4 +119,22 @@ import Testing
         #expect(w.records.run(started.runId)?.changeStatus == RunChangeStatus.none)
         w.agentExits()
     }
+
+    @Test func projectAllowedPathsAreNotSentButTheFixedThreeAre() async throws {
+        let w = Self.world()
+        w.paths.list.withLock { $0 = [".envrc", ".vscode", ".git/hooks", ".git/config", ".claude"] }
+        _ = try await w.startRunning()
+        let sent = try #require(Self.configure(w)).protectedPaths
+        #expect(!sent.contains(".envrc"))
+        #expect(!sent.contains(".vscode"))
+        for fixed in [".git/hooks", ".git/config", ".claude"] { #expect(sent.contains(fixed)) }
+        #expect(sent.count == RunCoordinator.directProtectedPaths.count - 2)
+    }
+
+    @Test func theFixedPathsSurviveAnyAllowedList() {
+        let sent = ProjectAllowedPaths.sent(
+            all: RunCoordinator.directProtectedPaths,
+            allowed: RunCoordinator.directProtectedPaths)
+        #expect(sent == [".git/hooks", ".git/config", ".claude"])
+    }
 }

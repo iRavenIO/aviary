@@ -440,6 +440,12 @@ enum LiveServeServices {
             homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
             dataFolder: setup.folder.root.path)
         let accessReader = StoredRunReader(database: database)
+        // Shared folder plan, W4: the project-level list of allowed protected paths.
+        let allowedPaths = ProjectAllowedPaths(fileFor: { id in
+            setup.configRoot.projectFilePath(id: id).map {
+                ($0 as NSString).deletingLastPathComponent + "/allowed-paths.json"
+            }
+        })
         let access = LiveAccessRequests(
             rules: allow,
             facts: { id in
@@ -447,7 +453,8 @@ enum LiveServeServices {
                     runGateways.livePolicy(run: id) != nil
                 else { return nil }
                 let mode = await allow.networkMode(run: run)
-                return (run, AccessRule.facts(run: run, mode: mode, forbidden: accessForbidden))
+                return (run, AccessRule.facts(
+                        run: run, mode: mode, forbidden: accessForbidden, paths: allowedPaths))
             },
             events: AccessEvents(
                 store: { event in
@@ -459,7 +466,7 @@ enum LiveServeServices {
                     }
                 },
                 line: AccessEvents.systemLine),
-            waker: AppWaker(appContents: setup.appContents))
+            waker: AppWaker(appContents: setup.appContents), paths: allowedPaths)
         live.sink.setRefusedHost { run, host, port, _ in
             // The port holds the scheme (`AccessRule.rule`); the plain mark adds nothing. The
             // gate decides in memory before any task or database read (review S3).
@@ -546,6 +553,7 @@ enum LiveServeServices {
                 runId: runId, projectId: projectId, agentId: agentId)
         }
         // Next version plan, task C6: the agent's own access requests go to the one book.
+        standbyParts.allowedPaths = { allowedPaths.allowed(project: $0) }
         standbyParts.accessAsk = { run, request in
             await access.answerForAgent(run: run, request)
         }

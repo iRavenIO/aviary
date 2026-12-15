@@ -552,4 +552,45 @@ import Testing
         }
         return condition()
     }
+
+    // MARK: Path requests (shared folder plan, W4)
+
+    static func directPolicy() -> RunPolicyFacts {
+        RunPolicyFacts(
+            mode: .allowlist, forbidden: forbidden,
+            protectedPaths: [".git/hooks", ".claude", ".envrc"], isDenied: { _, _ in false })
+    }
+
+    @Test func aPathRequestFromAnIsolatedRunIsRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let raised = book.raise(Self.request(".envrc", kind: .path), policy: Self.policy())
+        guard case .refused(let why) = raised else {
+            Issue.record("not refused")
+            return
+        }
+        #expect(why.contains("Direct mount"))
+    }
+
+    @Test func aPathRequestNeedsAProtectedValidTargetFromTheAgent() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let policy = Self.directPolicy()
+        for bad in ["src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hooks/x"]
+        {
+            #expect(Self.isRefused(book.raise(Self.request(bad, kind: .path), policy: policy)), "\(bad)")
+        }
+        let gateway = Self.request(".envrc", kind: .path, source: .gateway)
+        #expect(Self.isRefused(book.raise(gateway, policy: policy)))
+        let port = Self.request(".envrc", kind: .path, port: 22)
+        #expect(Self.isRefused(book.raise(port, policy: policy)))
+        let ok = book.raise(Self.request(".envrc", kind: .path), policy: policy)
+        #expect(Self.opened(ok)?.target == ".envrc")
+    }
+
+    @Test func aPathRequestIsRateLimitedLikeTheOthers() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let policy = Self.directPolicy()
+        _ = book.raise(Self.request(".envrc", kind: .path), policy: policy)
+        let again = book.raise(Self.request(".envrc", kind: .path), policy: policy)
+        if case .already = again {} else { Issue.record("a second ask was not held as already") }
+    }
 }

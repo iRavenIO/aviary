@@ -147,19 +147,32 @@ private struct World {
     let reads = Collected<Int>()
     let access: LiveAccessRequests
 
-    init(deny: [String] = [], mode: NetworkMode = .allowlist, running: Bool = true) {
-        let run = liveRun(deny: deny)
+    /// Where a project answer to a path request is kept, for a test to read.
+    let pathsFolder = NSTemporaryDirectory() + "aviary-w4-" + UUID().uuidString
+    let paths: ProjectAllowedPaths
+
+    init(
+        deny: [String] = [], mode: NetworkMode = .allowlist, running: Bool = true,
+        direct: Bool = false
+    ) {
+        var built = liveRun(deny: deny)
+        if direct { built.filesystemMode = .direct }
+        let run = built
+        let folder = pathsFolder
+        let paths = ProjectAllowedPaths(fileFor: { folder + "/" + $0 + "/allowed-paths.json" })
+        self.paths = paths
         let (events, lines, reads) = (events, lines, reads)
         access = LiveAccessRequests(
             rules: rules,
             facts: { id in
                 reads.append(1)
                 guard running, id == run.id else { return nil }
-                return (run, AccessRule.facts(run: run, mode: mode, forbidden: forbidden))
+                return (run, AccessRule.facts(
+                    run: run, mode: mode, forbidden: forbidden, paths: paths))
             },
             events: AccessEvents(
                 store: { events.append($0) }, line: { lines.append($0) }),
-            clock: clock)
+            clock: clock, paths: paths)
     }
 
     var steps: [String] {
@@ -892,5 +905,87 @@ private struct World {
         let (task, request) = try await open(world)
         _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
         #expect(await task.value == .once)
+    }
+}
+
+/// Shared folder plan, W4: a protected path of a Direct mount run, on request.
+@Suite struct PathAccessRequestTests {
+    static let ask = GuestAccessRequest(
+        id: "guest-p", kind: .path, target: ".envrc", port: 0, reason: "set a variable")
+
+    private func open(_ world: World, _ asked: GuestAccessRequest = ask) async throws
+        -> (Task<AccessAnswer, Never>, AccessRequest)
+    {
+        let access = world.access
+        let task = Task { await access.answerForAgent(run: runID, asked) }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        return (task, request)
+    }
+
+    @Test func aPathRequestFromAnIsolatedRunIsDeniedUnasked() async {
+        let world = World()
+        #expect(await world.access.answerForAgent(run: runID, Self.ask) == .deny)
+        #expect(await world.access.open(run: runID).isEmpty)
+    }
+
+    @Test(arguments: ["src/main.swift", "../.envrc", "/etc/passwd"])
+    func aTargetThatIsNotProtectedOrNotValidIsDeniedUnasked(_ target: String) async {
+        let world = World(direct: true)
+        var asked = Self.ask
+        asked.target = target
+        #expect(await world.access.answerForAgent(run: runID, asked) == .deny)
+        #expect(await world.access.open(run: runID).isEmpty)
+    }
+
+    @Test func aSessionAnswerReachesTheAgentAndKeepsNothing() async throws {
+        let world = World(direct: true)
+        let (task, request) = try await open(world)
+        #expect(request.kind == .path && request.target == ".envrc")
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        #expect(await task.value == .session)
+        #expect(world.rules.all.isEmpty)
+        #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
+        #expect(world.steps == ["raised", "answered:session"])
+    }
+
+    @Test func aProjectAnswerStoresThePathForTheProject() async throws {
+        let world = World(direct: true)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .project)
+        #expect(await task.value == .project)
+        #expect(world.paths.allowed(project: "web-app-91c2e0") == [".envrc"])
+        #expect(world.rules.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:project"])
+    }
+
+    @Test func aDenyKeepsNothingAndIsRemembered() async throws {
+        let world = World(direct: true)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+        #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
+        #expect(await world.access.answerForAgent(run: runID, Self.ask) == .deny)
+    }
+
+    @Test func onceIsNotOfferedForAPath() async throws {
+        let world = World(direct: true)
+        let (task, request) = try await open(world)
+        await #expect(throws: AviaryError.self) {
+            _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        }
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
+    /// The fixed paths can never be stored, and a stored list never hides them.
+    @Test func aFixedPathIsNeverStored() {
+        let world = World(direct: true)
+        for fixed in ProjectAllowedPaths.fixedPaths {
+            #expect(throws: AviaryError.self) {
+                try world.paths.allow(path: fixed, project: "web-app-91c2e0")
+            }
+        }
+        #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
     }
 }

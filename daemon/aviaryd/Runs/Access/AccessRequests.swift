@@ -18,14 +18,18 @@ public struct RunPolicyFacts: Sendable {
     public var isAskableHost: @Sendable (_ host: String) -> Bool
     /// The folders a share must not be, contain or lie in (spec 9.13, amendment A8).
     public var forbidden: ForbiddenFolders
+    /// The protected paths of a Direct mount run (shared folder plan, W4); nil for any other
+    /// run, which may not ask for a path.
+    public var protectedPaths: [String]?
 
     public init(
-        mode: NetworkMode, forbidden: ForbiddenFolders,
+        mode: NetworkMode, forbidden: ForbiddenFolders, protectedPaths: [String]? = nil,
         isDenied: @escaping @Sendable (_ host: String, _ port: Int?) -> Bool,
         isAskableHost: @escaping @Sendable (_ host: String) -> Bool = AccessRequests.isAskableHost
     ) {
         self.mode = mode
         self.forbidden = forbidden
+        self.protectedPaths = protectedPaths
         self.isDenied = isDenied
         self.isAskableHost = isAskableHost
     }
@@ -186,8 +190,9 @@ public final class AccessRequests: Sendable {
 
     /// Why `request` may never be asked (R-C1, R-C3), or nil. Cleans the request on the way.
     static func refusal(_ request: inout AccessRequest, policy: RunPolicyFacts) -> String? {
-        // R-C3 is about the network and the Mac's folders; root is about the VM only (stage R).
-        if policy.mode == .blocked, request.kind != .root {
+        // R-C3 is about the network and the Mac's folders; root is about the VM only (stage R),
+        // and a path is about the project's files only (shared folder plan, W4).
+        if policy.mode == .blocked, request.kind != .root, request.kind != .path {
             return "the run's network mode is blocked"
         }
         guard !request.runId.isEmpty, !request.id.isEmpty,
@@ -240,8 +245,20 @@ public final class AccessRequests: Sendable {
             // Stage S, S1: the kind exists in the Kit; no behaviour is built yet.
             return "an ssh request is not supported yet"
         case .path:
-            // Shared folder plan, W1: the kind exists in the Kit; W4 builds its behaviour.
-            return "a path request is not supported yet"
+            // Shared folder plan, W4: only the agent of a Direct mount run, only for a path
+            // the run protects.
+            guard let protected = policy.protectedPaths else {
+                return "a path request is only for a Direct mount run"
+            }
+            guard request.source == .agent else { return "only the agent asks for a path" }
+            guard request.port == nil else { return "a path request names no port" }
+            guard AccessRequest.isValidPathTarget(request.target) else {
+                return "the path is not a clean relative path"
+            }
+            guard protected.contains(request.target) else {
+                return "the path is not one the run protects"
+            }
+            return nil
         }
     }
 

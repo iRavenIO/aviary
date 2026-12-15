@@ -72,6 +72,9 @@ public struct RunCoordinatorParts: Sendable {
         @Sendable (_ runId: RunID, _ projectId: String, _ agentId: String) async -> [String] = {
             _, _, _ in []
         }
+    /// The protected paths the person allowed for a project (shared folder plan, W4). The
+    /// default allows none.
+    public var allowedPaths: @Sendable (_ projectId: String) -> [String] = { _ in [] }
     /// The agent's own access request (next version plan, C6): raised in the daemon's request
     /// book with `source: agent`, then waited for. The person's answer once, session or
     /// project; every other end (refused, dropped, denied, expired, the run not Running) is
@@ -200,7 +203,21 @@ public protocol RunCheckpointing: Sendable {
     func makeChangeSet(run: RunID) async -> [String]
     /// After a restart, once the workspace was moved out of the VM (H4).
     func recover(run: RunID) async -> [String]
+    /// Spec 9.12 step 4, before a Direct mount VM starts: the start snapshot. A note when it
+    /// was skipped, nil otherwise.
+    func directSnapshot(run: RunID, projectRoot: URL, limit: Int64) async -> String?
+    /// Spec 9.12, after a Direct mount VM stopped: the list of changed files, the change status
+    /// and the lines for the summary.
+    func directEnd(run: RunID, projectRoot: URL) async -> [String]
 }
+
+extension RunCheckpointing {
+    public func directSnapshot(run: RunID, projectRoot: URL, limit: Int64) async -> String? { nil }
+    public func directEnd(run: RunID, projectRoot: URL) async -> [String] { [] }
+}
+
+/// Spec 9.12: a Direct mount start snapshot above this many bytes is skipped.
+enum DirectSnapshotLimit { static let bytes: Int64 = 5 * 1024 * 1024 * 1024 }
 
 /// The run coordinator (spec 3.3, 3.4, 8.8; M2 plan task 13). It takes a run from the request to
 /// the end: configuration, image, disk check, share, workspace, VM, hello, `configureRun`,
@@ -1309,6 +1326,13 @@ public actor RunCoordinator {
         s.projectShare = project
         try project.verify()
         let directRoot = try await directMountRoot(s, project: project)
+        // Spec 9.12 step 4: the start snapshot, a record on the Mac that the VM never sees.
+        if let root = directRoot, let checkpoints = parts.checkpoints,
+            let text = await checkpoints.directSnapshot(
+                run: s.id, projectRoot: root, limit: DirectSnapshotLimit.bytes)
+        {
+            note(s, text)
+        }
         // Ruling L5: a further folder that is refused stops the start before the VM boots.
         if !s.config.volumes.isEmpty {
             try parts.workspaces.checkVolumes(
@@ -1666,6 +1690,14 @@ public actor RunCoordinator {
         // before the report is made below.
         if s.reachedRunning, s.outputFolder != nil, let checkpoints = parts.checkpoints {
             for text in await checkpoints.makeChangeSet(run: s.id) { note(s, text) }
+        }
+        // Spec 9.12: a Direct mount run lists what changed since the start snapshot.
+        if isDirect, s.reachedRunning, !vmMayRun, let checkpoints = parts.checkpoints,
+            let root = s.projectShare?.rootURL
+        {
+            for text in await checkpoints.directEnd(run: s.id, projectRoot: root) {
+                note(s, text)
+            }
         }
         // Migration 11: a run that took another run's undecided Changes and has no change set
         // of its own gives them back.
@@ -2184,7 +2216,7 @@ public actor RunCoordinator {
 
     /// The paths of a Direct mount run that the guest binds read-only, when they exist
     /// (shared folder plan, section 3): the files that run with no command from the person.
-    static let directProtectedPaths = [
+    public static let directProtectedPaths = [
         ".git/hooks", ".git/config", ".gitmodules", ".gitattributes",
         ".claude", ".codex", ".cursor", ".factory", ".mcp.json", ".vscode", ".idea", ".zed",
         ".husky", ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", ".envrc",
@@ -2360,7 +2392,11 @@ public actor RunCoordinator {
                 ? (managedFile(s).map { [$0] } ?? []) + memoryCopy(s, folders: folders).system : [],
             contextFiles: sendsContextFiles(s)
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [],
-            protectedPaths: isDirect ? Self.directProtectedPaths : [])
+            protectedPaths: isDirect
+                ? ProjectAllowedPaths.sent(
+                    all: Self.directProtectedPaths,
+                    allowed: parts.allowedPaths(s.project.id))
+                : [])
     }
 
     /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the

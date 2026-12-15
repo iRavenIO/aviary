@@ -22,10 +22,14 @@ final class LineBox: Sendable {
     var all: [String] { lines.withLock { $0 } }
 }
 
+final class PathsBox: Sendable { let list = Mutex<[String]>([]) }
+
 /// One coordinator with fakes for every part, on a temporary folder. Nothing here reads or
 /// writes the real `~/.aviary` or the real data folder.
 final class World: Sendable {
     static let projectPath = "/Users/test/proj"
+    /// The protected paths the project allowed (shared folder plan, W4).
+    let paths = PathsBox()
 
     let root: URL
     let log = CallLog()
@@ -113,6 +117,8 @@ final class World: Sendable {
         if let accessAsk { parts.accessAsk = accessAsk }
         // Migration 11: the carry of a resumed run's undecided Changes.
         parts.carrier = carrier
+        let allowed = paths
+        parts.allowedPaths = { _ in allowed.list.withLock { $0 } }
         coordinator = RunCoordinator(parts: parts)
     }
 
