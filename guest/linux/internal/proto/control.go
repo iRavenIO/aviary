@@ -1166,7 +1166,13 @@ func cleanComponents(s string) bool {
 // checks it again (rules R-C1 to R-C3).
 
 // AccessKinds are the kinds an access request may have.
-var AccessKinds = []string{"host", "port", "folder", AccessKindRoot}
+var AccessKinds = []string{"host", "port", "folder", AccessKindRoot, AccessKindPath}
+
+// AccessKindPath asks to write to a protected path of a Direct mount run
+// (shared folder plan, sections 3 and 4; guest protocol 11). Its target is
+// the path relative to the project root, a clean relative path of at most
+// AccessTargetBytes, and it has no port.
+const AccessKindPath = "path"
 
 // Root on request (next version plan, stage R).
 const (
@@ -1263,6 +1269,7 @@ func (m AccessRequest) Validate() error {
 		c.integer(m.Port, "port", 0, AccessPortMax),
 		c.str(m.Reason, "reason", singleLine, AccessReasonBytes, true),
 		c.rootTarget(m.Kind, m.Target, m.Port),
+		c.pathTarget(m.Kind, m.Target, m.Port),
 		c.fullRoot(m.Kind, m.FullRoot),
 	)
 }
@@ -1282,6 +1289,22 @@ func (c check) rootTarget(kind, target string, port int64) error {
 		return nil
 	}
 	if err := c.literal(target, "target", AccessTargetRoot); err != nil {
+		return err
+	}
+	if port != 0 {
+		return refuse(c.context, "a %s request has no port", kind)
+	}
+	return nil
+}
+
+// pathTarget refuses a request of AccessKindPath whose target is not a clean
+// relative path (no leading '/', no empty, "." or ".." component, no
+// control) or that names a port.
+func (c check) pathTarget(kind, target string, port int64) error {
+	if kind != AccessKindPath {
+		return nil
+	}
+	if err := c.str(target, "target", cleanRelativePath, AccessTargetBytes, false); err != nil {
 		return err
 	}
 	if port != 0 {
@@ -1379,6 +1402,7 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 		c.str(a.Target, "target", singleLine, AccessTargetBytes, false),
 		c.integer(a.Port, "port", 0, AccessPortMax),
 		c.rootTarget(a.Kind, a.Target, a.Port),
+		c.pathTarget(a.Kind, a.Target, a.Port),
 	); err != nil {
 		return AccessLine{}, err
 	}

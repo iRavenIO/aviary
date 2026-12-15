@@ -239,6 +239,9 @@ public final class AccessRequests: Sendable {
         case .ssh:
             // Stage S, S1: the kind exists in the Kit; no behaviour is built yet.
             return "an ssh request is not supported yet"
+        case .path:
+            // Shared folder plan, W1: the kind exists in the Kit; W4 builds its behaviour.
+            return "a path request is not supported yet"
         }
     }
 
@@ -327,6 +330,7 @@ public final class AccessRequests: Sendable {
         case .folder: "folder|\(request.target)"
         case .root: "root"
         case .ssh: "ssh|\(request.target)"
+        case .path: "path|\(request.target)"
         }
     }
 
@@ -337,6 +341,7 @@ public final class AccessRequests: Sendable {
         case .folder: "folder|\(request.target)"
         case .root: "root"
         case .ssh: "ssh|\(request.target)"
+        case .path: "path|\(request.target)"
         }
     }
 

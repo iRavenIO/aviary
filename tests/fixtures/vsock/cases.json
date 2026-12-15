@@ -1286,7 +1286,7 @@
       "channel": "control",
       "direction": "hostToGuest",
       "expect": "refuseMessage",
-      "reason": "only isolated exists in v1"
+      "reason": "a direct run with VM-local folders"
     },
     {
       "name": "configure-run-mode-number",
@@ -4175,6 +4175,174 @@
       "direction": "hostToGuest",
       "expect": "refuseMessage",
       "reason": "contextData sent by the host"
+    },
+    {
+      "name": "configure-run-direct",
+      "file": "configure-run-direct",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "Direct mount without protected paths, protocol 11"
+    },
+    {
+      "name": "configure-run-protected-paths",
+      "file": "configure-run-protected-paths",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "Direct mount with three protected paths, protocol 11"
+    },
+    {
+      "name": "configure-run-protected-paths-max",
+      "file": "configure-run-protected-paths-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "64 protected paths, one of 255 bytes"
+    },
+    {
+      "name": "configure-run-mode-other",
+      "file": "configure-run-mode-other",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an unknown filesystem mode"
+    },
+    {
+      "name": "configure-run-protected-paths-isolated",
+      "file": "configure-run-protected-paths-isolated",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "protectedPaths on an isolated run"
+    },
+    {
+      "name": "configure-run-protected-paths-empty",
+      "file": "configure-run-protected-paths-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "protectedPaths present but empty"
+    },
+    {
+      "name": "configure-run-protected-paths-too-many",
+      "file": "configure-run-protected-paths-too-many",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "65 protected paths, one over the limit"
+    },
+    {
+      "name": "configure-run-protected-paths-long",
+      "file": "configure-run-protected-paths-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a protected path of 256 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-protected-paths-absolute",
+      "file": "configure-run-protected-paths-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute path"
+    },
+    {
+      "name": "configure-run-protected-paths-dot",
+      "file": "configure-run-protected-paths-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the path ."
+    },
+    {
+      "name": "configure-run-protected-paths-dotdot",
+      "file": "configure-run-protected-paths-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the path .."
+    },
+    {
+      "name": "configure-run-protected-paths-inner-dotdot",
+      "file": "configure-run-protected-paths-inner-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component inside"
+    },
+    {
+      "name": "configure-run-protected-paths-empty-entry",
+      "file": "configure-run-protected-paths-empty-entry",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty path"
+    },
+    {
+      "name": "configure-run-protected-paths-trailing-slash",
+      "file": "configure-run-protected-paths-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a trailing slash"
+    },
+    {
+      "name": "configure-run-protected-paths-double-slash",
+      "file": "configure-run-protected-paths-double-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty component"
+    },
+    {
+      "name": "configure-run-protected-paths-nul",
+      "file": "configure-run-protected-paths-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL"
+    },
+    {
+      "name": "configure-run-protected-paths-newline",
+      "file": "configure-run-protected-paths-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a line feed"
+    },
+    {
+      "name": "configure-run-protected-paths-c1",
+      "file": "configure-run-protected-paths-c1",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a C1 control"
+    },
+    {
+      "name": "configure-run-protected-paths-twice",
+      "file": "configure-run-protected-paths-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path twice"
+    },
+    {
+      "name": "configure-run-protected-paths-number",
+      "file": "configure-run-protected-paths-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that is a number"
+    },
+    {
+      "name": "configure-run-protected-paths-not-array",
+      "file": "configure-run-protected-paths-not-array",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a string, not a list"
     }
   ]
 }

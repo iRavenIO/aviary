@@ -56,7 +56,7 @@ func TestContainerFramesRoundTrip(t *testing.T) {
 	if out, err := Marshal(golden); err != nil || string(out) != goldenContainers {
 		t.Fatalf("encoded %s, %v", out, err)
 	}
-	if ProtocolNumber != 10 {
+	if ProtocolNumber < 10 {
 		t.Fatalf("protocol %d", ProtocolNumber)
 	}
 }

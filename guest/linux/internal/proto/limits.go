@@ -53,8 +53,11 @@ const (
 // containerWatch, containerLogWatch and containerAction from the host (next
 // version plan, task K4). The guest sends container frames only while the
 // host watches, so a host older than 10, which never sends containerWatch,
-// gets none.
-const ProtocolNumber = 10
+// gets none. Protocol 11 adds Direct mount: filesystemMode "direct" and
+// protectedPaths in configureRun, and the access kind "path" (shared folder
+// plan, W1). The host sends a direct run only to a guest of protocol 11 or
+// newer.
+const ProtocolNumber = 11
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

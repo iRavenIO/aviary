@@ -15,8 +15,18 @@ import (
 // other control messages: one JSON object, every field required, nothing
 // unknown. The Swift side is ControlMessage.swift; the fixtures bind both.
 
-// FilesystemModeIsolated is the only filesystem mode of v1 (plan ruling R2).
+// FilesystemModeIsolated is the Isolated workspace (plan ruling R2).
 const FilesystemModeIsolated = "isolated"
+
+// FilesystemModeDirect is Direct mount (spec 3.11; shared folder plan, W1;
+// protocol 11): the share is the project folder itself.
+const FilesystemModeDirect = "direct"
+
+// MaxProtectedPaths limits the entries of protectedPaths in configureRun.
+const MaxProtectedPaths = 64
+
+// ProtectedPathBytes limits one entry of protectedPaths.
+const ProtectedPathBytes = 255
 
 // ShareTagValue is the value shareTag must have.
 const ShareTagValue = "share"
@@ -120,6 +130,11 @@ type ConfigureRun struct {
 	// ContextFiles are the context entries the host may list and read
 	// (ruling S6). On the wire only when not empty (protocol 6).
 	ContextFiles []ContextFile
+	// ProtectedPaths are the paths, relative to MountPath, that the guest
+	// binds read-only in a Direct mount run (shared folder plan, section 3).
+	// Only with FilesystemModeDirect; on the wire only when not empty
+	// (protocol 11).
+	ProtectedPaths []string
 }
 
 // MaxForwardPorts is the most forwarded ports a run has (ruling M1).
@@ -428,6 +443,9 @@ func (m ConfigureRun) members() map[string]value {
 		}
 		out["contextFiles"] = arrayValue(list)
 	}
+	if len(m.ProtectedPaths) > 0 {
+		out["protectedPaths"] = stringsValue(m.ProtectedPaths)
+	}
 	return out
 }
 
@@ -499,7 +517,7 @@ func (m ConfigureRun) Validate() error {
 	c := newCheck(contextHostControl, m)
 	if err := firstError(
 		c.str(m.RunID, "runId", identifier, IdentifierBytes, false),
-		c.literal(m.FilesystemMode, "filesystemMode", FilesystemModeIsolated),
+		c.choice(m.FilesystemMode, "filesystemMode", FilesystemModeIsolated, FilesystemModeDirect),
 		c.literal(m.ShareTag, "shareTag", ShareTagValue),
 		c.str(m.MountPath, "mountPath", cleanAbsolutePath, PathBytes, false),
 		c.literal(m.WorkspaceSubpath, "workspaceSubpath", WorkspaceSubpathValue),
@@ -577,7 +595,40 @@ func (m ConfigureRun) Validate() error {
 	if err := m.validateSystemFiles(c); err != nil {
 		return err
 	}
-	return m.validateContextFiles(c)
+	if err := m.validateContextFiles(c); err != nil {
+		return err
+	}
+	return m.validateProtectedPaths(c)
+}
+
+// validateProtectedPaths checks the protected paths (shared folder plan,
+// W1): only with FilesystemModeDirect; at most MaxProtectedPaths; each a
+// clean relative path of at most ProtectedPathBytes, none twice. A direct run
+// has no VM-local folders.
+func (m ConfigureRun) validateProtectedPaths(c check) error {
+	if len(m.ProtectedPaths) > 0 && m.FilesystemMode != FilesystemModeDirect {
+		return refuse(c.context, `"protectedPaths" is set for a run that is not direct`)
+	}
+	// A Direct mount run binds nothing into the project: a VM-local folder
+	// would make an empty folder in the person's own project (shared folder
+	// plan, W3). It also keeps the worst case within one frame.
+	if len(m.VMLocalFolders) > 0 && m.FilesystemMode == FilesystemModeDirect {
+		return refuse(c.context, `"vmLocalFolders" is set for a direct run`)
+	}
+	if err := c.count(len(m.ProtectedPaths), "protectedPaths", MaxProtectedPaths); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, p := range m.ProtectedPaths {
+		if err := c.str(p, "protectedPaths", cleanRelativePath, ProtectedPathBytes, false); err != nil {
+			return err
+		}
+		if seen[p] {
+			return refuse(c.context, `"protectedPaths" names a path twice`)
+		}
+		seen[p] = true
+	}
+	return nil
 }
 
 // validateSystemFiles checks the system files (ruling S1): at most
@@ -904,6 +955,11 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	if hasContext {
 		keys = append(keys, "contextFiles")
 	}
+	// Protocol 11: protectedPaths is present only when not empty.
+	_, hasProtected := members["protectedPaths"]
+	if hasProtected {
+		keys = append(keys, "protectedPaths")
+	}
 	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
@@ -948,6 +1004,12 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 		m.ContextFiles = f.contextFiles("contextFiles", ContextFiles)
 		if f.err == nil && len(m.ContextFiles) == 0 {
 			f.err = refuse(typ, `"contextFiles" is present but empty`)
+		}
+	}
+	if hasProtected {
+		m.ProtectedPaths = f.strings("protectedPaths", MaxProtectedPaths)
+		if f.err == nil && len(m.ProtectedPaths) == 0 {
+			f.err = refuse(typ, `"protectedPaths" is present but empty`)
 		}
 	}
 	return m, f.err

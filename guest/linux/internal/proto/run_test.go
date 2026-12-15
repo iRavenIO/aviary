@@ -97,7 +97,7 @@ func TestConfigureRunRefusals(t *testing.T) {
 		},
 		"working folder above":     func(r *ConfigureRun) { r.WorkingFolder = "/Users/dev/projects" },
 		"working folder with ..":   func(r *ConfigureRun) { r.WorkingFolder = r.MountPath + "/../other" },
-		"other filesystem mode":    func(r *ConfigureRun) { r.FilesystemMode = "direct" },
+		"other filesystem mode":    func(r *ConfigureRun) { r.FilesystemMode = "shared" },
 		"other share tag":          func(r *ConfigureRun) { r.ShareTag = "other" },
 		"other workspace subpath":  func(r *ConfigureRun) { r.WorkspaceSubpath = "." },
 		"empty run id":             func(r *ConfigureRun) { r.RunID = "" },

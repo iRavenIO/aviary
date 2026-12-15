@@ -24,6 +24,8 @@ struct AccessRequestSheet: View {
         case .root: return "Command"
         // The daemon refuses this kind until stage S is built (it cannot reach the dialog).
         case .ssh: return "SSH key"
+        // The daemon refuses this kind until task W4 is built (it cannot reach the dialog).
+        case .path: return "Protected path"
         }
     }
 

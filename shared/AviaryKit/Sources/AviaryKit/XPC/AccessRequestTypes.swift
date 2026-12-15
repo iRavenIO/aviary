@@ -15,12 +15,21 @@ public enum AccessRequestKind: String, Codable, Sendable, Equatable, CaseIterabl
     /// most `AccessRequest.maxSSHTargetBytes` bytes); the reason is the host the VM is connected
     /// to on port 22. It is about this run only, so no project answer is offered.
     case ssh
+    /// A write to a protected path of a Direct mount run (shared folder plan, sections 3 and 4).
+    /// The target is the path relative to the project root, checked by
+    /// `AccessRequest.isValidPathTarget`. A single write cannot be told apart from the next one,
+    /// so no `once` answer is offered.
+    case path
 
     /// The answers the person may give to a request of this kind, in the order the dialog
-    /// shows them. A root or ssh request has no `project` answer (stages R and S).
+    /// shows them. A root or ssh request has no `project` answer (stages R and S); a path
+    /// request has no `once` answer.
     public var answers: [AccessAnswer] {
-        self == .root || self == .ssh
-            ? [.deny, .once, .session] : [.deny, .once, .session, .project]
+        switch self {
+        case .root, .ssh: [.deny, .once, .session]
+        case .path: [.deny, .session, .project]
+        case .host, .port, .folder: [.deny, .once, .session, .project]
+        }
     }
 }
 
@@ -46,6 +55,18 @@ public struct AccessRequest: Codable, Sendable, Equatable {
     public static let rootTarget = "root"
     /// The longest target of an `ssh` request, in bytes of UTF-8 (stage S).
     public static let maxSSHTargetBytes = 256
+    /// The longest target of a `path` request, in bytes of UTF-8 (shared folder plan, W1).
+    public static let maxPathTargetBytes = 1_024
+
+    /// True when `target` is a valid target of a `path` request: a relative path, not empty, at
+    /// most `maxPathTargetBytes` bytes of UTF-8, with no leading `/`, no empty, `.` or `..`
+    /// component and no C0, C1 or DEL control (U+0000 included). The same rule as the guest's
+    /// `cleanRelativePath`.
+    public static func isValidPathTarget(_ target: String) -> Bool {
+        let length = target.utf8.count
+        return length > 0 && length <= maxPathTargetBytes
+            && WireCheck.allowed(target, .cleanRelativePath)
+    }
 
     /// A UUID string.
     public var id: String

@@ -176,13 +176,14 @@ func expectedValues() map[string]Message {
 	}
 	maps.Copy(out, runExpectedValues())
 	maps.Copy(out, contextExpectedValues())
+	maps.Copy(out, directExpectedValues())
 	return out
 }
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 522 {
-		t.Errorf("cases.json has %d cases, want 522", len(cases))
+	if len(cases) != 543 {
+		t.Errorf("cases.json has %d cases, want 543", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -441,6 +442,8 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"argvEntries":           ArgvEntries,
 		"argumentBytes":         ArgumentBytes,
 		"vmLocalFolders":        VMLocalFolders,
+		"protectedPaths":        MaxProtectedPaths,
+		"protectedPathBytes":    ProtectedPathBytes,
 		"sessionFoundFiles":     SessionFoundFiles,
 		"sessionFoundFileBytes": SessionFoundFileBytes,
 		"privilegeFaultBytes":   PrivilegeFaultBytes,

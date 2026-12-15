@@ -44,9 +44,12 @@ public enum GuestProtocol {
     /// the request. Protocol 10 adds the containers of a run VM: `containers` and
     /// `containerLog` (guest to host), `containerWatch`, `containerLogWatch` and
     /// `containerAction` (host to guest; next version plan, K4). The guest sends container frames
-    /// only while the host watches, so a host of protocol 9 or older gets none. Guests of
-    /// protocol 6 to 10 are accepted (`oldestAccepted`).
-    public static let current = 10
+    /// only while the host watches, so a host of protocol 9 or older gets none. Protocol 11
+    /// adds Direct mount: `filesystemMode` `direct` and `protectedPaths` in `configureRun`
+    /// (shared folder plan, W1), and the access kind `path`; a `direct` run is sent only to a
+    /// guest of protocol 11 or newer, and `protectedPaths` only when the list is not empty.
+    /// Guests of protocol 6 to 11 are accepted (`oldestAccepted`).
+    public static let current = 11
 
     /// The oldest guest protocol this build accepts. B13 accepts the current protocol and the
     /// previous one; protocol 8 only adds a message the guest sends unasked, so a guest of
@@ -61,6 +64,9 @@ public enum GuestProtocol {
 
     /// The first protocol with the container frames (K4).
     public static let firstContainersProtocol = 10
+
+    /// The first protocol with Direct mount and `protectedPaths` (shared folder plan, W1).
+    public static let firstDirectProtocol = 11
 
     /// The first protocol with the image session (premium plan E, section 1.11).
     public static let firstImageSessionProtocol = 7
@@ -737,9 +743,11 @@ public struct CleanImage: Sendable, Equatable, Hashable {
 
 // MARK: Messages, run VMs (M2a)
 
-/// The filesystem mode of a run. Only the Isolated workspace exists in v1 (plan ruling R2).
+/// The filesystem mode of a run: the Isolated workspace (plan ruling R2) or, from guest
+/// protocol 11, Direct mount (spec 3.11; shared folder plan, W1).
 public enum RunFilesystemMode: String, Sendable, Equatable, Hashable, CaseIterable {
     case isolated
+    case direct
 }
 
 /// Whether one of the agent's standard streams is a terminal on the Mac or a pipe (B1).
@@ -888,6 +896,15 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The context entries the host may list and read (ruling S6). On the wire only when not
     /// empty (guest protocol 6).
     public var contextFiles: [RunContextFile]
+    /// The protected paths of a Direct mount run, relative to `mountPath`, that the guest binds
+    /// read-only (shared folder plan, section 3). Only with `filesystemMode` `direct`; on the
+    /// wire only when not empty (guest protocol 11).
+    public var protectedPaths: [String]
+
+    /// At most this many protected paths (shared folder plan, W1).
+    public static let maxProtectedPaths = 64
+    /// The longest protected path, in bytes of UTF-8.
+    public static let protectedPathBytes = 255
 
     /// At most this many further folders (ruling L5).
     public static let maxVolumes = 8
@@ -960,8 +977,9 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         argv: [String], caCertificate: String, vmLocalFolders: [String],
         homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = [],
         forwardPorts: [Int] = [], systemFiles: [RunSystemFile] = [],
-        contextFiles: [RunContextFile] = []
+        contextFiles: [RunContextFile] = [], protectedPaths: [String] = []
     ) {
+        self.protectedPaths = protectedPaths
         self.forwardPorts = forwardPorts
         self.systemFiles = systemFiles
         self.contextFiles = contextFiles
@@ -1545,6 +1563,16 @@ extension GuestControlMessage: GuestWireMessage {
                 throw GuestWireError.message(
                     check.context, "\"fullRoot\" is set on a \(request.kind.rawValue) request")
             }
+            // Protocol 11: a path request names a clean relative path and no port (W1).
+            if request.kind == .path {
+                guard AccessRequest.isValidPathTarget(request.target) else {
+                    throw GuestWireError.message(
+                        check.context, "a path request's \"target\" is not a clean relative path")
+                }
+                guard request.port == 0 else {
+                    throw GuestWireError.message(check.context, "a path request has no port")
+                }
+            }
         case .flushed(let flushed):
             try check.string(
                 flushed.token, "token", .identifier, GuestLimits.identifierBytes)
@@ -1635,7 +1663,16 @@ extension HostControlMessage: GuestWireMessage {
             if hasSystem { keys.insert("systemFiles") }
             let hasContext = members["contextFiles"] != nil
             if hasContext { keys.insert("contextFiles") }
+            // Protocol 11: `protectedPaths` is present only when not empty.
+            let hasProtected = members["protectedPaths"] != nil
+            if hasProtected { keys.insert("protectedPaths") }
             let f = try WireFields(members, type, keys: keys)
+            let protectedPaths =
+                hasProtected
+                ? try f.strings("protectedPaths", limit: ConfigureRun.maxProtectedPaths) : []
+            if hasProtected && protectedPaths.isEmpty {
+                throw GuestWireError.message(type, "\"protectedPaths\" is present but empty")
+            }
             let systemFiles =
                 hasSystem ? try f.systemFiles("systemFiles", limit: GuestLimits.systemFiles) : []
             if hasSystem && systemFiles.isEmpty {
@@ -1678,7 +1715,7 @@ extension HostControlMessage: GuestWireMessage {
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
                     persist: try f.strings("persist", limit: BulkLimits.persistEntries),
                     volumes: volumes, forwardPorts: forwardPorts, systemFiles: systemFiles,
-                    contextFiles: contextFiles))
+                    contextFiles: contextFiles, protectedPaths: protectedPaths))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -1795,6 +1832,9 @@ extension HostControlMessage: GuestWireMessage {
                             "data": .string(Data($0.data).base64EncodedString()),
                         ])
                     })
+            }
+            if !run.protectedPaths.isEmpty {
+                members["protectedPaths"] = .array(run.protectedPaths.map { .string($0) })
             }
             if !run.contextFiles.isEmpty {
                 members["contextFiles"] = .array(
@@ -2692,6 +2732,34 @@ struct WireCheck {
         try forwardPorts(run)
         try systemFiles(run.systemFiles)
         try contextFiles(run.contextFiles)
+        try protectedPaths(run)
+    }
+
+    /// The `protectedPaths` of `configureRun` (shared folder plan, W1): only with
+    /// `filesystemMode` `direct`; at most `ConfigureRun.maxProtectedPaths`; each a clean
+    /// relative path of at most `ConfigureRun.protectedPathBytes`, none twice. A direct run has
+    /// no VM-local folders.
+    func protectedPaths(_ run: ConfigureRun) throws(AviaryError) {
+        let paths = run.protectedPaths
+        guard paths.isEmpty || run.filesystemMode == .direct else {
+            throw GuestWireError.message(
+                context, "\"protectedPaths\" is set for a run that is not direct")
+        }
+        // A Direct mount run binds nothing into the project: a VM-local folder would make an
+        // empty folder in the person's own project (shared folder plan, W3). It also keeps the
+        // worst case within one frame.
+        guard run.vmLocalFolders.isEmpty || run.filesystemMode != .direct else {
+            throw GuestWireError.message(context, "\"vmLocalFolders\" is set for a direct run")
+        }
+        try count(paths.count, "protectedPaths", ConfigureRun.maxProtectedPaths)
+        var seen: Set<[UInt8]> = []  // by bytes, as the guest does
+        for path in paths {
+            try string(
+                path, "protectedPaths", .cleanRelativePath, ConfigureRun.protectedPathBytes)
+            guard seen.insert(Array(path.utf8)).inserted else {
+                throw GuestWireError.message(context, "\"protectedPaths\" names a path twice")
+            }
+        }
     }
 
     /// The `systemFiles` of `configureRun` (ruling S1): at most `GuestLimits.systemFiles`,

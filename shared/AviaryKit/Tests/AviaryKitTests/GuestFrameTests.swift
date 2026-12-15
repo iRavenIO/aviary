@@ -491,7 +491,8 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 10)
+        #expect(GuestProtocol.current == 11)
+        #expect(GuestProtocol.firstDirectProtocol == 11)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
         #expect(GuestProtocol.firstSystemFilesProtocol == 6)
@@ -503,13 +504,15 @@ import Testing
         #expect(GuestProtocol.oldestAccepted == 6)
         #expect(GuestProtocol.firstPermissionModeProtocol == 8)
         #expect(GuestProtocol.firstAccessRequestProtocol == 9)
+        #expect(GuestProtocol.accepts(11))
         #expect(GuestProtocol.accepts(10))
         #expect(GuestProtocol.accepts(9))
         #expect(GuestProtocol.accepts(8))
         #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
         #expect(!GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(11))
+        #expect(!GuestProtocol.accepts(12))
+        try GuestProtocol.check(11)
         try GuestProtocol.check(10)
         try GuestProtocol.check(9)
         try GuestProtocol.check(8)
@@ -519,7 +522,7 @@ import Testing
             try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(11)
+            try GuestProtocol.check(12)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)
@@ -556,7 +559,7 @@ import Testing
 
     @Test func fixturesAreFound() {
         // The Go side pins the same count (fixtures_test.go).
-        #expect(GuestFixtures.cases.count == 522)
+        #expect(GuestFixtures.cases.count == 543)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }
@@ -659,6 +662,8 @@ import Testing
             "argvEntries": GuestLimits.argvEntries,
             "argumentBytes": GuestLimits.argumentBytes,
             "vmLocalFolders": GuestLimits.vmLocalFolders,
+            "protectedPaths": ConfigureRun.maxProtectedPaths,
+            "protectedPathBytes": ConfigureRun.protectedPathBytes,
             "sessionFoundFiles": GuestLimits.sessionFoundFiles,
             "sessionFoundFileBytes": GuestLimits.sessionFoundFileBytes,
             "privilegeFaultBytes": GuestLimits.privilegeFaultBytes,
@@ -914,6 +919,7 @@ enum GuestFixtures {
             "ack": .ack(EventAcknowledgement(sequence: 64)),
             "ack-zero": .ack(EventAcknowledgement(sequence: 0)),
         ].merging(runExpected) { $1 }.merging(contextExpected) { $1 }
+            .merging(directExpected) { $1 }
     }()
 }
 
@@ -1191,7 +1197,7 @@ enum GuestFixtures {
     }
 
     @Test func protocolTen() {
-        #expect(GuestProtocol.current == 10)
+        #expect(GuestProtocol.current >= 10)
         #expect(GuestProtocol.firstContainersProtocol == 10)
     }
 

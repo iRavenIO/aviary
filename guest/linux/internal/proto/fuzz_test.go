@@ -273,6 +273,9 @@ func FuzzControl(f *testing.F) {
 		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"session"}`,
 		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"once"}`,
 		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"always"}`,
+		`{"type":"accessRequest","id":"a","kind":"path","target":".git/hooks/pre-commit","port":0,"reason":"hook"}`,
+		`{"type":"accessRequest","id":"a","kind":"path","target":"../etc","port":0,"reason":""}`,
+		`{"type":"accessRequest","id":"a","kind":"path","target":".envrc","port":22,"reason":""}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -325,6 +328,8 @@ func FuzzAccessLine(f *testing.F) {
 		`{"kind":"nope","target":"a"}`, `{"kind":"host","target":"a","port":-1}`, `[]`, `{`,
 		`{"kind":"root","target":"root","reason":"apt-get install -y jq"}`, `{"kind":"root","target":"x"}`,
 		`{"kind":"root-release","target":"root"}`, `{"kind":"root-release","target":"root","port":1}`,
+		`{"kind":"path","target":".claude/settings.json","reason":"settings"}`, `{"kind":"path","target":"/etc"}`,
+		`{"kind":"path","target":"a/./b"}`, `{"kind":"path","target":".envrc","port":1}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -342,6 +347,9 @@ func FuzzAccessLine(f *testing.F) {
 				t.Fatalf("accepted a release with target %q port %d", a.Target, a.Port)
 			}
 			return
+		}
+		if a.Kind == AccessKindPath && (a.Port != 0 || !allowed(a.Target, cleanRelativePath)) {
+			t.Fatalf("accepted a path request with target %q port %d", a.Target, a.Port)
 		}
 		m := AccessRequest{ID: "a", Kind: a.Kind, Target: a.Target, Port: a.Port, Reason: a.Reason}
 		if err := m.Validate(); err != nil {
