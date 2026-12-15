@@ -926,3 +926,38 @@ and the `f5-codex-chatgpt` scenario in a VM. Go: the Homebrew `go` binary is bro
 `TestStrictDecoderUnknownFieldAllocatesLittle` fails. A release build must start from an
 empty `.build/xcode`, because an incremental build kept a stale `av-registry` in the app.
 
+
+## State on 15 December 2026: group W stopped at the 70% usage mark
+
+Plan: `docs/plans/shared-folder-plan.md` (Direct mount, spec 9.12, plus read-only protected
+paths and the request panel). Ledger: `~/.claude/ledgers/aviary/w.md`. Owner's working method:
+`.claude/rules/project.md` (Sonnet builders in batches, reviews per batch and phase, Haiku for
+tests and reading). Group H is dropped. Order after W: S, then G (agent browser), then M.
+
+Done and pushed: W1 (d6059c5), W7 panel and notification (a783e59), W3 guest (d7cc532),
+W8 guide (21f6f4d), W2 daemon (a2d23c6, fixes 4cf68d1), W6 app confirmation (419850a), W5 CLI
+(d2cca68), W4 path request and W9 snapshot and run-end list (bd4cadc), W10 scenario (aa39a15),
+guest mount order fix (5d42603).
+
+Scenario `w-direct` (third run, `.build/w10-run3.log`): 15 of 21 checks pass. Failing:
+- `commit-seen-on-mac`: `git log` on the Mac exits 128 after the VM's commit. Not looked at.
+- `path-request-raised`: `aviary-request path .vscode/tasks.json` does not show in
+  `aviary access list`; `granted-path-writable`, `granted-path-on-mac` and
+  `run-end-list-flags-tasks-json` fail only because of it. Not looked at.
+- `no-mac-home-in-vm`: the check is wrong. A Direct (and isolated) run mounts the project at
+  its own path, so `/Users/<user>` exists in the guest. Change the check to: the home folder
+  holds only the path to the project.
+
+Independent review: `docs/reviews/w-direct-review.md`, 3 blockers (APFS case aliases such as
+`.git/CONFIG` bypass the binds; git paths not protected: commondir, modules, worktrees, a `.git`
+file; protected paths missing at start can be created with no warning), 8 should-fix, 9 notes.
+Open question to the owner: (A) a FUSE guard in the guest (go-fuse module download, about five
+tasks) or (B) cheap fixes and a confirmation text saying Direct mount does not hold against a
+hostile agent. Also open: whether to raise the 70% usage mark.
+
+Other open points: the CLI shows the secret-file count only at run end (spec wants it at
+start); `ChangeServiceTests.tenThousandFilesFirstDiffWithinASecondAndApplyCompletes` has a
+1-second wall-clock limit (a defect by the project rules); no `storage.workspaceRetentionDays`
+sweep exists for any run. Go: Homebrew's go is broken; use
+`GO=$PWD/.build/go1.27.1/bin/go GOTOOLCHAIN=local` (rebuilt from Homebrew's source). Free disk
+was 17 GB; old installers below 0.2.0 were deleted.
