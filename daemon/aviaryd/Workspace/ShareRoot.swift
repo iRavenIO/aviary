@@ -57,10 +57,17 @@ extension ForbiddenFolders {
         if !config.isEmpty, below(config, root) { return configRoot }
         guard root.count > home.count, below(home, root) else { return nil }
         let first = root[home.count]
-        if first.hasPrefix(".") || ["library", "bin"].contains(first.lowercased()) {
-            return "~/" + first
+        if first.hasPrefix(".") || first.lowercased() == "bin" { return "~/" + first }
+        guard first.lowercased() == "library" else { return nil }
+        // ~/Library holds keychains, mail, cookies and app data; only its caches and the
+        // developer folder may hold a project (the integration scenarios keep theirs in
+        // ~/Library/Caches).
+        if root.count > home.count + 2,
+            ["caches", "developer"].contains(root[home.count + 1].lowercased())
+        {
+            return nil
         }
-        return nil
+        return "~/" + first
     }
 }
 

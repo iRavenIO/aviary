@@ -522,6 +522,15 @@ private func refusal(
         #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.project) == nil)
         try w.make(w.home + "/code/library")
         #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/code/library") == nil)
+        // Only ~/Library/Caches and ~/Library/Developer may hold a Direct root.
+        for allowed in ["Library/Caches/p", "Library/Developer/p"] {
+            try w.make(w.home + "/" + allowed)
+            #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/" + allowed) == nil)
+        }
+        for refused in ["Library/Keychains/p", "Library/Application Support/p", "Library/Caches"] {
+            try w.make(w.home + "/" + refused)
+            #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/" + refused) != nil)
+        }
         let root = try ShareRoot.open(path: w.home + "/.ssh/inner", forbidden: w.forbidden)
         defer { root.close() }
         #expect(root.sensitiveHomeFolder == "~/.ssh")
