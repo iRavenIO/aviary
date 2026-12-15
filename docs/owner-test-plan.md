@@ -2376,3 +2376,30 @@ passed with the stricter checks.
 Not verified: the New Run sheet in the running app (only render images), the Containers tab and
 the Images tabs in the running app, the cache with Docker Hub hosts other than the two pinned
 download hosts, a VM image without network Open.
+
+## 60. Direct mount and the request panel (15 December 2026, for 0.3.0)
+
+1. In a terminal, in a test project with git: `aviary run --fs direct`. Expected: one line says
+   the agent writes the folder directly and that this stops mistakes, not an agent that tries to
+   get around it; the run starts in the project folder itself.
+2. Ask the agent to create a file and commit it. Expected: the file and the commit are in your
+   folder at once (`git log` on the Mac shows it). Edit a file on the Mac while the run goes on;
+   the agent sees the change.
+3. Ask the agent to change `.vscode/tasks.json` (or `.git/hooks/pre-commit`). Expected: the
+   write fails; the agent runs `aviary-request path ...`; a panel opens under the Aviary icon
+   (without taking the keyboard from the terminal) and a notification comes, both with the run,
+   the agent, the project path, the path and the reason. Answer This session: the write works.
+   A request for `.git/hooks` or `.claude` can never be stored for the project.
+4. End the run. Expected: the run's notes list the changed files and flag the risky ones
+   "Can run on your Mac".
+5. In the app: New Run with Files set to Direct on a new folder. Expected: the confirmation once;
+   the second run of the same folder does not ask.
+6. Try `aviary run --fs direct` in your home folder or in `~/.ssh`. Expected: refused.
+
+Verified by scenario `w-direct` in a VM: edits both ways, the commit, protected writes and
+renames refused, isolation, the run-end list, the project kept. Known gap (amendment C90, way
+B): another spelling of a protected name (`.GIT/config`) reaches the real file; the run-end
+list flags it.
+
+Not verified: the panel, the notification and the confirmation in the running app (render
+images only); the daemon opening the app in the background.
