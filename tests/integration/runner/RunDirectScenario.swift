@@ -229,8 +229,10 @@ struct DirectScenario: HostScenario {
             "rm -f /tmp/wd-rq.rc; ( aviary-request path .vscode/tasks.json --reason \"w-direct test\" "
                 + ">/tmp/wd-rq.out 2>&1; echo $? >/tmp/wd-rq.rc ) </dev/null & true")
         var requestID: String?
+        var lastList = ""
         _ = try await poll(30) {
             let list = try await WaveCKit.run(session, ["access", "list"], timeout: .seconds(30))
+            lastList = "status \(list.status), out \(list.out), err \(list.err), run \(id)"
             for line in list.out.split(whereSeparator: \.isNewline) {
                 let parts = line.split(separator: " ", omittingEmptySubsequences: true)
                 if parts.count >= 4, parts[1] == Substring(id), parts[2] == "path" {
@@ -239,7 +241,7 @@ struct DirectScenario: HostScenario {
             }
             return requestID != nil
         }
-        check("path-request-raised", requestID != nil, "none in aviary access list")
+        check("path-request-raised", requestID != nil, "none in aviary access list: \(lastList)")
         if let requestID {
             let answer = try await WaveCKit.run(
                 session, ["access", "answer", requestID, "session"], timeout: .seconds(30))
