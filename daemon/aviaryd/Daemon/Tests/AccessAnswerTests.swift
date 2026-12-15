@@ -926,6 +926,21 @@ private struct World {
         return (task, request)
     }
 
+    /// Seen in a real run: the list without a run id must show a path request too.
+    @Test func aPathRequestIsListedWithoutARunId() async throws {
+        let world = World(direct: true)
+        var asked = Self.ask
+        asked.target = ".vscode/tasks.json"
+        let (task, request) = try await open(world, asked)
+        let all = await world.access.open(run: nil)
+        #expect(all.map(\.id) == [request.id])
+        let data = try XPCEnvelope.encode(all)
+        let back = try XPCEnvelope.decode([AccessRequest].self, from: data)
+        #expect(back.first?.kind == .path && back.first?.target == ".vscode")
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
     @Test func aPathRequestFromAnIsolatedRunIsDeniedUnasked() async {
         let world = World()
         #expect(await world.access.answerForAgent(run: runID, Self.ask) == .deny)
