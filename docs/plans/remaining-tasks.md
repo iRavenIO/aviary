@@ -715,6 +715,32 @@ approved in words a spike and then a plan. Order: after H.
 - After the spike: its own plan (`docs/plans/macos-vm-plan.md`) and the owner's approval before
   any build.
 
+## 7c. Group D: Claude Desktop sessions in a run over SSH (owner, 15 December 2026)
+
+The owner chose the SSH route of `docs/research/claude-desktop-ssh.md` over group M for the
+Claude desktop app: Desktop stays on the Mac, and Claude Code, every tool call and every network
+request run in the run's VM, through the gateway. Order: after this group is decided by its
+spike; S and G keep their places.
+
+- SD-1 (spike, manager, needs the owner at Desktop): in a run with `openssh-server` installed by
+  hand (stage R) and a hand-made vsock `ProxyCommand`, connect Desktop. Record: the hosts the
+  remote install and sign-in use; whether Desktop skips its remote sign-in when Claude Code in
+  the VM is already signed in with Aviary's placeholder token; where the real sign-in is
+  written. If Desktop always writes the real sign-in, stop and ask the owner (option A or C of
+  the research note).
+- D1: guest: a new vsock port (next free after the ports in `guest/linux/internal/proto/limits.go`);
+  `aviary-guest` starts `sshd -i` as `agent` per connection, key login only, with `sftp-server`.
+  Image: `openssh-server` back in the base image, the service masked.
+- D2: daemon and CLI: `aviary ssh-proxy <run>` joins stdin and stdout to that port; a per-run key
+  pair under the run's folder, the public half in `agent`'s `authorized_keys`.
+- D3: `aviary ssh-config <run>` prints the `Host aviary-<run>` entry; the app shows a "Open in
+  Claude Desktop" line with the host name to copy.
+- D4: the gateway allowlist entries SD-1 found; the placeholder sign-in in the VM, as for
+  Aviary's own Claude runs.
+- D5: scenario `d-desktop-ssh`: `ssh -F <generated config> aviary-<run> true`, SFTP put and get,
+  no TCP port opened on the Mac, and the run end removes `~/.claude/remote/`.
+- D6: docs, owner test plan (the Desktop part is by hand), amendment for sshd in the image.
+
 ## 9. Open questions for the owner
 
 1. V6 needs his `codex login` on this Mac. Without it the Codex scenario is skipped.

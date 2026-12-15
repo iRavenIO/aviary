@@ -228,3 +228,9 @@ make a signed release with a reinstall command and an iRaven prompt, commit and 
 it. The managing session reads that as leave to pass 70% for W and this release only, and
 chose way B of the Direct mount review (cheap fixes and an honest confirmation text; the FUSE
 guard is left for a later version).
+
+Group D (owner, 15 December 2026): told that the usage had passed 70% and that the spike needs
+his real Claude account in Claude Desktop, the owner chose the SSH route for Claude Desktop
+("Ok khobe man movafegham ssh khobe"). The managing session reads that as leave to plan group D
+(`docs/plans/remaining-tasks.md`, section 7c) and run spike SD-1 past 70%, up to 85% of
+"Weekly, all models". The building of D1 to D6 waits for the spike's result.
