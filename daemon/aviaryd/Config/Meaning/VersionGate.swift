@@ -217,21 +217,10 @@ public enum VersionGate {
             instead: "remove it; runs use the agent user",
             source: "ADR 0006 Guest user and Images; spec 8.4"),
 
-        // Filesystem
-        row("filesystem-direct", both, "run.filesystem.mode", .equals("direct"),
-            feature: "Direct mount",
-            instead: "use isolated",
-            source: "ADR 0006 Filesystem; spec 9.12"),
-        row("filesystem-direct-section", both, "run.filesystem.direct", .nonEmpty,
-            feature: "Direct mount",
-            instead: "remove run.filesystem.direct",
-            source: "ADR 0006 Filesystem; spec 9.12"),
+        // Filesystem: Direct mount is built (shared folder plan, W2), so `run.filesystem.mode:
+        // direct`, `run.filesystem.direct` and the `direct` profile pass.
 
         // Profiles
-        row("profile-direct", both, "run.profile", .equals("direct"),
-            feature: "the direct profile, which needs Direct mount",
-            instead: "use strict or open-network",
-            source: "ADR 0006 consequences; spec 7.3"),
         row("profile-full-access", both, "run.profile", .equals("full-access"),
             feature: "the full-access profile, which needs Direct mount and root",
             instead: "use strict or open-network",

@@ -57,11 +57,30 @@ public enum ConfigInspection {
         /// The folder the run VM's `share` device must expose. Nil: no workspace share. A build
         /// VM never has one, whatever is set here.
         public var shareFolder: URL?
+        /// Direct mount (spec 9.12): the project root that must be the `workspace` entry of a
+        /// `VZMultipleDirectoryShare`. Nil: the share is the one folder `shareFolder`.
+        public var directWorkspace: URL?
 
-        public init(role: LinuxVMRole, rosetta: Bool, shareFolder: URL? = nil) {
+        public init(
+            role: LinuxVMRole, rosetta: Bool, shareFolder: URL? = nil, directWorkspace: URL? = nil
+        ) {
             self.role = role
             self.rosetta = rosetta
             self.shareFolder = shareFolder
+            self.directWorkspace = directWorkspace
+        }
+
+        /// The exact entries of a Direct mount share: `workspace`, the project root, and each
+        /// of `LinuxConfig.directOwnEntries` in `shareFolder`. Nil for any other VM.
+        public var directEntries: [String: URL]? {
+            guard let direct = directWorkspace, let folder = shareFolder, role == .run else {
+                return nil
+            }
+            var entries = [LinuxConfig.directWorkspaceEntry: direct]
+            for name in LinuxConfig.directOwnEntries {
+                entries[name] = folder.appendingPathComponent(name, isDirectory: true)
+            }
+            return entries
         }
 
         /// True when the VM must have the `share` device over `shareFolder`.
@@ -257,6 +276,39 @@ public enum ConfigInspection {
         return found
     }
 
+    /// Direct mount (spec 9.12): one `VZMultipleDirectoryShare` with exactly `entries`, each
+    /// read-write. A missing, extra or moved entry is a violation, so nothing else of the Mac
+    /// is reachable.
+    private static func directShareViolations(
+        _ share: VZDirectoryShare, _ entries: [String: URL]
+    ) -> [ConfigViolation] {
+        guard let multiple = share as? VZMultipleDirectoryShare else {
+            return [
+                .init(.share, "the share device shares \(typeName(share)), not the Direct mount")
+            ]
+        }
+        var found: [ConfigViolation] = []
+        let names = Set(multiple.directories.keys)
+        if names != Set(entries.keys) {
+            found.append(
+                .init(
+                    .share,
+                    "the share device has entries \(names.sorted()), not \(entries.keys.sorted())"))
+        }
+        for (name, directory) in multiple.directories.sorted(by: { $0.key < $1.key }) {
+            if directory.isReadOnly {
+                found.append(.init(.share, "the share entry \(name) is read-only"))
+            }
+            if let want = entries[name], canonical(directory.url) != canonical(want) {
+                found.append(
+                    .init(
+                        .share,
+                        "the share entry \(name) shares \(directory.url.path), not \(want.path)"))
+            }
+        }
+        return found
+    }
+
     /// A file system device is allowed only as the virtio device with tag `rosetta` over the
     /// framework's Rosetta share, or with tag `share` over one `VZSingleDirectoryShare` of the
     /// folder the request named, read-write. Anything else could expose host files (MC-2).
@@ -293,6 +345,10 @@ public enum ConfigInspection {
             }
             guard let share = virtio.share else {
                 found.append(.init(.share, "the share device has no share"))
+                break
+            }
+            if let entries = expectation.directEntries {
+                found += directShareViolations(share, entries)
                 break
             }
             guard let single = share as? VZSingleDirectoryShare else {

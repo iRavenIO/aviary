@@ -1117,6 +1117,13 @@ public enum RunWakeCause: String, Sendable, Equatable {
 /// `verify()` again just before it makes the share.
 public protocol RunProjectShare: VerifiedShareFolder {
     func close()
+    /// The verified root by its resolved path, which a Direct mount shares (spec 9.12). Nil
+    /// when the share was not opened by Aviary's `ShareRoot`.
+    var rootURL: URL? { get }
+}
+
+extension RunProjectShare {
+    public var rootURL: URL? { nil }
 }
 
 /// What a workspace build tells the banner.
@@ -1151,6 +1158,9 @@ public struct RunWorkspaceOutcome: Sendable, Equatable {
 public protocol RunWorkspaces: Sendable {
     /// Opens the project root by identity and verifies it (A8, R9). Throws `shareRefused`.
     func openProject(path: String) throws(AviaryError) -> any RunProjectShare
+    /// Spec 9.12 step 3: lists secret-looking files and git remotes with credentials below a
+    /// Direct mount root, without following a link. A record only; never a refusal.
+    func scanSecrets(project: any RunProjectShare, exclude: [String]) async -> SecretScan.Result
     /// Opens `vms/<vm-id>/share/` and builds the workspace into it (spec 9.3, R10).
     func buildWorkspace(
         project: any RunProjectShare, run: RunID, vm: VMID, config: FrozenRunConfig
@@ -1199,6 +1209,13 @@ public protocol RunWorkspaces: Sendable {
 }
 
 extension RunWorkspaces {
+    /// Spec 9.12 step 3: the secret list of a Direct mount root. The default finds nothing.
+    public func scanSecrets(
+        project: any RunProjectShare, exclude: [String]
+    ) async -> SecretScan.Result {
+        SecretScan.Result()
+    }
+
     public var agentStates: AgentStateStore? { nil }
 
     /// A store that can't carry a run's Changes refuses the resume that needs it.
@@ -1291,13 +1308,18 @@ public struct RunVMStart: Sendable {
     public var memoryBytes: UInt64
     /// The verified project root. The VM manager verifies it once more before it boots.
     public var share: any VerifiedShareFolder
+    /// Direct mount (spec 9.12): the project root `share` verified, shared as `workspace`. Nil
+    /// for an Isolated workspace run.
+    public var directRoot: URL?
     /// Told once when the start waits for memory (W6-D8 review M3). Must return at once.
     public var waitingForMemory: (@Sendable () -> Void)?
 
     public init(
         runId: RunID, image: RunImage, cpus: Int, memoryBytes: UInt64,
-        share: any VerifiedShareFolder, waitingForMemory: (@Sendable () -> Void)? = nil
+        share: any VerifiedShareFolder, directRoot: URL? = nil,
+        waitingForMemory: (@Sendable () -> Void)? = nil
     ) {
+        self.directRoot = directRoot
         self.runId = runId
         self.image = image
         self.cpus = cpus

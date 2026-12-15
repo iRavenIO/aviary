@@ -612,8 +612,12 @@ final class FakeVMHost: RunVMHost, Sendable {
     var firstVM: VMID? { state.withLock { $0.channels.keys.first } }
     var allVMs: [VMID] { state.withLock { $0.channels.keys.sorted { $0.rawValue < $1.rawValue } } }
 
+    /// The `directRoot` of every start, in order (Direct mount, W2).
+    let directRoots = Mutex<[URL?]>([])
+
     func start(_ request: RunVMStart) async throws(AviaryError) -> RunVMHandle {
         log.add("vms.start")
+        directRoots.withLock { $0.append(request.directRoot) }
         if let error = failStart.withLock({ $0 }) { throw error }
         // Review M3: the start waits for memory until the test lets it go.
         if waitForMemory.withLock({ $0 }) {
@@ -744,6 +748,8 @@ struct FakeShare: RunProjectShare {
         }
     }
     func close() { log.add("share.close") }
+    /// Direct mount: the root the VM would share.
+    var rootURL: URL? { URL(fileURLWithPath: "/Users/test/proj", isDirectory: true) }
 }
 
 final class FakeWorkspaces: RunWorkspaces, Sendable {

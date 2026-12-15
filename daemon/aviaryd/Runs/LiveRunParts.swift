@@ -219,6 +219,8 @@ struct LiveProjectShare: RunProjectShare {
     }
 
     func close() { root.close() }
+
+    var rootURL: URL? { root.url }
 }
 
 /// The workspace of a run, made by the task 9 engine on the real files.
@@ -268,6 +270,16 @@ public struct LiveRunWorkspaces: RunWorkspaces {
             throw error
         }
         return share
+    }
+
+    public func scanSecrets(
+        project: any RunProjectShare, exclude: [String]
+    ) async -> SecretScan.Result {
+        guard let live = project as? LiveProjectShare else { return SecretScan.Result() }
+        let root = live.root
+        return await Task.detached {
+            SecretScan(exclude: exclude).scan(root: root.descriptor)
+        }.value
     }
 
     public func buildWorkspace(
@@ -619,7 +631,7 @@ public struct LiveRunVMHost: RunVMHost {
             VMStartRequest(
                 role: .run, imageId: request.image.id, sourceDisk: request.image.disk,
                 cpuCount: request.cpus, memorySize: request.memoryBytes, keepVM: true,
-                runId: request.runId, share: request.share),
+                runId: request.runId, share: request.share, directRoot: request.directRoot),
             sinks: sinks)
         return RunVMHandle(id: started.id, channels: started.channels)
     }

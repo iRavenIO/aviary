@@ -120,12 +120,9 @@ import Testing
                     ], at: b.mark(5, 3)),
                 keyAt: b.mark(4, 1)),
         ])
+        // Direct mount is built (shared folder plan, W2): the value passes the gate.
         let diagnostics = VersionGate.check(root)
-        #expect(
-            diagnostics.map { $0.render(homeDirectory: "/Users/nobody") } == [
-                "/test/config.yaml:6:11: error: run.filesystem.mode: \"direct\" is not available"
-                    + " in this version (Direct mount)\n  hint: use isolated"
-            ])
+        #expect(diagnostics.isEmpty)
     }
 
     @Test func aRefusedSectionIsReportedAtItsKey() {
@@ -176,7 +173,7 @@ import Testing
             """#)
         #expect(
             VersionGate.findings(root).map(\.path.description) == [
-                "agents.codex.run", "run.profile",
+                "agents.codex.run"
             ])
     }
 

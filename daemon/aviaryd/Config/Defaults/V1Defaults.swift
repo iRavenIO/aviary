@@ -60,9 +60,6 @@ public enum V1Defaults {
         Row(
             key: "run.changes.limits", value: .emptyMapping, gateRule: "apply-limits",
             source: "ADR 0006 Change handling (limits of automatic apply)"),
-        Row(
-            key: "run.filesystem.direct", value: .emptyMapping,
-            gateRule: "filesystem-direct-section", source: "ADR 0006 Filesystem (Direct mount)"),
     ]
 
     /// The built-in tree with the overlay applied, for a machine with `physicalMemory` bytes.

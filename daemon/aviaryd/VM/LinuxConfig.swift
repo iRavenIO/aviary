@@ -51,6 +51,9 @@ public struct LinuxVMRequest {
     /// The folder of the run VM's `share` device: `vms/<vm-id>/share/`, made by the manager.
     /// Refused for build VMs (MC-2).
     public var sharedFolder: URL?
+    /// Direct mount (spec 9.12): the project root, the `workspace` entry of the `share` device.
+    /// The other entries are `LinuxConfig.directOwnEntries` of `sharedFolder`. Run VMs only.
+    public var directWorkspace: URL?
     /// The write end of the console pipe, read into the guest log or the build log.
     public var consoleOutput: FileHandle
     /// Spec is silent: the console needs no input, since no getty runs on hvc0 (B15).
@@ -69,6 +72,7 @@ public struct LinuxVMRequest {
         seedDisk: URL? = nil,
         rosetta: Bool = false,
         sharedFolder: URL? = nil,
+        directWorkspace: URL? = nil,
         consoleOutput: FileHandle,
         consoleInput: FileHandle? = nil,
         network: FileHandle,
@@ -82,6 +86,7 @@ public struct LinuxVMRequest {
         self.seedDisk = seedDisk
         self.rosetta = rosetta
         self.sharedFolder = sharedFolder
+        self.directWorkspace = directWorkspace
         self.consoleOutput = consoleOutput
         self.consoleInput = consoleInput
         self.network = network
@@ -110,6 +115,13 @@ public struct LinuxVMConfiguration {
 /// image with `image.rosetta: true` gets the share. A build VM never does, even when its image
 /// sets the key. Aviary never installs Rosetta (plan Q11).
 public struct LinuxConfig: Sendable {
+    /// The entries of a Direct mount share besides `workspace`, each a folder of the VM's own
+    /// `vms/<vm-id>/share/` (spec 9.12; the guest's `/mnt/share/inbox`, `RunFileInbox`). A
+    /// Direct mount run has no further folders, so `volumes` is not one of them.
+    public static let directOwnEntries = ["inbox"]
+    /// The entry of a Direct mount share that is the project root.
+    public static let directWorkspaceEntry = "workspace"
+
     public typealias RosettaAvailability = @Sendable () -> VZLinuxRosettaAvailability
     public typealias Validator = @Sendable (VZVirtualMachineConfiguration) throws -> Void
 
@@ -135,7 +147,8 @@ public struct LinuxConfig: Sendable {
         try refuseShare(request)
         try checkSeed(request)
         let expectation = ConfigInspection.Expectation(
-            role: request.role, rosetta: request.rosetta, shareFolder: request.sharedFolder)
+            role: request.role, rosetta: request.rosetta, shareFolder: request.sharedFolder,
+            directWorkspace: request.directWorkspace)
         if expectation.wantsRosettaShare {
             try checkRosettaInstalled()
         }
@@ -186,6 +199,17 @@ public struct LinuxConfig: Sendable {
     // MARK: Refusals before anything is created
 
     private func refuseShare(_ request: LinuxVMRequest) throws(AviaryError) {
+        if let direct = request.directWorkspace {
+            guard request.sharedFolder != nil, request.role == .run else {
+                throw AviaryError(
+                    .shareRefused,
+                    message: "Only a run VM with its own share folder gets a Direct mount.")
+            }
+            try refuseNonFolder(direct)
+            for name in Self.directOwnEntries {
+                try refuseNonFolder(request.sharedFolder!.appendingPathComponent(name))
+            }
+        }
         guard let folder = request.sharedFolder else { return }
         if !request.role.mayShare {
             throw AviaryError(
@@ -194,7 +218,11 @@ public struct LinuxConfig: Sendable {
                     + "was not shared."
             )
         }
-        // The share must be a real folder, not a link: the framework would follow a link.
+        try refuseNonFolder(folder)
+    }
+
+    /// The share must be a real folder, not a link: the framework would follow a link.
+    private func refuseNonFolder(_ folder: URL) throws(AviaryError) {
         var info = stat()
         guard lstat(folder.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
             throw AviaryError(
@@ -376,8 +404,15 @@ public struct LinuxConfig: Sendable {
         if expectation.wantsWorkspaceShare, let folder = expectation.shareFolder {
             // Spec 8.2 share row: read-write, tag `share`, one folder. Spike 2 measured it.
             let device = VZVirtioFileSystemDeviceConfiguration(tag: ConfigInspection.shareTag)
-            device.share = VZSingleDirectoryShare(
-                directory: VZSharedDirectory(url: folder, readOnly: false))
+            if let entries = expectation.directEntries {
+                // Spec 9.12: the project itself is `workspace`; the guest's other folders stay
+                // in the VM's own folder. All read-write.
+                device.share = VZMultipleDirectoryShare(
+                    directories: entries.mapValues { VZSharedDirectory(url: $0, readOnly: false) })
+            } else {
+                device.share = VZSingleDirectoryShare(
+                    directory: VZSharedDirectory(url: folder, readOnly: false))
+            }
             devices.append(device)
         }
         guard expectation.wantsRosettaShare else { return devices }

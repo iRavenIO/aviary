@@ -151,6 +151,7 @@ public enum DiskOps {
             throw AviaryError(
                 .invalidState, message: "\(folder.lastPathComponent) is not a folder.")
         }
+        try ProtectedRoots.shared.refuseDelete(folder)
         try unseal(folder: folder)
         do {
             try FileManager.default.removeItem(at: folder)

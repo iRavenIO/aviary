@@ -222,6 +222,11 @@ public actor RunCoordinator {
 
     private let parts: RunCoordinatorParts
     private var sessions: [RunID: RunSession] = [:]
+    /// Direct mount runs between their check and their entry in `sessions`, by project id
+    /// (spec 3.13), so two starts that wait at the same time can't both pass.
+    private var directStarts: [String: RunSession] = [:]
+    /// The project roots this coordinator put on `ProtectedRoots`, by run.
+    private var protectedRoots: [RunID: String] = [:]
     private var reports: [RunID: Report] = [:]
     private var reportOrder: [RunID] = []
     /// The runs recorded Paused now (ADR 0007, plan ruling T5).
@@ -421,7 +426,8 @@ public actor RunCoordinator {
         session.pendingDecision = decision
         session.warnings = warnings
         session.resumeArgs = resume?.arguments ?? []
-        if let source = resume?.source,
+        // Spec 9.12: a Direct mount run works in the project, so it takes no Changes along.
+        if config.filesystemMode != .direct, let source = resume?.source,
             source.changeStatus == .pending || source.changeStatus == .partial
         {
             session.carrySource = source.id
@@ -465,6 +471,14 @@ public actor RunCoordinator {
                 row.agentSessionId = stored
             }
         }
+        // Spec 3.13: one Direct mount run per project. Checked with no wait before the session
+        // is known, and held until `start` returns.
+        let directKey = config.filesystemMode == .direct ? Self.directKey(session) : nil
+        if let directKey {
+            try refuseSecondDirect(session)
+            directStarts[directKey] = session
+        }
+        defer { if let directKey { directStarts[directKey] = nil } }
         try await parts.records.insert(row)
         try? await parts.records.touchProject(project.id, at: parts.now())
         sessions[id] = session
@@ -1179,6 +1193,14 @@ public actor RunCoordinator {
     /// Safe after a crash between any two steps of `finish`: a workspace that was moved out
     /// already is kept and never deleted.
     private func recoverOne(_ run: Run) async throws(AviaryError) {
+        if run.filesystemMode == .direct {
+            // Spec 9.12: nothing of a Direct mount run is in the VM's folder but the inbox,
+            // and there is no workspace or checkpoint to keep. The run folder stays (W9).
+            if let vm = run.vmId { try? await parts.workspaces.discardVMFolder(vm) }
+            try await parts.records.move(
+                run.id, to: .interrupted, startedAt: nil, endedAt: parts.now())
+            return
+        }
         var kept = parts.workspaces.movedWorkspace(run: run.id) != nil
         var moveFailed = false
         if let vm = run.vmId {
@@ -1286,6 +1308,7 @@ public actor RunCoordinator {
         let project = try parts.workspaces.openProject(path: s.project.path)
         s.projectShare = project
         try project.verify()
+        let directRoot = try await directMountRoot(s, project: project)
         // Ruling L5: a further folder that is refused stops the start before the VM boots.
         if !s.config.volumes.isEmpty {
             try parts.workspaces.checkVolumes(
@@ -1317,7 +1340,7 @@ public actor RunCoordinator {
         let vm = try await parts.vms.start(
             RunVMStart(
                 runId: s.id, image: image, cpus: s.config.cpus,
-                memoryBytes: s.config.memoryBytes, share: project,
+                memoryBytes: s.config.memoryBytes, share: project, directRoot: directRoot,
                 waitingForMemory: { [weak self, id = s.id] in
                     Task { await self?.waitingForMemory(id) }
                 }))
@@ -1333,8 +1356,12 @@ public actor RunCoordinator {
             s.caCertificate = pem
         }
 
-        var workspace = try await buildWorkspace(s, project: project, vm: vm.id)
-        if !s.config.volumes.isEmpty {
+        // Spec 9.12: a Direct mount shares the project itself. No copy, no history, no Mac copy.
+        let isDirect = directRoot != nil
+        var workspace =
+            isDirect
+            ? RunWorkspaceOutcome() : try await buildWorkspace(s, project: project, vm: vm.id)
+        if !isDirect, !s.config.volumes.isEmpty {
             workspace.volumes = try await parts.workspaces.buildVolumes(
                 s.config.volumes, project: project, mountPath: s.project.path, run: s.id,
                 vm: vm.id, config: s.config, copiedBytes: workspace.copiedBytes)
@@ -1342,12 +1369,12 @@ public actor RunCoordinator {
         s.workspace = workspace
         // E70: the share holds the workspace now. A watcher that can't start costs the run only
         // its history.
-        if let history = parts.history,
+        if !isDirect, let history = parts.history,
             let note = history.startWatching(run: s.id, vm: vm.id, exclude: s.config.exclude)
         {
             self.note(s, note)
         }
-        startMacCopyWatch(s, vm: vm.id, volumes: workspace.volumes)
+        if !isDirect { startMacCopyWatch(s, vm: vm.id, volumes: workspace.volumes) }
         try check(s)
 
         startPump(s, channels: vm.channels)
@@ -1375,6 +1402,11 @@ public actor RunCoordinator {
         // The terminal must be attached before the agent starts (task 10).
         await vm.channels.attachTerminal(terminal.relay)
 
+        // Spec 9.12, W2: a guest older than Direct mount would refuse it, or worse, take the
+        // project for a workspace copy.
+        if isDirect, (guestProtocols[s.id] ?? 0) < GuestProtocol.firstDirectProtocol {
+            throw AviaryError(.invalidState, message: Self.noDirectMountMessage)
+        }
         // Ruling L5: a guest older than further folders can't bind them (protocol 4).
         if !workspace.volumes.isEmpty,
             (guestProtocols[s.id] ?? 0) < GuestProtocol.firstVolumesProtocol
@@ -1619,7 +1651,8 @@ public actor RunCoordinator {
         // The work of a run that reached Running is kept, whatever ended it. A run that never
         // got there has no work: its run folder goes with the rest. Every step is safe to
         // repeat, and a workspace that was moved out is never deleted (H1).
-        if s.reachedRunning, let vm = s.vm, s.workspace != nil, !vmMayRun {
+        let isDirect = s.config.filesystemMode == .direct
+        if !isDirect, s.reachedRunning, let vm = s.vm, s.workspace != nil, !vmMayRun {
             do {
                 s.outputFolder = try await parts.workspaces.finishWorkspace(run: s.id, vm: vm.id)
             } catch {
@@ -1640,14 +1673,18 @@ public actor RunCoordinator {
             for text in await carrier.settleCarry(run: s.id) { note(s, text) }
         }
         // A workspace that could not be moved stays in the VM's folder for the sweep.
-        let workLeftInVM = s.reachedRunning && s.workspace != nil && s.outputFolder == nil
+        let workLeftInVM =
+            !isDirect && s.reachedRunning && s.workspace != nil && s.outputFolder == nil
         if let vm = s.vm, !vmMayRun, !workLeftInVM {
             try? await parts.workspaces.discardVMFolder(vm.id)
         } else if let vm = s.vm, !vmMayRun, !s.config.volumes.isEmpty {
             // Review L6: the kept folder does not keep the clones of the further folders.
             try? await parts.workspaces.discardVolumes(vm: vm.id)
         }
-        if s.outputFolder == nil {
+        // W9 hook: a Direct mount run that ran keeps its run folder (the recording, and the
+        // start snapshot and run-end list of W9). Its project was never in the VM's folder.
+        if isDirect { releaseProtectedRoot(s.id) }
+        if s.outputFolder == nil, !(isDirect && s.reachedRunning) {
             // B-10: the recorder's task may still be about to create `terminal.cast`. The
             // relay was closed above; wait for the recorder to close its file, so the folder
             // is deleted with it and nothing is created in it afterwards.
@@ -2111,9 +2148,6 @@ public actor RunCoordinator {
 
     /// R2: what v1 refuses. The CLI refuses these first; the daemon does not trust it.
     private static func refuseUnsupported(_ request: StartRunRequest) throws(AviaryError) {
-        if let mode = request.filesystemMode, mode != .isolated {
-            throw notInThisVersion("filesystem mode \(mode.rawValue)")
-        }
         if let user = request.guestUser, !user.isAgent {
             throw notInThisVersion("guest user \(user.name)")
         }
@@ -2130,14 +2164,80 @@ public actor RunCoordinator {
     }
 
     private static func refuseUnsupported(_ config: FrozenRunConfig) throws(AviaryError) {
-        if config.filesystemMode != .isolated {
-            throw notInThisVersion("filesystem mode \(config.filesystemMode.rawValue)")
+        // Spec 9.12: a Direct mount run has no further folders: they are copies, and a Direct
+        // mount shares only the project. Spec is silent; the plainest reading.
+        if config.filesystemMode == .direct, !config.volumes.isEmpty {
+            throw AviaryError(
+                .configInvalid,
+                message: "A Direct mount run takes no further folders (run.volumes). Remove "
+                    + "them, or use --fs isolated.")
         }
         if !config.guestUser.isAgent {
             throw notInThisVersion("guest user \(config.guestUser.name)")
         }
         if config.changeApply == .automatic {
             throw notInThisVersion("automatic apply")
+        }
+    }
+
+    // MARK: Direct mount (spec 9.12, 3.13)
+
+    /// The paths of a Direct mount run that the guest binds read-only, when they exist
+    /// (shared folder plan, section 3): the files that run with no command from the person.
+    static let directProtectedPaths = [
+        ".git/hooks", ".git/config", ".gitmodules", ".gitattributes",
+        ".claude", ".codex", ".cursor", ".factory", ".mcp.json", ".vscode", ".idea", ".zed",
+        ".husky", ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", ".envrc",
+    ]
+
+    /// Said when the guest is older than Direct mount (guest protocol 11).
+    static let noDirectMountMessage =
+        "This run's image is older than Direct mount. Rebuild the image (aviary image build), "
+        + "or use --fs isolated."
+
+    private static func directKey(_ s: RunSession) -> String { "\(s.project.id)" }
+
+    /// Spec 3.13: refuses a second Direct mount run of the same project while one is active
+    /// or starting.
+    private func refuseSecondDirect(_ s: RunSession) throws(AviaryError) {
+        let key = Self.directKey(s)
+        let other =
+            directStarts[key]
+            ?? sessions.values.first {
+                $0.id != s.id && $0.phase < .ended && $0.config.filesystemMode == .direct
+                    && Self.directKey($0) == key
+            }
+        guard let other else { return }
+        throw AviaryError(
+            .conflict,
+            message: "\(s.project.name) is already mounted directly by "
+                + "\(other.launch.displayName) (\(other.id.rawValue)). Use --fs isolated or wait.")
+    }
+
+    /// For a Direct mount run: the verified project root the VM shares, put on
+    /// `ProtectedRoots` so no delete of Aviary reaches it, and the secret list of 9.12 step 3
+    /// noted. Nil for an Isolated workspace run.
+    private func directMountRoot(
+        _ s: RunSession, project: any RunProjectShare
+    ) async throws(AviaryError) -> URL? {
+        guard s.config.filesystemMode == .direct else { return nil }
+        guard let root = project.rootURL else {
+            throw AviaryError(.internal, message: "The project root was not opened by Aviary.")
+        }
+        if protectedRoots[s.id] == nil {
+            ProtectedRoots.shared.protect(root.path)
+            protectedRoots[s.id] = root.path
+        }
+        let secrets = await parts.workspaces.scanSecrets(
+            project: project, exclude: s.config.exclude)
+        s.secretScan = secrets
+        if let text = secrets.summary { note(s, "Direct mount: \(text).") }
+        return root
+    }
+
+    private func releaseProtectedRoot(_ id: RunID) {
+        if let path = protectedRoots.removeValue(forKey: id) {
+            ProtectedRoots.shared.release(path)
         }
     }
 
@@ -2187,7 +2287,7 @@ public actor RunCoordinator {
 
     private static func row(_ s: RunSession, state: RunState) -> Run {
         let config = s.config
-        return Run(
+        var run = Run(
             id: s.id, projectId: s.project.id, agentId: s.request.agentId, state: state,
             cwd: s.workingFolder,
             // Spec is silent on redaction: the arguments of the user are not stored until the
@@ -2198,6 +2298,10 @@ public actor RunCoordinator {
             guestPrivileged: config.guestUser.isRoot, networkMode: config.networkMode,
             changeApply: config.changeApply, effectiveConfig: config.effectiveConfig,
             configOrigins: config.configOrigins, configHash: config.configHash)
+        // Spec 9.12: a Direct mount run has no change set. The run-end list (W9) adds the file
+        // count, or sets `none`.
+        if config.filesystemMode == .direct { run.changeStatus = .direct }
+        return run
     }
 
     // MARK: The guest's messages
@@ -2226,8 +2330,10 @@ public actor RunCoordinator {
 
     private func configureRun(_ s: RunSession, _ workspace: RunWorkspaceOutcome) -> ConfigureRun {
         let folders = workspace.volumes.map(\.mountPath)
+        let isDirect = s.config.filesystemMode == .direct
         return ConfigureRun(
-            runId: s.id.rawValue, mountPath: s.project.path,
+            runId: s.id.rawValue, filesystemMode: isDirect ? .direct : .isolated,
+            mountPath: s.project.path,
             // Spec is silent: the guest user's gid and home. `agent` is uid and gid 1000.
             guestUser: RunGuestUser(name: "agent", uid: 1000, gid: 1000, home: "/home/agent"),
             workingFolder: s.workingFolder,
@@ -2253,7 +2359,8 @@ public actor RunCoordinator {
             systemFiles: sendsSystemFiles(s)
                 ? (managedFile(s).map { [$0] } ?? []) + memoryCopy(s, folders: folders).system : [],
             contextFiles: sendsContextFiles(s)
-                ? ManagedRunSettings.contextFiles(s.launch.context) : [])
+                ? ManagedRunSettings.contextFiles(s.launch.context) : [],
+            protectedPaths: isDirect ? Self.directProtectedPaths : [])
     }
 
     /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the
@@ -2273,7 +2380,8 @@ public actor RunCoordinator {
                 projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders,
                 hasRequestCommand: (guestProtocol ?? 0) >= GuestProtocol.firstAccessRequestProtocol,
                 filesSyncFromMac: syncsFromMac(s),
-                hasContainers: (guestProtocol ?? 0) >= GuestProtocol.firstContainersProtocol
+                hasContainers: (guestProtocol ?? 0) >= GuestProtocol.firstContainersProtocol,
+                isDirect: s.config.filesystemMode == .direct
             ))
     }
 
@@ -2904,8 +3012,9 @@ extension RunCoordinator {
     /// a workspace. The guest's messages go to the checkpoint until the VM stops; a Stop that
     /// comes meanwhile waits for the run's end and starts no second checkpoint (H2).
     fileprivate func captureCheckpoint(_ s: RunSession, _ result: RunFinish) async {
+        // Spec 9.12: a Direct mount run has no checkpoint.
         guard let checkpoints = parts.checkpoints, s.reachedRunning, s.workspace != nil,
-            let vm = s.vm
+            s.config.filesystemMode != .direct, let vm = s.vm
         else { return }
         var stopped = false
         var cause: String?

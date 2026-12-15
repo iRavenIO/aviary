@@ -298,7 +298,7 @@ import Testing
     /// Next version plan E4 changed it: `run.filesystem.syncFromMac` defaults to true.
     /// Task K3 changed it: `images.containerCacheLimitGiB` defaults to 20.
     static let frozenWebAppHash =
-        "a5e3e3eeb87810ecff4cc336e1e46a5c5151c6eb6a1410c5ac10a699a299f08c"
+        "15850b6801be7cdee5aae2a892e131129e4bdeda452dc7a18166f113bc89bd6f"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {
@@ -626,9 +626,10 @@ import Testing
         let snapshot = Self.load(try Self.validFiles())
         let notAtRun = try Self.runOverride(#"{"run": {"changes": {"review": "run-end"}}}"#)
         #expect(Self.refusal(snapshot, run: notAtRun)?.code == .configInvalid)
-        let deferred = try Self.runOverride(#"{"run": {"filesystem": {"mode": "direct"}}}"#)
+        // Direct mount is built (W2); a root guest user is still refused.
+        let deferred = try Self.runOverride(#"{"run": {"guest": {"user": "root"}}}"#)
         let error = Self.refusal(snapshot, run: deferred)
-        #expect(error?.diagnostics.map(\.keyPath) == ["run.filesystem.mode"])
+        #expect(error?.diagnostics.map(\.keyPath) == ["run.guest.user"])
         let wrongType = try Self.runOverride(#"{"run": {"vm": {"cpus": "four"}}}"#)
         #expect(
             Self.refusal(snapshot, run: wrongType)?.diagnostics.map(\.keyPath) == ["run.vm.cpus"])

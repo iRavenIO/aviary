@@ -71,6 +71,11 @@ public struct VMStartRequest: Sendable {
     /// makes `vms/<vm-id>/share/` and shares that folder, read-write, with tag `share`. Refused
     /// for the other build VMs (MC-2, `LinuxVMRole.mayShare`).
     public var share: (any VerifiedShareFolder)?
+    /// Direct mount (spec 9.12): the verified project root, shared as the entry `workspace` of
+    /// the `share` device beside the VM's own `share/inbox`. Nil: the share is
+    /// `vms/<vm-id>/share/` alone, as for an Isolated workspace run. Only with `share`, whose
+    /// `verify()` checks this same folder just before the configuration is built.
+    public var directRoot: URL?
 
     public init(
         role: LinuxVMRole,
@@ -85,8 +90,10 @@ public struct VMStartRequest: Sendable {
         keepVM: Bool = false,
         runId: RunID? = nil,
         profile: RecordJSON? = nil,
-        share: (any VerifiedShareFolder)? = nil
+        share: (any VerifiedShareFolder)? = nil,
+        directRoot: URL? = nil
     ) {
+        self.directRoot = directRoot
         self.role = role
         self.imageId = imageId
         self.sourceDisk = sourceDisk
@@ -938,6 +945,12 @@ public actor VMManager {
         if let share = request.share, role.mayShare {
             shareFolder = vmFolder.appendingPathComponent(Self.shareFolderName, isDirectory: true)
             try Self.makeFolder(shareFolder!)
+            if request.directRoot != nil {
+                // Spec 9.12: the project is its own entry; the VM's inbox stays in its folder.
+                for name in LinuxConfig.directOwnEntries {
+                    try Self.makeFolder(shareFolder!.appendingPathComponent(name, isDirectory: true))
+                }
+            }
             try share.verify()
         }
 
@@ -947,6 +960,7 @@ public actor VMManager {
                 rootDisk: disk,
                 efiVariableStore: vmFolder.appendingPathComponent(Self.efiVariablesFileName),
                 seedDisk: request.seedDisk, rosetta: request.rosetta, sharedFolder: shareFolder,
+                directWorkspace: shareFolder == nil ? nil : request.directRoot,
                 consoleOutput: console.writeHandle, network: try pair.vmFileHandle(),
                 macAddress: mac))
         console.note("aviaryd: \(id.rawValue) \(role.displayName): \(configuration.summary)")
@@ -1005,6 +1019,10 @@ public actor VMManager {
     }
 
     private func checkRequest(_ request: VMStartRequest) throws(AviaryError) {
+        if request.directRoot != nil, request.share == nil || request.role != .run {
+            throw AviaryError(
+                .shareRefused, message: "Only a run VM with a verified share gets a Direct mount.")
+        }
         if request.share != nil, !request.role.mayShare {
             throw AviaryError(
                 .shareRefused, message: "A build VM never gets a shared folder (MC-2).")

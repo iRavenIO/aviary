@@ -40,6 +40,7 @@ extension ChangeService {
         _ request: ApplyChangesRequest, progress: (@Sendable (ApplyProgress) -> Void)?
     ) async throws(AviaryError) -> ApplyResult {
         let run = try Self.runID(request.runId)
+        try await refuseDirect(run)
         let setId = request.changeSetId
         // Amendment C68: the live set is applied at a turn end, by its own path.
         if try await isLiveSet(setId, run: run) {
@@ -100,6 +101,7 @@ extension ChangeService {
     public func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult {
         let run = try Self.runID(request.runId)
         let applyId = request.applyId
+        try await refuseDirect(run)
         let (runRow, project) = try await loadRun(run)
         guard let apply = try await db({ try $0.apply(id: applyId) }), apply.runId == run else {
             throw Self.unknownApply()
@@ -263,6 +265,19 @@ extension ChangeService {
 
     /// The run and its project, with the folder identity the run recorded at its start when it
     /// recorded one. An unknown run is `notFound`.
+    /// Said for an apply or an Undo of a Direct mount run (spec 9.12).
+    public static let directNoReviewMessage =
+        "A Direct mount run has no Review: its changes are already in the project."
+
+    /// Spec 9.12: a Direct mount run has no change set, Apply or Undo. Refused before anything
+    /// else is read, whatever rows the database holds.
+    func refuseDirect(_ run: RunID) async throws(AviaryError) {
+        let mode = try await db { db -> FilesystemMode? in try db.run(id: run)?.filesystemMode }
+        if mode == .direct {
+            throw AviaryError(.invalidState, message: Self.directNoReviewMessage)
+        }
+    }
+
     func loadRun(_ run: RunID) async throws(AviaryError) -> (Run, Project) {
         let read = try await db { db -> (Run?, Project?) in
             guard let row = try db.run(id: run) else { return (nil, nil) }

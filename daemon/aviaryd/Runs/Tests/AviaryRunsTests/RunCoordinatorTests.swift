@@ -571,14 +571,13 @@ import Testing
     }
 
     @Test func modesThisVersionDoesNotHaveAreRefused() async {
+        // Direct mount is built (shared folder plan, W2): RunDirectMountTests has it.
         let w = World()
-        var direct = w.request()
-        direct.filesystemMode = .direct
         var root = w.request()
         root.guestUser = .root
         var automatic = w.request()
         automatic.changeApply = .automatic
-        for request in [direct, root, automatic] {
+        for request in [root, automatic] {
             await #expect(throws: AviaryError.self) { try await w.coordinator.start(request) }
         }
         w.config.set(FrozenRunConfig(guestUser: .root))

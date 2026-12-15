@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryWorkspace
 import Foundation
 import Synchronization
 
@@ -230,6 +231,8 @@ final class RunSession {
     var projectShare: (any RunProjectShare)?
     var terminal: RunTerminal?
     var workspace: RunWorkspaceOutcome?
+    /// Spec 9.12 step 3: the secret list of a Direct mount run, made before the VM starts.
+    var secretScan: SecretScan.Result?
     var outputFolder: URL?
     var reachedRunning = false
     var abort: RunEvent?

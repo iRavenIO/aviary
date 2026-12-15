@@ -183,7 +183,7 @@ import Testing
         let others = [
             "schema: 1\nkind: Global\nrun: [\n",
             "schema: 1\nkind: Global\nchanges:\n  autoApprove: true\n",
-            "schema: 1\nkind: Global\nrun:\n  filesystem:\n    mode: direct\n",
+            "schema: 1\nkind: Global\nrun:\n  guest:\n    user: root\n",
         ]
         for text in others {
             let refused = await Self.refusal { () async throws(AviaryError) in
