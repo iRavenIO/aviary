@@ -948,7 +948,8 @@ public actor VMManager {
             if request.directRoot != nil {
                 // Spec 9.12: the project is its own entry; the VM's inbox stays in its folder.
                 for name in LinuxConfig.directOwnEntries {
-                    try Self.makeFolder(shareFolder!.appendingPathComponent(name, isDirectory: true))
+                    try Self.makeFolder(
+                        shareFolder!.appendingPathComponent(name, isDirectory: true))
                 }
             }
             try share.verify()
@@ -1059,7 +1060,7 @@ public actor VMManager {
         }
         guard let id = made.id else { return }
         if let vmFolder = made.folder {
-            try? DiskOps.deleteFolder(at: vmFolder)
+            try? DiskOps.deleteFolder(at: vmFolder, inside: folder.root)
         }
         do {
             try await records.updateVM(
@@ -1282,7 +1283,7 @@ public actor VMManager {
             deleteAfter = stoppedAt + Self.keepVMMicroseconds
         } else {
             do {
-                try DiskOps.deleteFolder(at: entry.folder)
+                try DiskOps.deleteFolder(at: entry.folder, inside: folder.root)
             } catch {
                 // Spec is silent: the folder is left for the next sweep of expired folders.
                 deleteAfter = stoppedAt
@@ -1855,7 +1856,7 @@ public actor VMManager {
                     deleteAfter = stoppedAt + Self.keepVMMicroseconds
                 } else {
                     do {
-                        try DiskOps.deleteFolder(at: vmFolder)
+                        try DiskOps.deleteFolder(at: vmFolder, inside: folder.root)
                     } catch {
                         events(.cleanupFailed(vm.id, error.message))
                     }
@@ -1880,7 +1881,7 @@ public actor VMManager {
                 FileManager.default.fileExists(atPath: vmFolder.path)
             else { continue }
             do {
-                try DiskOps.deleteFolder(at: vmFolder)
+                try DiskOps.deleteFolder(at: vmFolder, inside: folder.root)
                 deleted.append(vm.id)
             } catch {
                 events(.cleanupFailed(vm.id, error.message))

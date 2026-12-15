@@ -53,6 +53,7 @@ extension ChangeService {
         _ request: ApplyChangesRequest, run: RunID,
         progress: (@Sendable (ApplyProgress) -> Void)?
     ) async throws(AviaryError) -> ApplyResult {
+        try await refuseDirect(run)
         let setId = request.changeSetId
         guard let turn = request.liveTurn else { throw LiveApplyGate.staleRefusal() }
         let (runRow, project) = try await loadRun(run)

@@ -7,7 +7,8 @@ import Testing
 
 /// Direct mount (spec 9.12, 3.13; shared folder plan W2): the coordinator's side.
 @Suite(.serialized) struct RunDirectMountTests {
-    static func world(protocolNumber: Int = GuestProtocol.current, volumes: [String] = []) -> World {
+    static func world(protocolNumber: Int = GuestProtocol.current, volumes: [String] = []) -> World
+    {
         let w = World()
         w.config.set(FrozenRunConfig(filesystemMode: .direct, configHash: "h", volumes: volumes))
         w.vms.onStart.withLock { slot in
@@ -66,12 +67,15 @@ import Testing
 
     /// Security negative test, spec 3.13: a second Direct mount run of the project is refused
     /// with the spec's sentence, before it has a row or a VM.
-    @Test func aSecondDirectRunOfTheProjectIsRefused() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func aSecondDirectRunOfTheProjectIsRefused() async throws {
         let w = Self.world()
         let first = try await w.startRunning()
         do {
-            _ = try await w.startRunning()
+            let second = try await w.startRunning()
             Issue.record("the second Direct mount run started")
+            // Without the check: end both runs by Stop, so the test fails and does not hang.
+            try? await w.coordinator.stop(second.runId)
         } catch let error as AviaryError {
             #expect(error.code == .conflict)
             #expect(error.message.contains("is already mounted directly by"))
@@ -80,7 +84,7 @@ import Testing
         }
         #expect(w.records.runs.count == 1)
         #expect(w.vms.allVMs.count == 1)
-        w.agentExits()
+        try await w.coordinator.stop(first.runId)
         _ = await w.coordinator.end(of: first.runId)
     }
 

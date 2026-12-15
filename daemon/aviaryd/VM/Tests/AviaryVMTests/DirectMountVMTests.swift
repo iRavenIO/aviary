@@ -229,4 +229,37 @@ private func shareViolations(
         try DiskOps.deleteFolder(at: project)
         #expect(!FileManager.default.fileExists(atPath: project.path))
     }
+
+    // MARK: The data root rule, with no live run (W2 review)
+
+    @Test func aFolderOutsideTheDataRootIsRefusedWithNoLiveRun() throws {
+        let (base, project) = try folders()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let data = base.appendingPathComponent("data", isDirectory: true)
+        let vm = data.appendingPathComponent("vms/vm-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: vm, withIntermediateDirectories: true)
+        for target in [
+            project, data, URL(fileURLWithPath: data.path + "/vms/.."),
+            URL(fileURLWithPath: vm.path + "/../../../work/project"),
+        ] {
+            #expect(throws: AviaryError.self) { try DiskOps.deleteFolder(at: target, inside: data) }
+            #expect(FileManager.default.fileExists(atPath: target.path))
+        }
+        try DiskOps.deleteFolder(at: vm, inside: data)
+        #expect(!FileManager.default.fileExists(atPath: vm.path))
+    }
+
+    @Test func aLinkInsideTheDataRootIsNotFollowedOut() throws {
+        let (base, project) = try folders()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let data = base.appendingPathComponent("data", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: data.appendingPathComponent("vms"), withIntermediateDirectories: true)
+        let link = data.appendingPathComponent("vms/vm-1")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: project)
+        #expect(throws: AviaryError.self) { try DiskOps.deleteFolder(at: link, inside: data) }
+        let through = data.appendingPathComponent("vms/vm-1/src")
+        #expect(throws: AviaryError.self) { try DiskOps.deleteFolder(at: through, inside: data) }
+        #expect(FileManager.default.fileExists(atPath: project.appendingPathComponent("src").path))
+    }
 }

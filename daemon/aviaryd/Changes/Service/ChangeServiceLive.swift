@@ -73,6 +73,14 @@ extension ChangeService {
         } catch {
             return "Run \(run.rawValue): the live changes could not be read: \(error)"
         }
+        // Spec 9.12: a Direct mount run has no change set, so nothing lists or diffs its
+        // project as one.
+        if row?.filesystemMode == .direct {
+            livePending[run] = nil
+            liveLastStart[run] = nil
+            liveTurns[run] = nil
+            return "Run \(run.rawValue): \(Self.directNoReviewMessage)"
+        }
         guard let row, row.state == .running, let vm = row.vmId,
             let head = Self.liveHead(data, vm)
         else {

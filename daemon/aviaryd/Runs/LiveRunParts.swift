@@ -471,7 +471,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         try Self.mapped {
             let folder = try data.shareFolder(vm).appendingPathComponent(
                 ConfigureRun.volumesFolder)
-            try DiskOps.deleteFolder(at: folder)
+            try DiskOps.deleteFolder(at: folder, inside: data.root)
         }
     }
 
@@ -499,7 +499,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     }
 
     public func discardVMFolder(_ vm: VMID) async throws(AviaryError) {
-        try Self.mapped { try DiskOps.deleteFolder(at: data.vmFolder(vm)) }
+        try Self.mapped { try DiskOps.deleteFolder(at: data.vmFolder(vm), inside: data.root) }
     }
 
     public func discardRunFolder(_ run: RunID) async throws(AviaryError) {
@@ -519,7 +519,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
             }
             guard !cleaned else { return }
         }
-        try DiskOps.deleteFolder(at: data.runFolder(run))
+        try DiskOps.deleteFolder(at: data.runFolder(run), inside: data.root)
     }
 
     private static func isRealFolder(_ url: URL) -> Bool {

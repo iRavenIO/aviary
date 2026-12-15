@@ -141,6 +141,53 @@ public enum DiskOps {
     /// Deletes a VM or image folder, sealed or not (spec 13.12 VM disks, retention). It unseals
     /// first. A folder that does not exist is not an error. A symlink is refused, so a link never
     /// leads a delete outside the data folder.
+    /// Deletes a run or VM folder, as `deleteFolder(at:)` does, only when it lies strictly
+    /// inside `dataRoot` (shared folder plan, W2 review). The folder's parent is resolved and its
+    /// last component is not followed; the data root is resolved. A folder equal to the data
+    /// root, outside it, or reached through `..` out of it is refused, whatever runs are live,
+    /// so no delete of a run or VM folder can reach a project.
+    public static func deleteFolder(at folder: URL, inside dataRoot: URL) throws(AviaryError) {
+        guard let root = canonicalRoot(dataRoot), let target = canonicalEntry(folder),
+            isStrictlyInside(target, root)
+        else {
+            throw AviaryError(
+                .shareRefused,
+                message: "Aviary refused to delete \(folder.path): it is not inside the data "
+                    + "folder \(dataRoot.path).")
+        }
+        try deleteFolder(at: URL(fileURLWithPath: target, isDirectory: true))
+    }
+
+    /// `realpath` of the data root, or nil when it can't be resolved.
+    static func canonicalRoot(_ url: URL) -> String? {
+        guard let raw = realpath(url.path, nil) else { return nil }
+        defer { free(raw) }
+        return String(cString: raw)
+    }
+
+    /// The path with its parent resolved and its last component kept as written, so a final
+    /// link is not followed. Nil for no last component, `.` or `..`, or a parent that does not
+    /// resolve.
+    static func canonicalEntry(_ url: URL) -> String? {
+        var path = url.path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        guard path.hasPrefix("/"), let slash = path.lastIndex(of: "/") else { return nil }
+        let last = String(path[path.index(after: slash)...])
+        guard !last.isEmpty, last != ".", last != ".." else { return nil }
+        let parentText = String(path[..<slash])
+        guard let raw = realpath(parentText.isEmpty ? "/" : parentText, nil) else { return nil }
+        defer { free(raw) }
+        let parent = String(cString: raw)
+        return (parent == "/" ? "" : parent) + "/" + last
+    }
+
+    /// True when `path` lies below `root` by whole components and is not `root` itself.
+    static func isStrictlyInside(_ path: String, _ root: String) -> Bool {
+        let p = path.split(separator: "/")
+        let r = root.split(separator: "/")
+        return p.count > r.count && Array(p.prefix(r.count)) == r
+    }
+
     public static func deleteFolder(at folder: URL) throws(AviaryError) {
         var info = stat()
         guard lstat(folder.path, &info) == 0 else {

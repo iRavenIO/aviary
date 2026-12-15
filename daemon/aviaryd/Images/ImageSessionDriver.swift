@@ -716,7 +716,7 @@ public final class ImageSessionDriver: Sendable {
 
     private func deleteShare(_ vm: VMID) {
         do {
-            try DiskOps.deleteFolder(at: try folder.shareFolder(vm))
+            try DiskOps.deleteFolder(at: try folder.shareFolder(vm), inside: folder.root)
         } catch {
             notes("The share of image session VM \(vm.rawValue) stays: \(error)")
         }
