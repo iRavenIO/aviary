@@ -230,7 +230,9 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     func containerAction(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(ContainerActionRequest.self, from: request)
         let result: Result<ContainerActionReply, AviaryError> =
-            decoded.map { .success(ContainerActionReply(runId: $0.runId, id: $0.id, action: $0.action)) }
+            decoded.map {
+                .success(ContainerActionReply(runId: $0.runId, id: $0.id, action: $0.action))
+            }
             ?? .failure(AviaryError(.invalidState, message: "bad request"))
         let made = XPCEnvelope.reply(result)
         reply(made.payload, made.error)

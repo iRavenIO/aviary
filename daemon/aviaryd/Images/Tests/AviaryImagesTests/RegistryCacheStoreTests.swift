@@ -103,16 +103,22 @@ import Testing
         let cache = try Self.twoImages()
         defer { cache.remove() }
         let entries = cache.store.entries()
-        #expect(entries.map { "\($0.repository):\($0.tag)" } == ["library/python:3.12", "library/alpine:3"])
+        #expect(
+            entries.map { "\($0.repository):\($0.tag)" } == [
+                "library/python:3.12", "library/alpine:3",
+            ])
         let python = try #require(entries.first)
         #expect(python.digest == "sha256:" + Cache.hex("a"))
         // Manifest and its type file, config, two layers, and each blob's .repos file.
-        let manifestBytes = try FileManager.default.attributesOfItem(
-            atPath: cache.root.appendingPathComponent("manifests/sha256/\(Cache.hex("a"))").path)[
+        let manifestBytes =
+            try FileManager.default.attributesOfItem(
+                atPath: cache.root.appendingPathComponent("manifests/sha256/\(Cache.hex("a"))").path
+            )[
                 .size] as! Int
         let typeBytes = "application/vnd.oci.image.manifest.v1+json".utf8.count
         let reposBytes = "library/python\n".utf8.count * 3
-        #expect(python.sizeBytes == Int64(manifestBytes + typeBytes + 10 + 1000 + 2000 + reposBytes))
+        #expect(
+            python.sizeBytes == Int64(manifestBytes + typeBytes + 10 + 1000 + 2000 + reposBytes))
         #expect(abs(python.lastUsed.timeIntervalSinceNow + 500) < 5)
         #expect(entries[1].lastUsed > python.lastUsed)
     }
@@ -125,7 +131,8 @@ import Testing
             to: cache.root.appendingPathComponent("tmp/part-1"))
         #expect(cache.store.totalBytes() == before)
         #expect(before > 6030)
-        #expect(RegistryCacheStore(root: cache.root.appendingPathComponent("none")).totalBytes() == 0)
+        #expect(
+            RegistryCacheStore(root: cache.root.appendingPathComponent("none")).totalBytes() == 0)
     }
 
     @Test func removingATagKeepsSharedBlobsAndDropsTheRest() throws {

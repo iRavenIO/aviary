@@ -233,8 +233,9 @@ public struct RegistryCacheStore: Sendable {
         let stop = tagsFolder.standardizedFileURL.path
         var current = folder.standardizedFileURL
         while current.path.hasPrefix(stop + "/") {
-            guard (try? FileManager.default.contentsOfDirectory(atPath: current.path))?.isEmpty
-                == true
+            guard
+                (try? FileManager.default.contentsOfDirectory(atPath: current.path))?.isEmpty
+                    == true
             else { return }
             try? FileManager.default.removeItem(at: current)
             current = current.deletingLastPathComponent()
@@ -328,7 +329,8 @@ public struct RegistryCacheStore: Sendable {
     /// The hex digest a tag file names, or nil.
     private func tagDigestHex(_ file: URL) -> String? {
         guard let data = readRegular(file, limit: Self.maxTagFileBytes) else { return nil }
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(
+            in: .whitespacesAndNewlines)
         return Self.hex(text)
     }
 
