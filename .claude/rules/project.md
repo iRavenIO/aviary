@@ -210,3 +210,13 @@ stage S (`docs/plans/next-version-plan.md`, section 10d), built after R, before 
 Group W and S (owner, 15 December 2026): the owner approved `docs/plans/shared-folder-plan.md`
 in words ("hamaro plan kon va anjam bede ssh ro ham anjam bede bades"): build the shared
 project folder (W) and its request panel, then group S. The usage mark of 70% stands.
+
+Working method (owner, 15 December 2026): the agent browser (stage G) is approved and comes
+after W and S. For W (from W4 on), S and G:
+- The managing session writes the tasks and gives them to a Sonnet builder, a few at a time,
+  and reviews each batch itself.
+- At the end of each phase the managing session reviews the whole phase once and sends the
+  faults back to the same Sonnet agent (SendMessage) to fix, then goes to the next phase.
+- After the last phase: run every test, then check all of it once more itself.
+- Running tests and reading files or logs go to Haiku. A command the managing session needs
+  writes its output to a file; a tool (grep, a script) or Haiku reads the file and reports.
