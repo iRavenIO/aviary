@@ -458,7 +458,8 @@ enum LiveServeServices {
                             "the event of run \(event.runId.rawValue) was not written")
                     }
                 },
-                line: AccessEvents.systemLine))
+                line: AccessEvents.systemLine),
+            waker: AppWaker(appContents: setup.appContents))
         live.sink.setRefusedHost { run, host, port, _ in
             // The port holds the scheme (`AccessRule.rule`); the plain mark adds nothing. The
             // gate decides in memory before any task or database read (review S3).

@@ -83,8 +83,12 @@ public final class AccessRequestModel {
 
     /// Sends the answer for the current request and drops it. A request that is no longer open
     /// is dropped too; any other failure keeps its sentence and the next ask brings it back.
-    public func answer(_ answer: AccessAnswer) async {
-        guard let client, let request = current else { return }
+    /// With `id` it answers that request, for a notification button; without, the current one.
+    public func answer(_ answer: AccessAnswer, id: String? = nil) async {
+        guard let client else { return }
+        let target: AccessRequest?
+        if let id { target = queue.first { $0.id == id } } else { target = current }
+        guard let request = target else { return }
         // Stage R: an answer the dialog does not offer for the kind is never sent.
         // A cut root command has no once either (stage R review, S2).
         guard request.answers.contains(answer) else {

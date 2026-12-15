@@ -49,6 +49,8 @@ import SwiftUI
     private let navigation: AppNavigation
     private let item: NSStatusItem
     private let popover = NSPopover()
+    /// W7: the panel that shows an open access request without a click.
+    private var requestPanel: AccessRequestPresenter?
 
     init(model: AppModel, navigation: AppNavigation, setup: SetupModel?) {
         self.model = model
@@ -65,6 +67,12 @@ import SwiftUI
             button.sendAction(on: [.leftMouseUp])
         }
         watchAccessRequests()
+        requestPanel = AccessRequestPresenter(
+            model: model,
+            anchor: { [weak self] in
+                guard let button = self?.item.button, let window = button.window else { return nil }
+                return window.convertToScreen(button.convert(button.bounds, to: nil))
+            })
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopover(
@@ -99,7 +107,11 @@ import SwiftUI
         guard StatusClick.opensPopover(type: event.type, modifiers: event.modifierFlags) else {
             return
         }
-        if popover.isShown {
+        // W7: while a request is open the icon shows the request, not the popover.
+        if model.access.hasOpen, let requestPanel {
+            popover.performClose(nil)
+            requestPanel.toggle()
+        } else if popover.isShown {
             popover.performClose(nil)
         } else {
             showPanel()

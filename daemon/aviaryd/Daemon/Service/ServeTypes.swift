@@ -524,6 +524,8 @@ struct ServeSetup: Sendable {
     var physicalMemory: UInt64
     var output: DaemonOutput
     var log: DaemonLog
+    /// The `--app-contents` folder when it was given; nil otherwise (W7: no app to open).
+    var appContents: URL?
 }
 
 typealias ServeServicesFactory =

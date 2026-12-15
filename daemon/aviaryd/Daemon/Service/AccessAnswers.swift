@@ -338,6 +338,7 @@ final class LiveAccessRequests: AccessRequestServing {
     private let facts: Facts
     private let events: AccessEvents
     private let clock: any TelemetryClock
+    private let waker: AppWaker
     private let state = Mutex(State())
 
     private struct State {
@@ -358,11 +359,13 @@ final class LiveAccessRequests: AccessRequestServing {
 
     init(
         rules: any AccessRuleActing, facts: @escaping Facts, events: AccessEvents,
-        clock: any TelemetryClock = SuspendingTelemetryClock()
+        clock: any TelemetryClock = SuspendingTelemetryClock(),
+        waker: AppWaker = AppWaker(appContents: nil)
     ) {
         self.facts = facts
         self.events = events
         self.clock = clock
+        self.waker = waker
         self.answers = AccessAnswers(rules: rules, clock: clock, events: events)
         self.book = AccessRequests(
             clock: clock,
@@ -372,6 +375,7 @@ final class LiveAccessRequests: AccessRequestServing {
     }
 
     func open(run: RunID?) async -> [AccessRequest] {
+        waker.listed()
         if let run { return book.open(run: run.rawValue) }
         let runs = state.withLock { $0.runs }.sorted()
         return runs.flatMap { book.open(run: $0) }.sorted { $0.raisedAt < $1.raisedAt }
@@ -426,6 +430,8 @@ final class LiveAccessRequests: AccessRequestServing {
         case .open(let kept):
             state.withLock { _ = $0.runs.insert(kept.runId) }
             await events.write(kept, .raised)
+            // W7: the person must see it, so the app is opened when nobody is listing.
+            waker.raised()
         case .dropped:
             if firstDrop(run: request.runId) { await events.write(request, .dropped) }
         case .granted(let kept):

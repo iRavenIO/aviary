@@ -75,7 +75,10 @@ extension ForegroundRunner {
                 ServeSetup(
                     folder: folder, resources: resources, config: resolved.config,
                     configRoot: root, homeDirectory: environment.homeDirectory,
-                    physicalMemory: environment.physicalMemory, output: output, log: log))
+                    physicalMemory: environment.physicalMemory, output: output, log: log,
+                    appContents: options.appContents.map {
+                        URL(fileURLWithPath: environment.absolutePath($0), isDirectory: true)
+                    }))
         } catch {
             log.write("Start-up failed: \(error.message)")
             return fail(error)
