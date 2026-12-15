@@ -207,3 +207,6 @@ as stage K (`docs/plans/next-version-plan.md`, section 10e), built next, before 
 Stage S (owner, 11 December 2026): the agent may use the person's SSH key (for example Git over
 SSH), and each use asks the person in the access dialog. The key never enters the VM. Added as
 stage S (`docs/plans/next-version-plan.md`, section 10d), built after R, before H.
+Group W and S (owner, 15 December 2026): the owner approved `docs/plans/shared-folder-plan.md`
+in words ("hamaro plan kon va anjam bede ssh ro ham anjam bede bades"): build the shared
+project folder (W) and its request panel, then group S. The usage mark of 70% stands.
