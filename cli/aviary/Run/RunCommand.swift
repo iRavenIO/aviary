@@ -46,8 +46,8 @@ struct RunCommand: ContextCommand {
     @Option(
         name: .long,
         help: ArgumentHelp(
-            "The file system mode: isolated or direct. Only isolated in this version. Default: "
-                + "from the configuration files.",
+            "The file system mode: isolated (default) works on a copy you review; direct shares "
+                + "the project folder itself. Default: from the configuration files.",
             valueName: "mode"))
     var fs: String?
     @Option(
@@ -319,8 +319,9 @@ struct RunCommand: ContextCommand {
             return "\(what) holds a control character; only tab and line breaks are allowed"
         }
         if let fs {
-            if fs == "direct" { return "--fs direct is \(Self.notInThisVersion)" }
-            if fs != "isolated" { return "--fs must be isolated or direct, not \(shown(fs))" }
+            if fs != "isolated" && fs != "direct" {
+                return "--fs must be isolated or direct, not \(shown(fs))"
+            }
         }
         if user != nil { return "--user is \(Self.notInThisVersion)" }
         if let apply {
@@ -495,6 +496,9 @@ struct RunCommand: ContextCommand {
             return ExitStatus.usage
         }
         var request = makeRequest(context: context, services: services)
+        if fs == "direct" || profile == "direct" || profile == "full-access" {
+            context.printError(Self.directNotice(folder: request.projectRoot))
+        }
         // H1: without a terminal on stdin and stdout (a pipe, a script) the run is attached, so
         // its output and exit status reach the caller. Only a person at a terminal gets the
         // background default.
@@ -761,6 +765,15 @@ struct RunCommand: ContextCommand {
     /// limit of 60 seconds and room for stopping the VM, asked every 200 ms.
     static let saveWait: TimeInterval = 75
 
+    /// Spec 3.11: the one line shown before a Direct mount run starts.
+    static func directNotice(folder: String) -> String {
+        let name = SafeText.clean(
+            URL(fileURLWithPath: folder).lastPathComponent, keepNewlines: false)
+        return "Direct mount: the agent will write \(name) directly. Changes appear in your "
+            + "folder immediately, Aviary can't undo them, and files the agent writes, such as "
+            + "git hooks or build scripts, can run on your Mac when your own tools use them."
+    }
+
     func makeRequest(context: CLIContext, services: RunServices) -> StartRunRequest {
         let folder = URL(fileURLWithPath: context.currentDirectory).resolvingSymlinksInPath().path
         let root = RunEnvironment.projectRoot(of: folder, home: context.homeDirectory)
@@ -775,7 +788,7 @@ struct RunCommand: ContextCommand {
             stdout: RunEnvironment.kind(services.standard.output),
             stderr: RunEnvironment.kind(services.standard.error))
         request.profile = profile
-        request.filesystemMode = fs == nil ? nil : .isolated
+        request.filesystemMode = fs.flatMap { FilesystemMode(rawValue: $0) }
         request.networkMode = net.flatMap { NetworkMode(rawValue: $0) }
         request.allow = allow.isEmpty ? nil : allow
         request.changeApply = apply == nil ? nil : .manual

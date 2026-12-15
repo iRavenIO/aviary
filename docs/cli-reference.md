@@ -392,8 +392,9 @@ OPTIONS:
                           (default: claude-code)
   -P, --profile <name>    The security profile: strict, open-network, direct or full-access.
                           Default: from the configuration files.
-  --fs <mode>             The file system mode: isolated or direct. Only isolated in this version.
-                          Default: from the configuration files.
+  --fs <mode>             The file system mode: isolated (default) works on a copy you review;
+                          direct shares the project folder itself. Default: from the configuration
+                          files.
   --user <user>           The user the agent runs as in the VM. Not in this version.
   -n, --net <mode>        The network mode: allowlist, open or blocked. Default: from the
                           configuration files.

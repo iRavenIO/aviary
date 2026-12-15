@@ -388,11 +388,32 @@ final class RunWorld: @unchecked Sendable {
         #expect(sent?.arguments == [] && sent?.prompt?.text == "explain --agent x")
     }
 
+    @Test func directIsAcceptedAndTheNoticeIsPrintedOnce() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--fs", "direct"])
+        let sent = world.daemon.state.withLock { $0.requests.first }
+        #expect(sent?.filesystemMode == .direct)
+        let text = world.stderr
+        #expect(text.components(separatedBy: "Direct mount: the agent will write").count == 2)
+        #expect(text.contains("Aviary can't undo them"))
+    }
+
+    @Test func isolatedPrintsNoDirectNotice() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--fs", "isolated"])
+        #expect(!world.stderr.contains("Direct mount"))
+    }
+
+    @Test func theFsHelpDescribesBothModes() {
+        let help = RunCommand.helpMessage()
+        #expect(help.replacingOccurrences(of: "\n", with: " ").contains("direct shares"))
+    }
+
     // MARK: Refusals
 
     @Test(
         arguments: [
-            ["--fs", "direct"], ["--user", "root"], ["--apply", "automatic"],
+            ["--user", "root"], ["--apply", "automatic"],
             ["--image", "v3"], ["--agent", "droid"], ["--fs", "bogus"], ["--net", "bogus"],
             ["--apply", "bogus"],
         ])
