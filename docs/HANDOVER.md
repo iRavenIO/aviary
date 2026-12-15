@@ -961,3 +961,13 @@ start); `ChangeServiceTests.tenThousandFilesFirstDiffWithinASecondAndApplyComple
 sweep exists for any run. Go: Homebrew's go is broken; use
 `GO=$PWD/.build/go1.27.1/bin/go GOTOOLCHAIN=local` (rebuilt from Homebrew's source). Free disk
 was 17 GB; old installers below 0.2.0 were deleted.
+
+Release 0.3.0 (15 December 2026): tag `v0.3.0`, signed, notarized and stapled `Aviary-0.3.0.dmg`
+(119389890 bytes, SHA-256 753b3961d2e5d4120ce1b33875de9e7f66c03d04f8b0909d757fd69c5d62cf4f).
+Holds group N (New Run), group K (containers and the image cache), group W (Direct mount, the
+request panel, amendments C90 and C91) and the ChatGPT checks of 0.2.1. Checked before it: the
+full gate (all Swift, Go and Xcode tests and lint) and the VM scenarios `w-direct` (23 checks),
+`k-containers` and `f5-codex-chatgpt`. Not seen in the running app: the request panel, the
+notification and the Direct confirmation (render images only). Group H is dropped. Next: S,
+then G (agent browser), then M. Open from W: the FUSE guard of way A (C90), the live FSEvents
+record of 9.12, a retention sweep for run folders. `project.yml` holds 0.4.0.
