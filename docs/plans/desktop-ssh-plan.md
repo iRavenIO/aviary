@@ -1,0 +1,198 @@
+# Group D: Claude Desktop sessions in a run over SSH
+
+Status: planned, not built. Owner's approval: 15 December 2026 ("Ok khobe man movafegham ssh
+khobe"), recorded in `.claude/rules/project.md`. Research: `docs/research/claude-desktop-ssh.md`.
+Short entry in the task order: `docs/plans/remaining-tasks.md`, sections 1 and 7c.
+
+## 1. Goal
+
+The person uses the Claude desktop app on the Mac as the window, while the work happens in an
+Aviary run:
+
+- Claude Code runs in the run's Linux VM, not on the Mac.
+- Every tool call (Bash, reading and writing files, git, package installs) runs in the VM.
+- Every network request of Claude Code and of its tools goes through the run's gateway, with the
+  same allowlist, trace and access request panel as any other run.
+- The person's real Claude credential never enters the VM (target; spike SD-1 decides if it can
+  be met).
+
+This replaces group M (a macOS VM) for the Claude desktop app. Group M stays in the plan for
+other Mac-only apps.
+
+## 2. What is out of scope
+
+- Desktop's own browser tools (Claude in Chrome, the built-in browser) run on the Mac. They stay
+  outside the run. Stage G (the agent browser in the VM) is the answer for browsing.
+- Desktop's connectors (Gmail, Calendar and others) run on Anthropic's side, not in the VM.
+- Windows and Linux hosts. Aviary runs on macOS only.
+
+## 3. How Desktop connects (official docs, December 2026)
+
+- On macOS, Desktop runs the Mac's OpenSSH client and reads `~/.ssh/config`, including
+  `ProxyCommand` (Desktop 1.37937.0 or later). A RemoteCommand is not run.
+- First connection: it installs Claude Code and a helper under `~/.claude/remote/` on the remote
+  machine (about 1 GB, not on a noexec mount). It needs a working shell and SFTP.
+- It signs Claude Code in on the remote machine as the person, for up to 30 days, unless the
+  organisation runs Desktop on a third-party provider.
+- It turns off agent, port and X11 forwarding on its own connection.
+- It logs in at least twice per connection. Raise `ConnectTimeout` past 90 s for a
+  `ProxyCommand` that can wait.
+
+Sources: <https://code.claude.com/docs/en/desktop-ssh>,
+<https://code.claude.com/docs/en/desktop-ssh-troubleshooting>,
+<https://code.claude.com/docs/en/desktop-ssh-admin>.
+
+## 4. Design
+
+```text
+Claude Desktop (Mac)
+  -> /usr/bin/ssh, Host aviary-<run> from ~/.ssh/config
+     -> ProxyCommand: aviary ssh-proxy <run>
+        -> aviaryd (XPC) -> vsock port PortSSH of the run's VM
+           -> aviary-guest -> sshd -i as user agent (key login, sftp-server)
+              -> ~/.claude/remote/ claude  (all tool calls in the VM)
+                 -> network: the run's gateway (allowlist, trace, credential slots)
+```
+
+### 4.1 Facts this design keeps
+
+- The VM keeps exactly one network device, a file handle to the gateway
+  (`daemon/aviaryd/VM/LinuxConfig.swift:324`, checked by
+  `daemon/aviaryd/VM/ConfigInspection.swift:400`). No TCP port on the Mac, no NAT, no vmnet.
+- The host reaches the guest only over vsock. `aviary-guest` listens on ports below 1024
+  (amendment A1; `guest/linux/internal/proto/limits.go`). Group D adds one port.
+- `sshd` is not a service in the VM. It starts once per connection as `sshd -i` from
+  `aviary-guest`, so nothing listens inside the VM either.
+
+### 4.2 Keys
+
+- One key pair per run, made by the daemon at the first `ssh-proxy` call, under the run's folder
+  in the data root (mode 0600). Never the person's own SSH key (group S handles that key).
+- The public half goes to `/home/agent/.ssh/authorized_keys` through the control channel. It
+  is protected from the agent like the other protected paths.
+- The host key of the VM is made at run start; `ssh-config` prints it as a
+  `KnownHostsCommand` or a per-run `UserKnownHostsFile`, so the first connection does not ask.
+
+### 4.3 The credential (decided by SD-1)
+
+Aviary's own Claude runs keep the real token on the Mac. The VM holds a placeholder and the
+gateway puts the real token in on the way out (`gateway/internal/inject/slots.go`). Group D
+wants the same for Desktop's remote Claude Code. Three outcomes are possible:
+
+1. Desktop finds Claude Code in the VM already signed in (with the placeholder) and does not
+   write its own sign-in. Then the design above is complete.
+2. Desktop always writes its own sign-in. Then the gateway cannot hide it: the agent can read a
+   30-day token. Stop and ask the owner: option A (accept for this mode, with a warning in the
+   app and the CLI, and delete `~/.claude/remote/` and the sign-in at run end; needs an
+   amendment) or option C (drop group D, keep group M).
+3. Desktop's third-party provider setup can point at Aviary's gateway and so skip the remote
+   sign-in. Then group D adds a small provider endpoint to the gateway. Needs its own task.
+
+## 5. Tasks
+
+Order: SD-1 first; D1 to D6 only after SD-1 has a result and, for outcome 2, the owner's answer.
+Builders follow `docs/plans/builder-rules.md`. Each task names its files; one owner per file.
+
+### SD-1 (spike, manager, needs the owner at Desktop)
+
+- Build a throw-away prototype on a spike branch of the working tree, not committed to `main`:
+  `openssh-server` installed by hand in a run (stage R root request), a minimal vsock relay for
+  `ssh-proxy`.
+- The owner opens Desktop, adds the host, connects once.
+- Record in this file, section 7:
+  - the hosts the remote install and sign-in reach (from the run's trace);
+  - which of the three outcomes of 4.3 happens, and where the sign-in is written;
+  - whether SFTP and the second login work over the relay;
+  - Desktop's version.
+- Remove the prototype after the spike.
+
+### D1: guest side (builder-boundary)
+
+- `guest/linux/internal/proto/limits.go`: `PortSSH`, the next free port.
+- `guest/linux/cmd/aviary-guest/main.go` and a new `guest/linux/internal/sshgate/`: accept on
+  `PortSSH`, start `/usr/sbin/sshd -i -f /etc/aviary/sshd_config` per connection, join the
+  streams, at most 4 open connections, close on run stop.
+- `/etc/aviary/sshd_config` (written by the guest at configure time): `AllowUsers agent`,
+  `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no`,
+  `AllowAgentForwarding no`, `AllowTcpForwarding no`, `X11Forwarding no`,
+  `PermitTunnel no`, `Subsystem sftp internal-sftp`.
+- Guest protocol: raise by one; a host that is older refuses `ssh-proxy` with a clear line.
+- Tests: Go unit tests for the config text and the connection limit; a refused password login.
+
+### D2: image (builder)
+
+- `imagebuilder/templates/base-user-data.tmpl:281`: keep `openssh-server` (remove it from the
+  purge line), mask `ssh.service` and `ssh.socket`, delete the image's host keys (made per run).
+- The `build-base` acceptance changes from "openssh-server absent" to "installed, masked, no host
+  keys". Needs an amendment (D6).
+- Note: a new base image. State the build cost before running it.
+
+### D3: daemon and CLI (builder-boundary)
+
+- `daemon/aviaryd/Telemetry/GuestChannels.swift`: open a stream to `PortSSH` on request.
+- An XPC call `openSSH(run)` that hands the CLI a file handle; only for a run that is running
+  and owned by the calling user.
+- The per-run key pair and host key of 4.2.
+- `cli/aviary/Run/SSHProxyCommand.swift`: `aviary ssh-proxy <run>`, joins stdin and stdout to
+  the handle, exits when either side closes.
+- `cli/aviary/Run/SSHConfigCommand.swift`: `aviary ssh-config <run>` prints:
+
+  ```text
+  Host aviary-<run>
+    User agent
+    IdentityFile <data root>/runs/<run>/ssh/id_ed25519
+    UserKnownHostsFile <data root>/runs/<run>/ssh/known_hosts
+    ProxyCommand /usr/local/bin/aviary ssh-proxy <run>
+    ConnectTimeout 120
+  ```
+
+- `docs/cli-reference.md`: both commands.
+- Tests: the XPC call refuses a stopped run and a run id that does not exist; the CLI output.
+
+### D4: gateway and credential (builder-boundary; shape set by SD-1)
+
+- Allowlist entries for the hosts SD-1 found, only for a run started with Desktop access on.
+- Outcome 1: the placeholder sign-in file in the VM, as for Aviary's own Claude runs.
+- Outcome 2 with option A: at run end delete `/home/agent/.claude/remote/` and the sign-in
+  file; a warning line in the app and in `ssh-config`.
+- Outcome 3: the provider endpoint.
+
+### D5: the app (builder)
+
+- The run's page: a line "Open in Claude Desktop" with the host name `aviary-<run>` and a Copy
+  button for the `ssh-config` entry, plus one sentence on what runs where.
+- A render test.
+
+### D6: scenario, docs, records (manager and builder)
+
+- Scenario `d-desktop-ssh` in `tests/integration/runner/` (next to `RunDirectScenario.swift`):
+  - `ssh -F <generated config> aviary-<run> true` exits 0;
+  - an SFTP put and get;
+  - `lsof -iTCP -sTCP:LISTEN` shows no new port on the Mac;
+  - a password login is refused;
+  - after run stop, `~/.claude/remote/` is gone (outcome 2) and a new connection fails cleanly.
+- Amendment C92 in `docs/v1-amendments.md`: sshd in the image, the new vsock port, the
+  credential outcome.
+- `docs/owner-test-plan.md`: the Desktop part by hand (add the host, connect, run a tool call,
+  see it in the run's trace).
+- `docs/HANDOVER.md`: state and resume point.
+
+## 6. Security review
+
+Independent review before commit, as the project rules require, of D1 (the guest gate and the
+sshd config), D3 (the XPC call, the keys) and D4. Points to check:
+
+- No path from the VM to the Mac other than the existing channels plus `PortSSH` as a byte pipe.
+- The agent cannot change `authorized_keys` or the sshd config.
+- No forwarding of any kind; no port opened on the Mac or in the VM.
+- The real Claude credential: where it lives, who can read it, when it is deleted.
+
+## 7. Spike results
+
+Not run yet.
+
+## 8. Cost
+
+- SD-1: one manager session with the owner, about one hour, one run VM.
+- D1 to D6: about 6 small tasks, one base image build, one scenario run.
+- Usage mark for this group: 85% of "Weekly, all models" (rules, 15 December 2026).

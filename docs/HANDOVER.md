@@ -971,3 +971,12 @@ full gate (all Swift, Go and Xcode tests and lint) and the VM scenarios `w-direc
 notification and the Direct confirmation (render images only). Group H is dropped. Next: S,
 then G (agent browser), then M. Open from W: the FUSE guard of way A (C90), the live FSEvents
 record of 9.12, a retention sweep for run folders. `project.yml` holds 0.4.0.
+
+## Group D added (15 December 2026)
+
+The owner chose to run Claude Desktop's Code sessions inside an Aviary run over SSH, in place of
+a macOS VM. Full plan: `docs/plans/desktop-ssh-plan.md`; research:
+`docs/research/claude-desktop-ssh.md`; order: `docs/plans/remaining-tasks.md`, row 8.
+Nothing is built. First step: spike SD-1, which needs the owner at Claude Desktop with his own
+account. Usage mark for group D: 85% of "Weekly, all models" (78% on 15 December 2026).
+

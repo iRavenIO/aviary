@@ -39,6 +39,7 @@ This file turns the open list of `docs/HANDOVER.md` (section 14, "Resume point, 
 | 5 | S: the Mac's SSH key on request | SS-1, S1 to S7 | mixed | spike SS-1 |
 | 6 | H: the run in herdr (dropped 15 December 2026) | H1, H2, H2b built as CLI commands | - | - |
 | 7 | G: gate, screenshots, release | G1 to G4 | manager | all above |
+| 8 | D: Claude Desktop sessions in a run over SSH (`docs/plans/desktop-ssh-plan.md`) | SD-1, D1 to D6 | mixed | spike SD-1 (needs the owner at Desktop) |
 
 Groups V, L and C touch different files and may run side by side. Owner's decision (12 December 2026):
 release 0.2.0 only after groups K, S and H are built, not after F. Stage G of the next version
@@ -716,6 +717,8 @@ approved in words a spike and then a plan. Order: after H.
   any build.
 
 ## 7c. Group D: Claude Desktop sessions in a run over SSH (owner, 15 December 2026)
+
+Full plan: `docs/plans/desktop-ssh-plan.md`. The lines below are the summary.
 
 The owner chose the SSH route of `docs/research/claude-desktop-ssh.md` over group M for the
 Claude desktop app: Desktop stays on the Mac, and Claude Code, every tool call and every network
