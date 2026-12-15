@@ -12,66 +12,63 @@ from this plan and records them here.
 
 ## 1. What changes for the person
 
-- A new workspace mode, `shared`, next to today's `copy`. In `shared` the run's VM mounts the
-  project folder read and write (virtiofs). No first copy, no Review list, no Apply: every
-  change is on the Mac at once, and every change of the person is in the VM at once.
-- Chosen per run (`aviary run --workspace shared`, and a choice in the New Run sheet) and per
-  project (a project setting "Always shared"). The default stays `copy`.
-- A small set of protected paths stays read-only in the VM (section 3). A write to one of them
-  fails; the agent asks for it in words, and the person answers in the request panel.
-- When any access request opens, a panel opens by itself under the Aviary icon (section 4),
-  also when the run was started in a terminal and the app is in the background.
+This is the specification's Direct mount (sections 3.11, 3.13, 9.12, 9.13), which the code
+already names (`FilesystemMode.direct`, `--fs direct`) and refuses as "not in this version".
+W builds it as the specification says, with two additions from the owner (sections 3 and 4).
 
-## 2. What the person gives up (stated in the app and in the guide)
+- `aviary run --fs direct` (and a choice in the New Run sheet) shares the project folder itself
+  with the run's VM, read and write. No first copy, no Review, no Apply, no Undo: every change
+  is on the Mac at once, and every change of the person is in the VM at once. A commit in the
+  VM is a commit in the same repository.
+- The default stays `isolated`. One Direct run per project at a time (3.13).
+- The first time per project, the confirmation of 3.11 explains what the person gives up; the
+  CLI prints it on one line and goes on (3.11).
+- Before the VM starts, the daemon lists secret-looking files and git remotes with credentials
+  (9.12 step 3); the run starts anyway and shows the count.
 
-`copy` keeps every change behind Review and Undo. `shared` does not:
+## 2. What the person gives up (spec 3.11 and the end of 9.13)
 
 - No Review, no Apply, no Undo. Version control is the only way back.
-- The agent can change any file that is not protected, at once. Code that the person later runs
-  on the Mac (tests, scripts, `package.json` scripts, a `Makefile`) can contain what the agent
-  wrote. The protected list closes only the files that run by themselves.
-- A symbolic link written by the agent is a real link on the Mac. Mac tools that follow it read
-  the link's target on the Mac. Aviary's own code never follows links in the shared folder.
+- Files the agent writes, such as build scripts, run on the Mac when the person's own tools run
+  them. Symbolic links the agent plants are followed by the person's tools on the Mac.
+- The agent can read everything in the project, `.env` files and `.git/config` included.
 
-The New Run sheet and `aviary run --workspace shared` show this once per project, and the
-person confirms it (the confirmation is kept in the project's settings).
+## 3. Protected paths (owner's addition)
 
-## 3. Protected paths
+Spec 9.12 only flags protected files at the run end. The owner wants a request before some
+writes. Decision of the managing session: the files that run by themselves, with no command
+from the person, are read-only in the VM; the rest of the 9.7 list keeps the spec's flag "Can
+run on your Mac". Making `package.json` or a `Makefile` read-only would stop normal work.
 
-Mounted read-only over the share by root in the VM, before the agent starts. The agent's user
-cannot remove a mount. Default list (relative to the project folder; a path that does not
-exist is protected when it is created, by protecting its parent folder entry):
+Read-only, bound by root in the guest before the agent starts, for each path that exists:
 
-- `.git/hooks/`, `.git/config`, `.git/info/`, `.gitmodules`
-- `.envrc` (direnv runs it)
-- `.vscode/`, `.idea/`, `.zed/`, `.fleet/`
-- `.claude/` (it holds hooks that run on the Mac)
-- `.husky/`, `.pre-commit-config.yaml`, `.lefthook.yml`, `lefthook.yml`
-- `.devcontainer/`, `.tool-versions`, `.mise.toml`, `mise.toml`
+- Git: `.git/hooks/`, `.git/config`, `.gitmodules`, `.gitattributes`
+- Agents and editors: `.claude/`, `.codex/`, `.cursor/`, `.factory/`, `.mcp.json`, `.vscode/`,
+  `.idea/`, `.zed/`
+- Hook managers and shell: `.husky/`, `.pre-commit-config.yaml`, `lefthook.yml`,
+  `.lefthook.yml`, `.envrc`
 
-Not protected, because they are data or text that nothing runs by itself: `.env*` files,
-`CLAUDE.md`, `.nvmrc`.
+A path that does not exist at start is not created by Aviary (it never writes into the project).
+If the agent creates one, the live watch and the run-end list flag it "Can run on your Mac".
+Known limit, written in the confirmation text.
 
-The project setting can add paths; it cannot remove `.git/hooks/`, `.git/config` or `.claude/`.
+A root grant (stage R) can remove a protection; in a Direct run the root request says so.
 
-A root grant (stage R) can remove a protection. The root request dialog says so in shared runs.
+## 4. The request panel (owner's addition)
 
-## 4. The request panel
-
-- Today: a dot beside the menu bar icon (C7); the person must click it.
+- Today: a dot beside the menu bar icon (C7); the person must click it, and the sheet shows only
+  in the main window.
 - New: when a request opens, the app shows a panel under the icon without taking the keyboard
-  from the terminal (a non-activating panel). It shows:
-  - the run: its name, the agent, and the project folder path;
-  - what is asked: the kind and the target (the host, the path, the command);
-  - the agent's reason, cleaned (R-C2);
-  - the buttons Deny, Once, This session, and This project where the kind allows it.
-- A macOS notification with the same buttons comes too, for when the panel is missed. A click
-  on the notification opens the panel.
-- If the app is not running when a request opens, the daemon opens it in the background
-  (`open -g`), so a run started in a terminal is never left waiting without a dialog.
-- New access kind `path`: a write to a protected path. Answer `once` allows the write of the
-  agent's staged file; `session` lifts the protection of that path for the run; `project`
-  stores the path as allowed for the project.
+  from the terminal (a non-activating panel). It shows the run (name, agent, project path), what
+  is asked (kind and target: host, path or command), the agent's reason (cleaned, R-C2), and the
+  buttons the kind allows.
+- A macOS notification with the same text comes too; a click opens the panel.
+- The daemon opens the app in the background (`open -g`) when a request opens and no app has
+  asked for requests in the last 5 seconds.
+- New access kind `path`, raised by the agent with `aviary-request` when a protected path is
+  read-only. Answers: Deny, This session (the guest removes the bind of that path for this run),
+  This project (stored; the next Direct runs of the project do not bind it). No "Once": a single
+  write cannot be told apart from the next one.
 
 ## 5. Spike before building (SW-1)
 
@@ -88,26 +85,31 @@ folder in place of the copy, and SW-1 is cut to what spike 2 did not cover:
 4. A root read-only bind mount over a path in the share holds against the agent's user
    (unmount, rename of the parent, a hard link, a symlink swap).
 5. APFS is case-insensitive: two names that differ in case only.
+6. Two virtiofs shares (`VZMultipleDirectoryShare`): the project as `workspace` beside the VM's
+   own `inbox` and `volumes`.
 
 Record the result in `docs/spikes/sw1-shared-folder.md` and adapt sections 3 and 4.
 
 ## 6. Tasks (after SW-1)
 
+Code map with lines: `.build/w-map.md` (not committed; made by a read-only agent at b5880dc).
+
 | Id | Task | Package |
 |----|------|---------|
-| W1 | Kit: `WorkspaceMode` (`copy`, `shared`), access kind `path`, XPC protocol 44 | AviaryKit |
-| W2 | VM: the virtiofs share for a shared run; no workspace copy | aviaryd VM, Runs |
-| W3 | Guest: mount the share, root read-only binds of the protected list, guest protocol 11 | guest/linux |
-| W4 | Guest and daemon: the `path` request (staged file, once, session, project) | guest, Runs |
-| W5 | CLI: `--workspace shared`, the one-time confirmation, help text | cli |
-| W6 | App: New Run choice, project setting, the warning text | app |
-| W7 | App: the request panel and the notification; the daemon opens the app | app, Daemon |
-| W8 | Guide text for the agent: the share, the protected paths, how to ask | AgentGuide |
-| W9 | Scenario `w-shared-folder`: a commit in the VM seen on the Mac, a protected write refused, the request answered | integration |
-| W10 | Independent review: the bind mounts, the `path` request, symlink handling in the daemon | review |
+| W1 | Kit: access kind `path`, XPC 44; guest proto 11: `ConfigureRun` takes `direct` and the protected list | AviaryKit, guest proto |
+| W2 | Daemon: lift the `direct` gates; the share is the project (`VZMultipleDirectoryShare`, `workspace` = project); skip copy, finish, volumes discard, Mac copy, checkpoints, history, apply and inbox for direct; 9.13 root checks; one Direct run per project; the secret list | Runs, VM, Workspace, Config |
+| W3 | Guest: accept `direct`; no VM-local folders in the project; read-only binds of the protected list; lift a bind on a `path` grant | guest/linux |
+| W4 | Daemon: the `path` request and its answers; the project's allowed paths | Runs, Config |
+| W5 | CLI: `--fs direct`, the 3.11 line, the secret count, help text | cli |
+| W6 | App: the New Run choice, the 3.11 confirmation once per project, the banner | app |
+| W7 | App and daemon: the request panel, the notification, the daemon opens the app | app, Daemon |
+| W8 | Guide text for the agent: Direct mount, the protected paths, `aviary-request path` | AgentGuide |
+| W9 | The start snapshot (clonefile, at most 5 GB) and the run-end list with "Can run on your Mac" | Changes |
+| W10 | Scenario `w-direct`: a commit in the VM seen on the Mac, a Mac edit seen in the VM, a protected write refused, the request answered | integration |
+| W11 | Independent review: the share root and its checks, the binds, the `path` request, every delete path | review |
 
-Amendments: C90 (the shared mode; it reopens the copy-only workspace of the specification, with
-the owner's reason), C91 (the request panel, the notification and the `path` kind).
+Amendments: C90 (Direct mount built; the protected read-only paths and the `path` kind), C91
+(the request panel, the notification, the daemon opening the app).
 
 ## 7. Order
 
