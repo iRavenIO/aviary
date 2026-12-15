@@ -221,3 +221,10 @@ after W and S. For W (from W4 on), S and G:
 - After the last phase: run every test, then check all of it once more itself.
 - Running tests and reading files or logs go to Haiku. A command the managing session needs
   writes its output to a file; a tool (grep, a script) or Haiku reads the file and reports.
+
+Release after W (owner, 15 December 2026): told that the usage was 69% and that finishing W
+needs the mark raised, the owner answered "Ok tamomesh kon ye versin amade kon": finish W,
+make a signed release with a reinstall command and an iRaven prompt, commit and push all of
+it. The managing session reads that as leave to pass 70% for W and this release only, and
+chose way B of the Direct mount review (cheap fixes and an honest confirmation text; the FUSE
+guard is left for a later version).
