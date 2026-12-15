@@ -72,6 +72,7 @@ enum Catalog {
         MacSyncScenario(),
         PodmanSpikeScenario(),
         ContainersScenario(),
+        DirectScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.
