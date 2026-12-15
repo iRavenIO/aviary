@@ -224,16 +224,17 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 	}
 	slices.SortFunc(ancestors, compareDepth)
 	for i, v := range views {
-		if err := p.MakePrivate(v); err != nil {
-			return nil, fmt.Errorf("make %s a private mount: %w", v, err)
-		}
 		// The project path is a mount point already (the workspace bind);
 		// the workspace folder of the share is not, so it is bound onto
-		// itself too.
+		// itself first: MS_PRIVATE on a folder that is not a mount point
+		// fails with EINVAL (seen in the w-direct scenario).
 		if i > 0 {
 			if err := h.Bind(v, v); err != nil {
 				return nil, fmt.Errorf("bind %s onto itself: %w", v, err)
 			}
+		}
+		if err := p.MakePrivate(v); err != nil {
+			return nil, fmt.Errorf("make %s a private mount: %w", v, err)
 		}
 		for _, a := range ancestors {
 			t := path.Join(v, a)

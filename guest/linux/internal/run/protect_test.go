@@ -129,10 +129,13 @@ func TestProtectBindsAncestorsThenObjectsReadOnlyInBothViews(t *testing.T) {
 	}
 	var want []string
 	for i, v := range testViews() {
-		want = append(want, privateOf(v))
+		// The share's workspace folder is bound onto itself before it is
+		// made private: MS_PRIVATE on a folder that is not a mount point
+		// fails with EINVAL.
 		if i > 0 {
 			want = append(want, bindSelf(v))
 		}
+		want = append(want, privateOf(v))
 		want = append(want,
 			bindSelf(v+"/.git"),
 			readOnly(v+"/.claude"),
