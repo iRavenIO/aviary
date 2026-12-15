@@ -227,7 +227,8 @@ struct DirectScenario: HostScenario {
         _ = try await guest.step(
             "rq-start",
             "date -u +%T.%N; rm -f /tmp/wd-rq.rc; ( aviary-request path .vscode/tasks.json --reason \"w-direct test\" "
-                + ">/tmp/wd-rq.out 2>&1; echo $? >/tmp/wd-rq.rc ) </dev/null & true")
+                + ">/tmp/wd-rq.out 2>&1; echo $? >/tmp/wd-rq.rc ) </dev/null >/dev/null 2>&1 & true"
+        )
         var requestID: String?
         var lastList = ""
         print("  W10 list-poll start \(Date())")
