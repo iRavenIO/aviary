@@ -593,7 +593,8 @@ import Testing
         let book = AccessRequests(clock: StandbyTestClock())
         let policy = Self.directPolicy()
         for bad in [
-            "src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hook", ".envrcx/a",
+            "src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hook",
+            ".envrcx/a",
         ] {
             #expect(
                 Self.isRefused(book.raise(Self.request(bad, kind: .path), policy: policy)), "\(bad)"
