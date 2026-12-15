@@ -237,11 +237,24 @@ func (r *Runner) serveAccess(a *accessRequests, conn *net.UnixConn) {
 		req.Reason = cmd.shown
 	}
 	// A path request is for a path this run protects now; any other path
-	// is not read-only because of Aviary, so the person is not asked.
-	if req.Kind == proto.AccessKindPath && r.protection().object(req.Target) == "" {
-		r.cfg.Log("access request refused: %s is not a protected path", req.Target)
-		writeAccessAnswer(conn, false)
-		return
+	// is not read-only because of Aviary, so the person is not asked. A target
+	// that lies under a protected entry stands for that entry, and the entry
+	// is what the host is asked about. A fixed path (Git hooks and config,
+	// .claude) is never lifted, so it is not asked either.
+	if req.Kind == proto.AccessKindPath {
+		pr := r.protection()
+		entry := pr.entryFor(req.Target)
+		if entry == "" {
+			r.cfg.Log("access request refused: %s is not a protected path", req.Target)
+			writeAccessAnswer(conn, false)
+			return
+		}
+		if pr.fixed(pr.object(entry)) {
+			r.cfg.Log("access request refused: %s is a fixed protected path", entry)
+			writeAccessAnswer(conn, false)
+			return
+		}
+		req.Target = entry
 	}
 	id, err := accessID()
 	if err != nil {

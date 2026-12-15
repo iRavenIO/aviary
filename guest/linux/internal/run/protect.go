@@ -53,6 +53,9 @@ type Protector interface {
 	// Lookup tells what is at p without following a link at p. A path that
 	// does not exist is pathMissing with no error.
 	Lookup(p string) (pathKind, error)
+	// LinkNames returns the names of the links directly inside the folder at
+	// p, sorted. A folder that cannot be read is an error.
+	LinkNames(p string) ([]string, error)
 	// Readlink returns the target of the link at p.
 	Readlink(p string) (string, error)
 	// MakePrivate makes the mount at p a private mount: no mount event
@@ -75,11 +78,11 @@ func (n notProtected) String() string {
 }
 
 // resolveProtected resolves the entry rel below root as the kernel would,
-// following links, and returns the object it reaches as a clean path
+// and returns the object it reaches as a clean path
 // relative to root with no link in it. reason is set, and obj empty, when
 // the entry is not a clean relative path, leaves root, does not exist, is
 // root itself or has too many links.
-func resolveProtected(p Protector, root, rel string) (obj, reason string, err error) {
+func resolveProtected(p Protector, root, rel string, followLinks bool) (obj, reason string, err error) {
 	if !cleanRel(rel) {
 		return "", "not a clean relative path", nil
 	}
@@ -111,6 +114,9 @@ func resolveProtected(p Protector, root, rel string) (obj, reason string, err er
 			hops++
 			if hops > MaxLinkHops {
 				return "", "too many links", nil
+			}
+			if !followLinks {
+				return "", "a link is on its path and a link cannot be pinned", nil
 			}
 			target, err := p.Readlink(next)
 			if err != nil {
@@ -195,7 +201,10 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 	pr := &protection{p: p, views: views, entries: map[string]string{}, active: map[string]bool{}}
 	var objs []string
 	for _, e := range entries {
-		obj, reason, err := resolveProtected(p, views[0], e)
+		// A link at or above the entry cannot be pinned (a bind mount follows
+		// the link, and the agent can remove the link itself), so the entry
+		// is reported, not protected (review S1).
+		obj, reason, err := resolveProtected(p, views[0], e, false)
 		if err != nil {
 			return nil, err
 		}
@@ -206,6 +215,14 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 		pr.entries[e] = obj
 		if !slices.Contains(objs, obj) {
 			objs = append(objs, obj)
+		}
+		// A link inside a protected folder (a hook that links to a script in
+		// the project) makes its target run: protect the target too, or
+		// report it (review S1).
+		for _, t := range pr.linkTargets(views[0], obj) {
+			if !slices.Contains(objs, t) {
+				objs = append(objs, t)
+			}
 		}
 	}
 	if len(objs) == 0 {
@@ -255,6 +272,34 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 	return pr, nil
 }
 
+// linkTargets returns the objects that the links directly inside the
+// protected folder obj reach, when they stay in the project. A link that
+// cannot be resolved is added to the not-protected list. Only one level of
+// the folder is read; it is not a folder or cannot be read: nothing.
+func (pr *protection) linkTargets(root, obj string) []string {
+	if k, err := pr.p.Lookup(path.Join(root, obj)); err != nil || k != pathFolder {
+		return nil
+	}
+	names, err := pr.p.LinkNames(path.Join(root, obj))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, name := range names {
+		rel := path.Join(obj, name)
+		t, reason, err := resolveProtected(pr.p, root, rel, true)
+		if err != nil || reason != "" {
+			if reason == "" {
+				reason = "it cannot be read"
+			}
+			pr.skipped = append(pr.skipped, notProtected{entry: rel, reason: "a link inside a protected folder: " + reason})
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 // compareDepth orders paths by their number of components, then by name.
 func compareDepth(a, b string) int {
 	if d := strings.Count(a, "/") - strings.Count(b, "/"); d != 0 {
@@ -285,11 +330,66 @@ func (pr *protection) objectLocked(target string) string {
 	return ""
 }
 
+// fixedProtected are the paths a grant never lifts, whatever alias or case
+// the request uses (review S2): they are what runs on the Mac by itself.
+var fixedProtected = []string{".git/hooks", ".git/config", ".claude"}
+
+// entryFor returns the active protected entry that target equals or lies
+// under, comparing path components (not string prefixes); the longest wins.
+// It is empty when target is under no active entry.
+func (pr *protection) entryFor(target string) string {
+	if pr == nil || !cleanRel(target) {
+		return ""
+	}
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	best := ""
+	for e, obj := range pr.entries {
+		if pr.active[obj] && within(target, e) && len(e) > len(best) {
+			best = e
+		}
+	}
+	return best
+}
+
+// fixed reports whether the object obj is, or lies in, a fixed path or the
+// object a fixed entry reaches. Names compare without regard to case, as the
+// Mac's volume does.
+func (pr *protection) fixed(obj string) bool {
+	if pr == nil {
+		return false
+	}
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	return pr.fixedLocked(obj)
+}
+
+func (pr *protection) fixedLocked(obj string) bool {
+	lo := strings.ToLower(obj)
+	for _, f := range fixedProtected {
+		for _, c := range []string{f, pr.entries[f]} {
+			if c != "" && within(lo, strings.ToLower(c)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// viewState is what a failed lift needs to undo: which mounts of one view
+// are on now.
+type viewState struct {
+	objOn   bool
+	belowOn map[string]bool
+}
+
 // lift takes the read-only bind of the object target names off, in each
-// view. A target that names nothing protected does nothing and is false.
-// A protected object below it is bound on the lifted one, so it is taken off
-// first and bound read-only again after; the folders bound onto themselves
-// stay.
+// view. A target that names nothing protected does nothing and is false. A
+// fixed path is never lifted (an error). A protected object below it is bound
+// on the lifted one, so it is taken off first and bound read-only again after;
+// the folders bound onto themselves stay. The lift is all or nothing: on a
+// failure every view is put back as it was (review S7), and the protection
+// stays as it was.
 func (pr *protection) lift(target string) (bool, error) {
 	if pr == nil {
 		return false, nil
@@ -300,6 +400,9 @@ func (pr *protection) lift(target string) (bool, error) {
 	if obj == "" {
 		return false, nil
 	}
+	if pr.fixedLocked(obj) {
+		return false, fmt.Errorf("%s is a fixed protected path and is never lifted", obj)
+	}
 	var below []string
 	for o := range pr.active {
 		if o != obj && within(o, obj) {
@@ -307,28 +410,82 @@ func (pr *protection) lift(target string) (bool, error) {
 		}
 	}
 	slices.SortFunc(below, compareDepth)
+	states := make([]viewState, len(pr.views))
+	for i := range states {
+		states[i] = viewState{objOn: true, belowOn: map[string]bool{}}
+		for _, o := range below {
+			states[i].belowOn[o] = true
+		}
+	}
+	var failure error
+	for i, v := range pr.views {
+		failure = pr.liftView(v, obj, below, &states[i])
+		if failure != nil {
+			// Put every view touched back, this one included.
+			var errs []error
+			for k := 0; k <= i; k++ {
+				errs = append(errs, pr.restoreView(pr.views[k], obj, below, &states[k]))
+			}
+			return false, fmt.Errorf("lift the protection of %s: %w", obj, errors.Join(append([]error{failure}, errs...)...))
+		}
+	}
+	delete(pr.active, obj)
+	return true, nil
+}
+
+// liftView lifts obj in one view, stopping at the first error.
+func (pr *protection) liftView(v, obj string, below []string, st *viewState) error {
+	for i := len(below) - 1; i >= 0; i-- {
+		if err := pr.p.Unmount(path.Join(v, below[i])); err != nil {
+			return err
+		}
+		st.belowOn[below[i]] = false
+	}
+	if err := pr.p.Unmount(path.Join(v, obj)); err != nil {
+		return err
+	}
+	st.objOn = false
+	for _, o := range below {
+		t := path.Join(v, o)
+		if err := pr.p.BindReadOnly(t, t); err != nil {
+			return err
+		}
+		st.belowOn[o] = true
+	}
+	return nil
+}
+
+// restoreView makes one view read-only again as it was before the lift. A
+// mount that is on over a lifted object is taken off first, so the object's
+// bind goes underneath.
+func (pr *protection) restoreView(v, obj string, below []string, st *viewState) error {
 	var errs []error
-	for _, v := range pr.views {
+	if !st.objOn {
 		for i := len(below) - 1; i >= 0; i-- {
-			if err := pr.p.Unmount(path.Join(v, below[i])); err != nil {
-				errs = append(errs, err)
+			if st.belowOn[below[i]] {
+				if err := pr.p.Unmount(path.Join(v, below[i])); err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				st.belowOn[below[i]] = false
 			}
 		}
-		if err := pr.p.Unmount(path.Join(v, obj)); err != nil {
+		t := path.Join(v, obj)
+		if err := pr.p.BindReadOnly(t, t); err != nil {
 			errs = append(errs, err)
+		} else {
+			st.objOn = true
 		}
-		for _, o := range below {
+	}
+	for _, o := range below {
+		if !st.belowOn[o] {
 			t := path.Join(v, o)
 			if err := pr.p.BindReadOnly(t, t); err != nil {
 				errs = append(errs, err)
 			}
 		}
 	}
-	if err := errors.Join(errs...); err != nil {
-		return false, fmt.Errorf("lift the protection of %s: %w", obj, err)
-	}
-	delete(pr.active, obj)
-	return true, nil
+	return errors.Join(errs...)
 }
 
 // notProtectedLines returns the entries that were not protected, one line

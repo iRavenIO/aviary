@@ -26,6 +26,21 @@ func (osHost) Lookup(p string) (pathKind, error) {
 	}
 }
 
+// LinkNames implements Protector.
+func (osHost) LinkNames(p string) ([]string, error) {
+	list, err := os.ReadDir(p)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, de := range list {
+		if de.Type()&fs.ModeSymlink != 0 {
+			out = append(out, de.Name())
+		}
+	}
+	return out, nil
+}
+
 // Readlink implements Protector.
 func (osHost) Readlink(p string) (string, error) { return os.Readlink(p) }
 

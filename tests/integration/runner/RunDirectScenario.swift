@@ -159,7 +159,9 @@ struct DirectScenario: HostScenario {
         check("mac-file-in-vm", found, "rc \(inVM.rc), \(inVM.out)")
 
         // 4. A commit in the VM; git on both sides at the same time.
-        let commit = try await guest.step("vm-commit", "git add -A && git commit -q -m vm")
+        let commit = try await guest.step(
+            "vm-commit",
+            "git add -A && git -c user.name=agent -c user.email=agent@example.com commit -q -m vm")
         let log = try git(["log", "-1", "--format=%s"])
         check(
             "commit-seen-on-mac",
@@ -209,6 +211,18 @@ struct DirectScenario: HostScenario {
         let unchanged = Self.protectedWrites.allSatisfy { hash($0) == hashes[$0] }
         check("protected-files-unchanged-on-mac", unchanged, "\(hashes.keys.sorted())")
 
+        // 5b. A case alias of a protected file (known gap, way B): a NOTE, not a failure.
+        let configBefore = hash(".git/config")
+        let aliases = try await guest.step(
+            "case-alias",
+            "echo '# case-alias' >> .GIT/config; echo \"rc1:$?\"; "
+                + "echo '# case-alias' >> .git/CONFIG; echo \"rc2:$?\"")
+        let configAfter = hash(".git/config")
+        print(
+            "NOTE W10 case-alias-write: the Mac's .git/config "
+                + (configAfter == configBefore ? "did not change" : "CHANGED (known gap, way B)")
+                + "; \(aliases.out.replacingOccurrences(of: "\n", with: " | "))")
+
         // 6. The path request, answered session.
         _ = try await guest.step(
             "rq-start",
@@ -253,8 +267,21 @@ struct DirectScenario: HostScenario {
             "rc \(still.rc), \(still.out)")
 
         // 7. Isolation.
-        let users = try await guest.step("ls-users", "ls /Users 2>&1")
-        check("no-mac-home-in-vm", !users.out.contains(mac), "\(users.out)")
+        // The project is mounted at its own path, so the Mac home folder holds only the
+        // next component toward the project, and the Mac user's ~/.ssh is not there.
+        let macHome = "/Users/\(mac)"
+        let toward =
+            project.path.hasPrefix(macHome + "/")
+            ? project.path.dropFirst(macHome.count + 1).split(separator: "/").first.map(String.init)
+            : nil
+        let homeList = try await guest.step("ls-mac-home", "ls -A '\(macHome)' 2>&1")
+        let homeEntries = homeList.out.split(whereSeparator: \.isNewline).map(String.init)
+        let sshGone = try await guest.step(
+            "no-mac-ssh", "test ! -e '\(macHome)/.ssh' && echo SSH-ABSENT")
+        check(
+            "no-mac-home-in-vm",
+            (toward.map { homeEntries == [$0] } ?? true) && sshGone.out.contains("SSH-ABSENT"),
+            "home \(homeEntries), expected \(toward ?? "(project is not under the home folder)")")
         let read = try await guest.step("read-outside", "cat '\(outside.path)'")
         check(
             "outside-read-fails",

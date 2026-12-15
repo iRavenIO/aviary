@@ -73,6 +73,16 @@ func (h *protectHost) Lookup(p string) (pathKind, error) {
 	}
 	return n.kind, nil
 }
+func (h *protectHost) LinkNames(p string) ([]string, error) {
+	var out []string
+	for k, n := range h.tree {
+		if n.kind == pathLink && strings.HasPrefix(k, p+"/") && !strings.Contains(k[len(p)+1:], "/") {
+			out = append(out, k[len(p)+1:])
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
 func (h *protectHost) Readlink(p string) (string, error) {
 	n := h.tree[p]
 	if n.kind != pathLink {
@@ -182,50 +192,68 @@ func TestProtectBindsEveryAncestorBeforeTheObject(t *testing.T) {
 	}
 }
 
-func TestProtectFollowsALinkThatStaysInTheProject(t *testing.T) {
+// S1: a link at or above an entry cannot be pinned, so the entry is reported
+// and nothing is mounted for it.
+func TestProtectReportsALinkOnTheEntryPath(t *testing.T) {
 	tree := gitTree()
 	tree[inProj("conf")] = folderNode()
 	tree[inProj("conf/claude")] = folderNode()
-	tree[inProj(".claude")] = symlinkNode("conf/claude")
-	tree[inProj(".cursor")] = symlinkNode(testRoot + "/conf/claude") // absolute, names the project path
-	tree[inProj(".git/hooks")] = symlinkNode("../src")               // a link inside .git that climbs
+	tree[inProj(".vscode")] = symlinkNode("conf/claude")
+	tree[inProj(".cursor")] = symlinkNode(testRoot + "/conf/claude")
+	tree[inProj("lnk")] = symlinkNode("conf")
 	h := newProtectHost(tree)
-	pr, err := protectPaths(h, h, testViews(), []string{".claude", ".cursor", ".git/hooks"})
+	pr, err := protectPaths(h, h, testViews(), []string{".vscode", ".cursor", "lnk/claude"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := pr.notProtectedLines(); len(lines) != 0 {
-		t.Fatalf("not protected %q", lines)
+	if calls := h.log(); len(calls) != 0 {
+		t.Fatalf("mounts made for a link: %q", calls)
+	}
+	if len(pr.notProtectedLines()) != 3 {
+		t.Fatalf("not protected %q", pr.notProtectedLines())
+	}
+	for _, e := range []string{".vscode", ".cursor", "lnk/claude"} {
+		if pr.entryFor(e) != "" {
+			t.Fatalf("%s counts as protected", e)
+		}
+	}
+}
+
+// S1: a link inside a protected folder that reaches a file of the project
+// gets its target protected too; one that leaves the project is reported.
+func TestProtectProtectsTheTargetOfALinkInsideAProtectedFolder(t *testing.T) {
+	tree := gitTree()
+	tree[inProj("scripts")] = folderNode()
+	tree[inProj("scripts/hook.sh")] = fileNode()
+	tree[inProj(".git/hooks/pre-commit")] = symlinkNode("../../scripts/hook.sh")
+	tree[inProj(".git/hooks/post-commit")] = symlinkNode("/etc/passwd")
+	tree["/etc/passwd"] = fileNode()
+	h := newProtectHost(tree)
+	pr, err := protectPaths(h, h, testViews(), []string{".git/hooks"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	calls := h.log()
 	for _, v := range testViews() {
-		for _, want := range []string{bindSelf(v + "/conf"), readOnly(v + "/conf/claude"), readOnly(v + "/src")} {
+		for _, want := range []string{bindSelf(v + "/scripts"), readOnly(v + "/scripts/hook.sh"), readOnly(v + "/.git/hooks")} {
 			if !slices.Contains(calls, want) {
 				t.Fatalf("missing %q in %q", want, calls)
 			}
 		}
-		// The links themselves are never mounted on: the bind would follow
-		// them anyway, and the object is what was resolved.
-		for _, bad := range []string{readOnly(v + "/.claude"), readOnly(v + "/.cursor"), readOnly(v + "/.git/hooks")} {
-			if slices.Contains(calls, bad) {
-				t.Fatalf("mounted on a link: %q", bad)
-			}
+		if slices.Contains(calls, readOnly(v+"/etc/passwd")) || slices.Contains(calls, readOnly(v+"/.git/hooks/pre-commit")) {
+			t.Fatalf("wrong mount in %q", calls)
 		}
 	}
-	// Two entries that reach the same object make one mount per view.
-	n := 0
-	for _, c := range calls {
-		if c == readOnly(testRoot+"/conf/claude") {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("conf/claude bound %d times", n)
+	lines := pr.notProtectedLines()
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "not protected: .git/hooks/post-commit (") {
+		t.Fatalf("not protected %q", lines)
 	}
 }
 
 // Negative: a link that leaves the project is not followed, so nothing
 // outside the project is made read-only or bound, and it is reported.
+const linkReason = "a link is on its path and a link cannot be pinned"
+
 func TestProtectSkipsALinkThatLeavesTheProject(t *testing.T) {
 	tree := gitTree()
 	tree[inProj(".claude")] = symlinkNode("../other/claude")
@@ -244,10 +272,10 @@ func TestProtectSkipsALinkThatLeavesTheProject(t *testing.T) {
 		t.Fatalf("mounts made for links outside the project: %q", calls)
 	}
 	want := []string{
-		"not protected: .claude (it leads outside the project)",
-		"not protected: .vscode (a link leads outside the project)",
-		"not protected: .idea (a link leads outside the project)",
-		"not protected: .zed (it leads outside the project)",
+		"not protected: .claude (" + linkReason + ")",
+		"not protected: .vscode (" + linkReason + ")",
+		"not protected: .idea (" + linkReason + ")",
+		"not protected: .zed (" + linkReason + ")",
 	}
 	if got := pr.notProtectedLines(); !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
@@ -279,13 +307,27 @@ func TestProtectRefusesBadEntries(t *testing.T) {
 		"not protected:  (not a clean relative path)",
 		"not protected: a//b (not a clean relative path)",
 		"not protected: a/ (not a clean relative path)",
-		"not protected: loop (too many links)",
-		"not protected: self (it is the project folder)",
-		"not protected: abs-self (it is the project folder)",
+		"not protected: loop (" + linkReason + ")",
+		"not protected: self (" + linkReason + ")",
+		"not protected: abs-self (" + linkReason + ")",
 		"not protected: src/main.go/x (it does not exist)",
 	}
 	if got := pr.notProtectedLines(); !slices.Equal(got, want) {
 		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// The resolver itself, as used for the links inside a protected folder.
+func TestResolveFollowingLinksStopsOnLoopsAndTheProjectFolder(t *testing.T) {
+	tree := gitTree()
+	tree[inProj("loop")] = symlinkNode("loop")
+	tree[inProj("self")] = symlinkNode(".")
+	tree[inProj("abs-self")] = symlinkNode(testRoot)
+	h := newProtectHost(tree)
+	for rel, want := range map[string]string{"loop": "too many links", "self": "it is the project folder", "abs-self": "it is the project folder"} {
+		if obj, reason, err := resolveProtected(h, testRoot, rel, true); err != nil || obj != "" || reason != want {
+			t.Fatalf("%s: %q %q %v", rel, obj, reason, err)
+		}
 	}
 }
 
@@ -299,25 +341,25 @@ func TestProtectFailedReadOnlyBindIsAnError(t *testing.T) {
 
 func TestLiftRemovesOnlyThatMountInBothViews(t *testing.T) {
 	h := newProtectHost(gitTree())
-	pr, err := protectPaths(h, h, testViews(), []string{".git/hooks", ".git/config"})
+	pr, err := protectPaths(h, h, testViews(), []string{"src", ".git/config"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := len(h.log())
-	ok, err := pr.lift(".git/hooks")
+	ok, err := pr.lift("src")
 	if err != nil || !ok {
 		t.Fatalf("lift: %v %v", ok, err)
 	}
-	want := []string{unmountOf(bothViews(".git/hooks")[0]), unmountOf(bothViews(".git/hooks")[1])}
+	want := []string{unmountOf(bothViews("src")[0]), unmountOf(bothViews("src")[1])}
 	if got := h.log()[before:]; !slices.Equal(got, want) {
 		t.Fatalf("lift calls %q, want %q", got, want)
 	}
-	if pr.object(".git/hooks") != "" || pr.object(".git/config") != ".git/config" {
+	if pr.object("src") != "" || pr.object(".git/config") != ".git/config" {
 		t.Fatal("the wrong object was lifted")
 	}
 	// Lifted already, and an entry that is not protected: nothing.
 	before = len(h.log())
-	for _, target := range []string{".git/hooks", ".git", "src", ".claude", "../x"} {
+	for _, target := range []string{"src", ".git", ".git/hooks", ".claude", "../x"} {
 		if ok, err := pr.lift(target); ok || err != nil {
 			t.Fatalf("lift %s: %v %v", target, ok, err)
 		}
@@ -329,26 +371,171 @@ func TestLiftRemovesOnlyThatMountInBothViews(t *testing.T) {
 
 func TestLiftByEntryOrObjectAndKeepsADeeperProtection(t *testing.T) {
 	tree := gitTree()
-	tree[inProj(".claude/hooks")] = folderNode()
-	tree[inProj(".settings")] = symlinkNode(".claude")
+	tree[inProj(".vscode")] = folderNode()
+	tree[inProj(".vscode/deep")] = folderNode()
 	h := newProtectHost(tree)
-	pr, err := protectPaths(h, h, testViews(), []string{".settings", ".claude/hooks"})
+	pr, err := protectPaths(h, h, testViews(), []string{".vscode", ".vscode/deep"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := len(h.log())
-	if ok, err := pr.lift(".settings"); !ok || err != nil {
+	if ok, err := pr.lift(".vscode"); !ok || err != nil {
 		t.Fatalf("lift: %v %v", ok, err)
 	}
 	var want []string
 	for _, v := range testViews() {
-		want = append(want, unmountOf(v+"/.claude/hooks"), unmountOf(v+"/.claude"), readOnly(v+"/.claude/hooks"))
+		want = append(want, unmountOf(v+"/.vscode/deep"), unmountOf(v+"/.vscode"), readOnly(v+"/.vscode/deep"))
 	}
 	if got := h.log()[before:]; !slices.Equal(got, want) {
 		t.Fatalf("lift calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if pr.object(".claude/hooks") == "" {
+	if pr.object(".vscode/deep") == "" {
 		t.Fatal("the deeper protection was lifted")
+	}
+}
+
+// S2: a fixed path is never lifted, whatever name or case it is reached by,
+// and nothing is mounted or unmounted.
+func TestLiftNeverLiftsAFixedPath(t *testing.T) {
+	tree := gitTree()
+	tree[inProj(".CLAUDE")] = folderNode() // another name for it on a case-blind volume
+	tree[inProj(".Git")] = folderNode()
+	tree[inProj(".Git/Hooks")] = folderNode()
+	tree[inProj(".claude/sub")] = folderNode()
+	h := newProtectHost(tree)
+	entries := []string{".git/hooks", ".git/config", ".claude", ".CLAUDE", ".Git/Hooks", ".claude/sub"}
+	pr, err := protectPaths(h, h, testViews(), entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(h.log())
+	for _, e := range entries {
+		if ok, err := pr.lift(e); ok || err == nil {
+			t.Fatalf("lift %s: %v %v", e, ok, err)
+		}
+		if !pr.fixed(pr.object(e)) {
+			t.Fatalf("%s is not fixed", e)
+		}
+	}
+	if got := h.log()[before:]; len(got) != 0 {
+		t.Fatalf("calls %q", got)
+	}
+	if pr.object(".git/hooks") == "" || pr.object(".claude") == "" {
+		t.Fatal("a fixed path stopped being protected")
+	}
+}
+
+// S2: lifting .git (a folder) is allowed and keeps the fixed paths below it.
+func TestLiftOfAFolderAboveAFixedPathKeepsIt(t *testing.T) {
+	h := newProtectHost(gitTree())
+	pr, err := protectPaths(h, h, testViews(), []string{".git", ".git/hooks"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := pr.lift(".git"); !ok || err != nil {
+		t.Fatalf("lift: %v %v", ok, err)
+	}
+	if pr.object(".git/hooks") == "" {
+		t.Fatal("the fixed path was lifted")
+	}
+}
+
+// failingProtector wraps protectHost and fails the nth Unmount or read-only
+// bind after arming.
+type failingProtector struct {
+	*protectHost
+	failUnmount int // fail the Unmount with this number (1-based) after arming; 0 never
+	failRO      int
+	armed       bool
+	nUnm, nRO   int
+}
+
+func (f *failingProtector) Unmount(p string) error {
+	if f.armed {
+		f.nUnm++
+		if f.nUnm == f.failUnmount {
+			f.record("unmount-failed %s", p)
+			return errors.New("busy")
+		}
+	}
+	return f.protectHost.Unmount(p)
+}
+
+func (f *failingProtector) BindReadOnly(s, p string) error {
+	if f.armed {
+		f.nRO++
+		if f.nRO == f.failRO {
+			f.record("ro-failed %s", p)
+			return errors.New("denied")
+		}
+	}
+	return f.protectHost.BindReadOnly(s, p)
+}
+
+// S7: a lift that fails in the second view puts the first view back, and the
+// protection stays as it was.
+func TestLiftFailureRestoresBothViews(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		unmountNth int
+		roNth      int
+	}{{"second view unmount", 2, 0}, {"first view unmount", 1, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ph := newProtectHost(gitTree())
+			f := &failingProtector{protectHost: ph, failUnmount: tc.unmountNth, failRO: tc.roNth}
+			pr, err := protectPaths(f, f, testViews(), []string{"src"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.armed = true
+			before := len(ph.log())
+			if ok, err := pr.lift("src"); ok || err == nil {
+				t.Fatalf("lift: %v %v", ok, err)
+			}
+			// Every view that was unmounted is bound read-only again.
+			on := map[string]bool{testRoot + "/src": true, testWS + "/src": true}
+			for _, c := range ph.log()[before:] {
+				switch {
+				case strings.HasPrefix(c, "unmount "):
+					on[strings.TrimPrefix(c, "unmount ")] = false
+				case strings.HasPrefix(c, "ro "):
+					on[strings.Fields(c)[1]] = true
+				}
+			}
+			for p, v := range on {
+				if !v {
+					t.Fatalf("%s stayed writable: %q", p, ph.log())
+				}
+			}
+			if pr.object("src") != "src" {
+				t.Fatal("the state says src is not protected")
+			}
+		})
+	}
+}
+
+// S7: a failure when the deeper object is bound again puts the whole object back.
+func TestLiftFailureWhileRebindingADeeperObjectRestoresIt(t *testing.T) {
+	tree := gitTree()
+	tree[inProj(".vscode")] = folderNode()
+	tree[inProj(".vscode/deep")] = folderNode()
+	ph := newProtectHost(tree)
+	f := &failingProtector{protectHost: ph}
+	pr, err := protectPaths(f, f, testViews(), []string{".vscode", ".vscode/deep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.armed, f.failRO = true, 1 // the first re-bind of deep
+	if ok, err := pr.lift(".vscode"); ok || err == nil {
+		t.Fatalf("lift: %v %v", ok, err)
+	}
+	if pr.object(".vscode") == "" || pr.object(".vscode/deep") == "" {
+		t.Fatal("the state changed")
+	}
+	log := ph.log()
+	last := log[len(log)-2:]
+	if last[0] != readOnly(testRoot+"/.vscode") || last[1] != readOnly(testRoot+"/.vscode/deep") {
+		t.Fatalf("restore calls %q", log)
 	}
 }
 
@@ -447,7 +634,7 @@ func pathRunner(t *testing.T, answer bool) (*Runner, *protectHost, string, chan 
 		return answer
 	})
 	h := newProtectHost(gitTree())
-	pr, err := protectPaths(h, h, testViews(), []string{".git/hooks", ".git/config"})
+	pr, err := protectPaths(h, h, testViews(), []string{"src", ".git/hooks", ".git/config"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,14 +647,31 @@ func pathRunner(t *testing.T, answer bool) (*Runner, *protectHost, string, chan 
 func TestPathGrantLiftsTheProtection(t *testing.T) {
 	_, h, sock, seen := pathRunner(t, true)
 	before := len(h.log())
-	if got := askAccess(t, sock, []byte(`{"kind":"path","target":".git/hooks","reason":"install a hook"}`+"\n")); got != "allowed\n" {
+	if got := askAccess(t, sock, []byte(`{"kind":"path","target":"src","reason":"edit it"}`+"\n")); got != "allowed\n" {
 		t.Fatalf("answer %q", got)
 	}
 	req := <-seen
-	if req.Kind != proto.AccessKindPath || req.Target != ".git/hooks" {
+	if req.Kind != proto.AccessKindPath || req.Target != "src" {
 		t.Fatalf("forwarded %+v", req)
 	}
-	want := []string{unmountOf(bothViews(".git/hooks")[0]), unmountOf(bothViews(".git/hooks")[1])}
+	want := []string{unmountOf(bothViews("src")[0]), unmountOf(bothViews("src")[1])}
+	if got := h.log()[before:]; !slices.Equal(got, want) {
+		t.Fatalf("calls %q", got)
+	}
+}
+
+// A target below a protected entry stands for the entry: the host is asked
+// about the entry, and the grant lifts the entry's bind.
+func TestPathRequestUnderAnEntryIsAskedAsTheEntry(t *testing.T) {
+	_, h, sock, seen := pathRunner(t, true)
+	before := len(h.log())
+	if got := askAccess(t, sock, []byte(`{"kind":"path","target":"src/main.go"}`+"\n")); got != "allowed\n" {
+		t.Fatalf("answer %q", got)
+	}
+	if req := <-seen; req.Target != "src" {
+		t.Fatalf("forwarded %+v", req)
+	}
+	want := []string{unmountOf(bothViews("src")[0]), unmountOf(bothViews("src")[1])}
 	if got := h.log()[before:]; !slices.Equal(got, want) {
 		t.Fatalf("calls %q", got)
 	}
@@ -476,7 +680,7 @@ func TestPathGrantLiftsTheProtection(t *testing.T) {
 func TestPathDenyLiftsNothing(t *testing.T) {
 	_, h, sock, _ := pathRunner(t, false)
 	before := len(h.log())
-	if got := askAccess(t, sock, []byte(`{"kind":"path","target":".git/hooks"}`+"\n")); got != "denied\n" {
+	if got := askAccess(t, sock, []byte(`{"kind":"path","target":"src"}`+"\n")); got != "denied\n" {
 		t.Fatalf("answer %q", got)
 	}
 	if got := h.log()[before:]; len(got) != 0 {
@@ -484,12 +688,34 @@ func TestPathDenyLiftsNothing(t *testing.T) {
 	}
 }
 
-// Negative: a path request for a path that is not protected, or with a bad
-// target, never reaches the host and changes no mount.
+// Negative: a path request for a path that is not under a protected entry
+// (a string prefix is not enough), or with a bad target, never reaches the
+// host and changes no mount.
 func TestPathRequestForAnUnprotectedPathIsDeniedHere(t *testing.T) {
 	_, h, sock, seen := pathRunner(t, true)
 	before := len(h.log())
-	for _, target := range []string{"src", ".git", "../x", "/etc/passwd", ".claude"} {
+	for _, target := range []string{"srcx", "srcx/a", "sr", ".git", "../x", "src/../x", "/etc/passwd", ".claude", ".claude/settings.json"} {
+		line := fmt.Sprintf(`{"kind":"path","target":%q}`+"\n", target)
+		if got := askAccess(t, sock, []byte(line)); got != "denied\n" {
+			t.Fatalf("%s: answer %q", target, got)
+		}
+	}
+	select {
+	case req := <-seen:
+		t.Fatalf("forwarded %+v", req)
+	default:
+	}
+	if got := h.log()[before:]; len(got) != 0 {
+		t.Fatalf("calls %q", got)
+	}
+}
+
+// Security negative (S2): a fixed path is denied in the guest, by its name or
+// a path below it, and never reaches the host.
+func TestPathRequestForAFixedPathIsDeniedHere(t *testing.T) {
+	_, h, sock, seen := pathRunner(t, true)
+	before := len(h.log())
+	for _, target := range []string{".git/hooks", ".git/hooks/pre-commit", ".git/config"} {
 		line := fmt.Sprintf(`{"kind":"path","target":%q}`+"\n", target)
 		if got := askAccess(t, sock, []byte(line)); got != "denied\n" {
 			t.Fatalf("%s: answer %q", target, got)
