@@ -449,9 +449,22 @@ enum LiveServeServices {
         let access = LiveAccessRequests(
             rules: allow,
             facts: { id in
-                guard let run = try? await accessReader.get(id), run.state == .running,
-                    runGateways.livePolicy(run: id) != nil
-                else { return nil }
+                guard let run = try? await accessReader.get(id) else {
+                    AccessEvents.systemLine("access: run \(id.rawValue) not found")
+                    return nil
+                }
+                guard run.state == .running else {
+                    AccessEvents.systemLine(
+                        "access: run \(id.rawValue) is \(run.state.rawValue), not running")
+                    return nil
+                }
+                // A path request (W4) is answered in the guest; it needs no gateway. Host and
+                // port answers still need one: without it their rule cannot be written.
+                guard runGateways.livePolicy(run: id) != nil || run.filesystemMode == .direct
+                else {
+                    AccessEvents.systemLine("access: run \(id.rawValue) has no live gateway")
+                    return nil
+                }
                 let mode = await allow.networkMode(run: run)
                 return (
                     run,

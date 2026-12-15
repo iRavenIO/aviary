@@ -255,8 +255,20 @@ public final class AccessRequests: Sendable {
             guard AccessRequest.isValidPathTarget(request.target) else {
                 return "the path is not a clean relative path"
             }
-            guard protected.contains(request.target) else {
-                return "the path is not one the run protects"
+            // The guest sends the entry; a target below an entry stands for the entry too
+            // (whole components, never a string prefix), so a stale or other guest still asks
+            // about the entry the person sees.
+            if !protected.contains(request.target) {
+                let parts = request.target.split(separator: "/")
+                let entry =
+                    protected
+                    .filter { e in
+                        let ep = e.split(separator: "/")
+                        return ep.count < parts.count && Array(parts.prefix(ep.count)) == ep
+                    }
+                    .max { $0.count < $1.count }
+                guard let entry else { return "the path is not one the run protects" }
+                request.target = entry
             }
             return nil
         }

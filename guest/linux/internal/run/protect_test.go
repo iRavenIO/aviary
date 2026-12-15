@@ -677,6 +677,34 @@ func TestPathRequestUnderAnEntryIsAskedAsTheEntry(t *testing.T) {
 	}
 }
 
+// The w-direct case: a protected folder entry, a request for a file inside
+// it with a reason; the host is asked about the entry.
+func TestPathRequestForAFileInAProtectedFolderReachesTheHostAsTheEntry(t *testing.T) {
+	seen := make(chan proto.AccessRequest, 1)
+	r, sock := accessRunner(t, Config{}, func(_ context.Context, req proto.AccessRequest) bool {
+		seen <- req
+		return true
+	})
+	tree := gitTree()
+	tree[inProj(".vscode")] = folderNode()
+	tree[inProj(".vscode/tasks.json")] = fileNode()
+	h := newProtectHost(tree)
+	pr, err := protectPaths(h, h, testViews(), []string{".git/hooks", ".git/config", ".claude", ".vscode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.protect = pr
+	r.mu.Unlock()
+	line := `{"kind":"path","target":".vscode/tasks.json","reason":"w-direct test"}` + "\n"
+	if got := askAccess(t, sock, []byte(line)); got != "allowed\n" {
+		t.Fatalf("answer %q", got)
+	}
+	if req := <-seen; req.Target != ".vscode" || req.Kind != proto.AccessKindPath {
+		t.Fatalf("forwarded %+v", req)
+	}
+}
+
 func TestPathDenyLiftsNothing(t *testing.T) {
 	_, h, sock, _ := pathRunner(t, false)
 	before := len(h.log())

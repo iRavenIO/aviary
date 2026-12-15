@@ -561,6 +561,24 @@ import Testing
             protectedPaths: [".git/hooks", ".claude", ".envrc"], isDenied: { _, _ in false })
     }
 
+    @Test func aPathRequestBelowAProtectedFolderIsAskedAsTheEntry() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let raised = book.raise(
+            Self.request(".claude/settings.json", kind: .path), policy: Self.directPolicy())
+        guard case .open(let kept) = raised else {
+            Issue.record("not open: \(raised)")
+            return
+        }
+        #expect(kept.target == ".claude")
+        // A string prefix is not a path prefix.
+        let other = book.raise(
+            Self.request(".claudex/a", kind: .path), policy: Self.directPolicy())
+        guard case .refused = other else {
+            Issue.record("not refused")
+            return
+        }
+    }
+
     @Test func aPathRequestFromAnIsolatedRunIsRefused() {
         let book = AccessRequests(clock: StandbyTestClock())
         let raised = book.raise(Self.request(".envrc", kind: .path), policy: Self.policy())
@@ -575,7 +593,7 @@ import Testing
         let book = AccessRequests(clock: StandbyTestClock())
         let policy = Self.directPolicy()
         for bad in [
-            "src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hooks/x",
+            "src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hook", ".envrcx/a",
         ] {
             #expect(
                 Self.isRefused(book.raise(Self.request(bad, kind: .path), policy: policy)), "\(bad)"
