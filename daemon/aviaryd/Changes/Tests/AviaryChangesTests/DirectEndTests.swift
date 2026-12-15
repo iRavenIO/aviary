@@ -196,4 +196,125 @@ import Testing
                 "deleted .git/hooks/gone", "added .git/hooks/link", "added .git/hooks/new",
             ])
     }
+
+    private func pair() throws -> (tmp: URL, base: URL, head: URL) {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "gitcmp-\(UUID().uuidString)")
+        let base = tmp.appendingPathComponent("base")
+        let head = tmp.appendingPathComponent("head")
+        for dir in [base, head] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return (tmp, base, head)
+    }
+
+    private func put(_ root: URL, _ path: String, _ text: String) throws {
+        let url = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private func summary(_ base: URL, _ head: URL) -> [String] {
+        GitSensitiveCompare.changes(base: base.path, head: head.path)
+            .map { "\($0.kind) \($0.path)" }
+    }
+
+    @Test func gitCompareIgnoresCaseOfGitAndItsFiles() throws {
+        let (tmp, base, head) = try pair()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try put(base, ".GIT/CONFIG", "a")
+        try put(head, ".GIT/CONFIG", "b")
+        try put(head, ".Git/Hooks/x", "x")
+        #expect(
+            summary(base, head) == [
+                "modified .GIT/CONFIG", "added .GIT/Hooks", "added .GIT/Hooks/x",
+            ])
+    }
+
+    @Test func gitCompareSeesTheNamesGitTrusts() throws {
+        let (tmp, base, head) = try pair()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try put(head, ".git/commondir", "../.cache/g")
+        try put(head, ".git/config.worktree", "x")
+        try put(head, ".git/info/attributes", "x")
+        try put(head, ".git/modules/sub/config", "x")
+        try put(head, ".git/modules/sub/hooks/post-checkout", "x")
+        try put(head, ".git/modules/sub/objects/ab/cd", "not listed")
+        try put(head, ".git/worktrees/w/commondir", "x")
+        try put(head, "pkg/.git/config", "x")
+        try put(head, "pkg/deep/.git/hooks/pre-commit", "x")
+        let found = summary(base, head)
+        for path in [
+            ".git/commondir", ".git/config.worktree", ".git/info/attributes",
+            ".git/modules/sub/config", ".git/modules/sub/hooks/post-checkout",
+            ".git/worktrees/w/commondir", "pkg/.git/config", "pkg/deep/.git/hooks/pre-commit",
+        ] {
+            #expect(found.contains("added \(path)"), "\(path) missing in \(found)")
+        }
+        #expect(!found.contains { $0.contains("objects") })
+        let flagged = DirectChangeList.alwaysFlagged
+        let matcher = ProtectedPaths(extra: flagged)
+        for path in [
+            ".GIT/hooks/x", ".git/CONFIG", ".git/modules/sub/config", "pkg/.git/config",
+            "pkg/deep/.git/hooks/pre-commit", ".git/worktrees/w/commondir", ".git/info/exclude",
+            ".Claude/settings.json", ".lefthook.yml",
+        ] {
+            #expect(matcher.matches(path), "\(path) not flagged")
+        }
+    }
+
+    @Test func gitCompareSeesAGitFileAndALink() throws {
+        let (tmp, base, head) = try pair()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try put(base, ".git/config", "a")
+        try put(head, ".git", "gitdir: .cache/x\n")
+        try put(base, "sub/.git", "gitdir: ../a\n")
+        try put(head, "sub/.git", "gitdir: ../b\n")
+        let found = summary(base, head)
+        #expect(found.contains("type-changed .git"))
+        #expect(found.contains("deleted .git/config"))
+        #expect(found.contains("modified sub/.git"))
+    }
+
+    @Test func gitCompareUsesContentNotTime() throws {
+        let (tmp, base, head) = try pair()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try put(base, ".git/config", "aaaa")
+        try put(head, ".git/config", "bbbb")
+        let when = Date(timeIntervalSince1970: 1_000_000)
+        for dir in [base, head] {
+            try FileManager.default.setAttributes(
+                [.modificationDate: when],
+                ofItemAtPath: dir.appendingPathComponent(".git/config").path)
+        }
+        #expect(summary(base, head) == ["modified .git/config"])
+        // The same content with another time is no change.
+        try put(head, ".git/config", "aaaa")
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date()],
+            ofItemAtPath: head.appendingPathComponent(".git/config").path)
+        #expect(summary(base, head).isEmpty)
+    }
+
+    @Test func endFlagsProtectedNamesThatAppearedAndIgnoresCase() async throws {
+        let world = try await CheckpointWorld()
+        let root = try project(world)
+        try freshRun(world)
+        let helper = try world.fakeHelper(
+            Wire.printf(Wire.added(".Claude/settings.json")) + "\n"
+                + Wire.printf(Wire.added(".VSCODE/tasks.json")) + "\n"
+                + Wire.printf(Wire.added("src/new.txt")) + "\n"
+                + Wire.printf(Wire.summary(added: 3)))
+        let checkpoints = try world.checkpoints(helper: helper)
+        _ = await checkpoints.directSnapshot(
+            run: world.run, projectRoot: root, limit: DirectSnapshot.defaultLimit)
+        try world.write(".GIT/hooks/post-merge", in: root, "#!/bin/sh\n")
+        let notes = await checkpoints.directEnd(run: world.run, projectRoot: root)
+        let flagged = notes.last ?? ""
+        for path in [".Claude/settings.json", ".VSCODE/tasks.json"] {
+            #expect(flagged.contains(path), "\(path) should be flagged: \(flagged)")
+        }
+        #expect(!flagged.contains("src/new.txt"))
+    }
 }

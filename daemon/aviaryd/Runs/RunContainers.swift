@@ -46,8 +46,7 @@ final class RunContainers: Sendable {
     private let maxLogs: Int
     private let keptBytes: Int
 
-    init(maxLogs: Int = ContainerLimits.logsKept, keptBytes: Int = ContainerLimits.logKeptBytes)
-    {
+    init(maxLogs: Int = ContainerLimits.logsKept, keptBytes: Int = ContainerLimits.logKeptBytes) {
         self.maxLogs = maxLogs
         self.keptBytes = keptBytes
     }

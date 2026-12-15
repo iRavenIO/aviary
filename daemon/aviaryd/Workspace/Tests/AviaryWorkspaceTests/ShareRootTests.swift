@@ -504,4 +504,26 @@ private func refusal(
         root.close()
         expectVerifyRefused(root, "closed")
     }
+
+    @Test func sensitiveHomeFoldersAreRefusedAsDirectRoots() throws {
+        let w = try World()
+        defer { w.remove() }
+        for folder in [
+            ".ssh", ".gnupg", ".aws", ".config", ".aviary", ".local", ".SSH", "Library", "bin",
+        ] {
+            try w.make(w.home + "/" + folder + "/inner/deep")
+            #expect(
+                w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/" + folder) != nil,
+                "\(folder)")
+            #expect(
+                w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/" + folder + "/inner/deep")
+                    != nil, "\(folder) inside")
+        }
+        #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.project) == nil)
+        try w.make(w.home + "/code/library")
+        #expect(w.forbidden.sensitiveFolder(forDirectRoot: w.home + "/code/library") == nil)
+        let root = try ShareRoot.open(path: w.home + "/.ssh/inner", forbidden: w.forbidden)
+        defer { root.close() }
+        #expect(root.sensitiveHomeFolder == "~/.ssh")
+    }
 }

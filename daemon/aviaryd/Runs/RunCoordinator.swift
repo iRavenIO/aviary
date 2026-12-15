@@ -2256,6 +2256,20 @@ public actor RunCoordinator {
         guard let root = project.rootURL else {
             throw AviaryError(.internal, message: "The project root was not opened by Aviary.")
         }
+        if let folder = project.sensitiveHomeFolder {
+            throw AviaryError(
+                .shareRefused,
+                message: "\(root.path) is in \(folder), which holds keys, settings and programs "
+                    + "that run with no command. Aviary refuses it as a Direct mount root. Use "
+                    + "--fs isolated.")
+        }
+        let others = protectedRoots.filter { $0.key != s.id }.map(\.value)
+        if let other = DirectRootRules.overlapping(root.path, with: others) {
+            throw AviaryError(
+                .conflict,
+                message: "\(root.path) overlaps \(other), which another Direct mount run "
+                    + "holds. Use --fs isolated or wait.")
+        }
         if protectedRoots[s.id] == nil {
             ProtectedRoots.shared.protect(root.path)
             protectedRoots[s.id] = root.path
@@ -2263,8 +2277,17 @@ public actor RunCoordinator {
         let secrets = await parts.workspaces.scanSecrets(
             project: project, exclude: s.config.exclude)
         s.secretScan = secrets
-        if let text = secrets.summary { note(s, "Direct mount: \(text).") }
+        if let text = secrets.summary {
+            note(s, "Direct mount: \(text).")
+            // Spec 9.12 step 3: the person hears the count at the start, not only at the end.
+            s.progress(RunProgress(runId: s.id.rawValue, text: Self.secretStartText(text)))
+        }
         return root
+    }
+
+    /// The progress line that the CLI keeps on screen at the start of a Direct mount run.
+    static func secretStartText(_ summary: String) -> String {
+        "Direct mount: \(summary)."
     }
 
     private func releaseProtectedRoot(_ id: RunID) {

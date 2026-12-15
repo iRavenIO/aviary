@@ -65,7 +65,8 @@ public final class ProtectedRoots: Sendable {
                 defer { free(raw) }
                 let base = String(cString: raw)
                 return rest.isEmpty
-                    ? base : (base == "/" ? "" : base) + "/" + rest.reversed().joined(separator: "/")
+                    ? base
+                    : (base == "/" ? "" : base) + "/" + rest.reversed().joined(separator: "/")
             }
             let parent = (current as NSString).deletingLastPathComponent
             if parent == current || parent.isEmpty { return path }

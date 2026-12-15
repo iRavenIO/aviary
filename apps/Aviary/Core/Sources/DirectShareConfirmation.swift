@@ -66,6 +66,7 @@ public enum DirectShareConfirmation {
 
     /// Plan section 3.
     public static let protectedNote =
-        "Aviary keeps git hooks, .git/config and editor and agent settings read-only in the VM; "
-        + "the agent asks you before it changes one."
+        "Aviary keeps git hooks, .git/config and editor and agent settings read-only in the VM "
+        + "and lists risky changes at the end. This stops mistakes, not an agent that tries to "
+        + "get around it: use Direct mount only with an agent you trust."
 }

@@ -463,7 +463,12 @@ struct RunCommand: ContextCommand {
                     if let waiting { waiting.note(line) } else { context.printError(line) }
                 }
                 let text = SafeText.clean(progress.text, keepNewlines: false)
-                if let waiting {
+                // Spec 9.12 step 3: the secret-file count of a Direct mount run stays on
+                // screen; the spinner would overwrite it.
+                if text.hasPrefix(Self.directProgressPrefix) {
+                    let line = RunText.prefix + text
+                    if let waiting { waiting.note(line) } else { context.printError(line) }
+                } else if let waiting {
                     waiting.update(text)
                 } else {
                     context.printError(RunText.prefix + text)
@@ -765,13 +770,18 @@ struct RunCommand: ContextCommand {
     /// limit of 60 seconds and room for stopping the VM, asked every 200 ms.
     static let saveWait: TimeInterval = 75
 
+    /// A progress line that starts so is shown as a note, not as a step of the spinner.
+    static let directProgressPrefix = "Direct mount: "
+
     /// Spec 3.11: the one line shown before a Direct mount run starts.
     static func directNotice(folder: String) -> String {
         let name = SafeText.clean(
             URL(fileURLWithPath: folder).lastPathComponent, keepNewlines: false)
         return "Direct mount: the agent will write \(name) directly. Changes appear in your "
             + "folder immediately, Aviary can't undo them, and files the agent writes, such as "
-            + "git hooks or build scripts, can run on your Mac when your own tools use them."
+            + "git hooks or build scripts, can run on your Mac when your own tools use them. "
+            + "This stops mistakes, not an agent that tries to get around it: use Direct mount "
+            + "only with an agent you trust."
     }
 
     func makeRequest(context: CLIContext, services: RunServices) -> StartRunRequest {

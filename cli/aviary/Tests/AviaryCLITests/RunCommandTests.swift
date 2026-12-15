@@ -396,6 +396,20 @@ final class RunWorld: @unchecked Sendable {
         let text = world.stderr
         #expect(text.components(separatedBy: "Direct mount: the agent will write").count == 2)
         #expect(text.contains("Aviary can't undo them"))
+        #expect(text.contains("This stops mistakes, not an agent that tries to get around it"))
+        #expect(text.contains("use Direct mount only with an agent you trust."))
+    }
+
+    // Spec 9.12 step 3: the secret-file count of a Direct mount run is shown at the start.
+    @Test func theSecretFileCountIsShownAtTheStart() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.progress = [
+                "Direct mount: 3 files that may hold secrets are in the folder.", "booting",
+            ]
+        }
+        _ = try await world.run(["run", "--fs", "direct"])
+        #expect(world.stderr.contains("Direct mount: 3 files that may hold secrets"))
     }
 
     @Test func isolatedPrintsNoDirectNotice() async throws {

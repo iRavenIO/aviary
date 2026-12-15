@@ -574,9 +574,12 @@ import Testing
     @Test func aPathRequestNeedsAProtectedValidTargetFromTheAgent() {
         let book = AccessRequests(clock: StandbyTestClock())
         let policy = Self.directPolicy()
-        for bad in ["src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hooks/x"]
-        {
-            #expect(Self.isRefused(book.raise(Self.request(bad, kind: .path), policy: policy)), "\(bad)")
+        for bad in [
+            "src/main.swift", "../.envrc", "/etc/passwd", ".envrc/../x", "", ".git/hooks/x",
+        ] {
+            #expect(
+                Self.isRefused(book.raise(Self.request(bad, kind: .path), policy: policy)), "\(bad)"
+            )
         }
         let gateway = Self.request(".envrc", kind: .path, source: .gateway)
         #expect(Self.isRefused(book.raise(gateway, policy: policy)))

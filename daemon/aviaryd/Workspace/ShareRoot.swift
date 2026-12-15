@@ -32,6 +32,38 @@ public struct ForbiddenFolders: Sendable, Equatable {
     }
 }
 
+extension ForbiddenFolders {
+    /// The sensitive folder of the home folder that a Direct mount root is or lies in, or nil
+    /// (review S8). In a Direct mount the agent writes the Mac's own files, so a root inside
+    /// `~/Library`, `~/bin` or any dot-folder of the home folder (`~/.ssh`, `~/.gnupg`,
+    /// `~/.aws`, `~/.config`, `~/.aviary` and so on) would let it plant keys, shell setup or
+    /// launch agents. Components are compared with case ignored, as on the default volume.
+    public func sensitiveFolder(forDirectRoot path: String) -> String? {
+        func parts(_ text: String) -> [String] {
+            text.split(separator: "/").map(String.init)
+        }
+        func resolved(_ text: String) -> String {
+            guard let raw = realpath(text, nil) else { return text }
+            defer { free(raw) }
+            return String(cString: raw)
+        }
+        let root = parts(resolved(path))
+        let home = parts(resolved(homeFolder))
+        func below(_ base: [String], _ child: [String]) -> Bool {
+            child.count >= base.count
+                && zip(base, child).allSatisfy { $0.lowercased() == $1.lowercased() }
+        }
+        let config = parts(resolved(configRoot))
+        if !config.isEmpty, below(config, root) { return configRoot }
+        guard root.count > home.count, below(home, root) else { return nil }
+        let first = root[home.count]
+        if first.hasPrefix(".") || ["library", "bin"].contains(first.lowercased()) {
+            return "~/" + first
+        }
+        return nil
+    }
+}
+
 /// A folder of the Mac that a VM may reach, checked by identity and held by descriptor (spec
 /// 9.13, amendment A8, ruling R9).
 ///
@@ -130,6 +162,11 @@ public final class ShareRoot: @unchecked Sendable {
         return ShareRoot(
             url: URL(fileURLWithPath: opened.resolved, isDirectory: true), fd: opened.fd,
             identity: opened.identity, kind: kind, forbidden: forbidden)
+    }
+
+    /// The sensitive home folder this root is or lies in, or nil (review S8).
+    public var sensitiveHomeFolder: String? {
+        forbidden.sensitiveFolder(forDirectRoot: url.path)
     }
 
     /// Checks again, just before the share is made. It refuses when the path no longer leads to

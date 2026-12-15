@@ -167,8 +167,11 @@ private struct World {
             facts: { id in
                 reads.append(1)
                 guard running, id == run.id else { return nil }
-                return (run, AccessRule.facts(
-                    run: run, mode: mode, forbidden: forbidden, paths: paths))
+                return (
+                    run,
+                    AccessRule.facts(
+                        run: run, mode: mode, forbidden: forbidden, paths: paths)
+                )
             },
             events: AccessEvents(
                 store: { events.append($0) }, line: { lines.append($0) }),

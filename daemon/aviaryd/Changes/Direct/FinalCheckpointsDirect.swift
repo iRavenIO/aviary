@@ -86,7 +86,7 @@ extension FinalCheckpoints {
         }
         let settings = CheckpointRunSettings(effectiveConfig: row?.effectiveConfig)
         let protected = ProtectedPaths(
-            extra: [".git/hooks/**", ".git/config"] + settings.protected)
+            extra: DirectChangeList.alwaysFlagged + settings.protected)
         let base = folders.data.baseline(run).path
         var changes: [DirectChange] = []
         do {

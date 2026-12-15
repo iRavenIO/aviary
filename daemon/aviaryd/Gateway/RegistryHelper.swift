@@ -62,7 +62,8 @@ public final class RegistryHelper: Sendable {
         helpersFolder: URL, sandboxFolder: URL, cacheRoot: URL
     ) -> Paths? {
         let helper = helpersFolder.appendingPathComponent(helperName).path
-        guard let realHelper = real(helper), FileManager.default.isExecutableFile(atPath: realHelper),
+        guard let realHelper = real(helper),
+            FileManager.default.isExecutableFile(atPath: realHelper),
             let realProfile = real(sandboxFolder.appendingPathComponent(profileName).path)
         else { return nil }
         do {
@@ -119,8 +120,9 @@ public final class RegistryHelper: Sendable {
         onExit: @escaping @Sendable (HelperExit) -> Void = { _ in },
         timeout: Duration = listenTimeout
     ) async -> RegistryHelper? {
-        guard let paths = paths(
-            helpersFolder: helpersFolder, sandboxFolder: sandboxFolder, cacheRoot: cacheRoot)
+        guard
+            let paths = paths(
+                helpersFolder: helpersFolder, sandboxFolder: sandboxFolder, cacheRoot: cacheRoot)
         else {
             log("\(helperName) is not installed; the container image cache is off.")
             return nil

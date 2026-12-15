@@ -741,6 +741,8 @@ final class FakeVMHost: RunVMHost, Sendable {
 struct FakeShare: RunProjectShare {
     let log: CallLog
     let failVerify: Bool
+    var sensitive: String?
+    var sensitiveHomeFolder: String? { sensitive }
     func verify() throws(AviaryError) {
         log.add("share.verify")
         if failVerify {
@@ -760,6 +762,8 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
     let failOpenFromCall = Mutex(1)
     private let openCalls = Mutex(0)
     let failVerify = Mutex(false)
+    /// A sensitive home folder the project share reports (review S8).
+    let sensitiveFolder = Mutex<String?>(nil)
     let failBuild = Mutex<AviaryError?>(nil)
     let failFinish = Mutex<AviaryError?>(nil)
     let outcome = Mutex(RunWorkspaceOutcome())
@@ -781,7 +785,9 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
         if let error = failOpen.withLock({ $0 }), call >= failOpenFromCall.withLock({ $0 }) {
             throw error
         }
-        return FakeShare(log: log, failVerify: failVerify.withLock { $0 })
+        return FakeShare(
+            log: log, failVerify: failVerify.withLock { $0 },
+            sensitive: sensitiveFolder.withLock { $0 })
     }
 
     func buildWorkspace(

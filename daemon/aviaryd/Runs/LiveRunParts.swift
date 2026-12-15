@@ -221,6 +221,8 @@ struct LiveProjectShare: RunProjectShare {
     func close() { root.close() }
 
     var rootURL: URL? { root.url }
+
+    var sensitiveHomeFolder: String? { root.sensitiveHomeFolder }
 }
 
 /// The workspace of a run, made by the task 9 engine on the real files.

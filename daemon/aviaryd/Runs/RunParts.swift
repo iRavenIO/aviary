@@ -1120,10 +1120,30 @@ public protocol RunProjectShare: VerifiedShareFolder {
     /// The verified root by its resolved path, which a Direct mount shares (spec 9.12). Nil
     /// when the share was not opened by Aviary's `ShareRoot`.
     var rootURL: URL? { get }
+    /// The sensitive home folder the root is or lies in (`~/.ssh`, `~/Library`, ...), which a
+    /// Direct mount refuses; nil when none or when the share was not opened by `ShareRoot`.
+    var sensitiveHomeFolder: String? { get }
 }
 
 extension RunProjectShare {
     public var rootURL: URL? { nil }
+    public var sensitiveHomeFolder: String? { nil }
+}
+
+/// The root rules of a Direct mount run (review S3 and S8).
+public enum DirectRootRules {
+    /// True when the folders are equal or one lies in the other, by whole components, ignoring case.
+    public static func overlaps(_ a: String, _ b: String) -> Bool {
+        let x = a.split(separator: "/").map { $0.lowercased() }
+        let y = b.split(separator: "/").map { $0.lowercased() }
+        let n = min(x.count, y.count)
+        return Array(x.prefix(n)) == Array(y.prefix(n))
+    }
+
+    /// The root among `others` that `root` overlaps, or nil.
+    public static func overlapping(_ root: String, with others: [String]) -> String? {
+        others.first { overlaps(root, $0) }
+    }
 }
 
 /// What a workspace build tells the banner.

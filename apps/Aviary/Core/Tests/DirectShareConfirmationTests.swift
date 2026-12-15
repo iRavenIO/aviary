@@ -50,5 +50,9 @@ struct DirectShareConfirmationTests {
         #expect(body.contains("write my-project directly"))
         #expect(body.contains("Aviary can't undo"))
         #expect(!body.contains("AgentBox"))
+        let note = DirectShareConfirmation.protectedNote
+        #expect(note.contains("lists risky changes at the end"))
+        #expect(note.hasSuffix("use Direct mount only with an agent you trust."))
+        #expect(!note.contains("asks you before"))
     }
 }

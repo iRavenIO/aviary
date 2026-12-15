@@ -88,6 +88,33 @@ import Testing
         _ = await w.coordinator.end(of: first.runId)
     }
 
+    /// Review S8: a root in a sensitive home folder is refused before any VM.
+    @Test(.timeLimit(.minutes(1)))
+    func aRootInASensitiveHomeFolderIsRefused() async throws {
+        let w = Self.world()
+        w.workspaces.sensitiveFolder.withLock { $0 = "~/.ssh" }
+        do {
+            let started = try await w.startRunning()
+            Issue.record("the Direct mount run started")
+            try? await w.coordinator.stop(started.runId)
+        } catch let error as AviaryError {
+            #expect(error.code == .shareRefused)
+            #expect(error.message.contains("~/.ssh"))
+        }
+        #expect(!ProtectedRoots.shared.current.contains { $0.hasSuffix("/test/proj") })
+    }
+
+    /// Review S3: roots that hold or lie in one another overlap, whatever the case.
+    @Test func directRootsThatOverlapAreFound() {
+        #expect(DirectRootRules.overlaps("/Users/a/code", "/Users/a/code/app"))
+        #expect(DirectRootRules.overlaps("/Users/a/code/app", "/Users/a/code"))
+        #expect(DirectRootRules.overlaps("/Users/a/Code", "/users/a/code"))
+        #expect(!DirectRootRules.overlaps("/Users/a/code", "/Users/a/code2"))
+        #expect(!DirectRootRules.overlaps("/Users/a/x", "/Users/a/y"))
+        #expect(DirectRootRules.overlapping("/u/a/b", with: ["/u/c", "/u/a"]) == "/u/a")
+        #expect(DirectRootRules.overlapping("/u/a/b", with: ["/u/c"]) == nil)
+    }
+
     /// Spec 3.13: an Isolated workspace run may start while a Direct mount run is active.
     @Test func anIsolatedRunMayStartBesideADirectRun() async throws {
         let w = Self.world()
@@ -122,7 +149,9 @@ import Testing
 
     @Test func projectAllowedPathsAreNotSentButTheFixedThreeAre() async throws {
         let w = Self.world()
-        w.paths.list.withLock { $0 = [".envrc", ".vscode", ".git/hooks", ".git/config", ".claude"] }
+        w.paths.list.withLock {
+            $0 = [".envrc", ".vscode", ".git/hooks", ".git/config", ".claude"]
+        }
         _ = try await w.startRunning()
         let sent = try #require(Self.configure(w)).protectedPaths
         #expect(!sent.contains(".envrc"))

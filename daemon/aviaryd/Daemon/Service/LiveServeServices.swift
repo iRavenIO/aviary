@@ -453,8 +453,11 @@ enum LiveServeServices {
                     runGateways.livePolicy(run: id) != nil
                 else { return nil }
                 let mode = await allow.networkMode(run: run)
-                return (run, AccessRule.facts(
-                        run: run, mode: mode, forbidden: accessForbidden, paths: allowedPaths))
+                return (
+                    run,
+                    AccessRule.facts(
+                        run: run, mode: mode, forbidden: accessForbidden, paths: allowedPaths)
+                )
             },
             events: AccessEvents(
                 store: { event in
