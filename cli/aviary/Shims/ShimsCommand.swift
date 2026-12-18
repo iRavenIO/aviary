@@ -119,11 +119,14 @@ struct ShimsCommand: ParsableCommand {
                     "Would remove the Aviary block from "
                         + shells.map(\.startupFile).joined(separator: ", ")
                         + " and delete " + names.joined(separator: ", ")
+                        + ", and undo `aviary desktop enable` (the marked lines in "
+                        + "~/.ssh/config and ~/.aviary/ssh/config)"
                         + ". Run again with --yes.")
                 return ExitStatus.valid
             }
             do {
                 try installer.remove(shells: shells)
+                try DesktopSSHSetup(home: context.homeDirectory).disable()
                 context.print("Removed.")
                 return ExitStatus.valid
             } catch {

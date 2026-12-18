@@ -152,7 +152,7 @@ struct AviaryCommand: ParsableCommand {
             SignInCommand.self, ReferenceCommand.self, ActivityCommand.self,
             NetworkCommand.self, McpCommand.self, MemoryCommand.self, AccessCommand.self,
             CompletionCommand.self, ContainersCommand.self, SSHProxyCommand.self,
-            SSHConfigCommand.self,
+            SSHConfigCommand.self, DesktopCommand.self,
         ])
 }
 

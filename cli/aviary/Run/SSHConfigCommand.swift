@@ -51,17 +51,31 @@ struct SSHConfigCommand: ContextCommand {
 
     func perform(in context: CLIContext, services: RunServices, executable: String?) async -> Int32
     {
+        switch await block(in: context, services: services, executable: executable) {
+        case .success(let text):
+            context.print(text)
+            return ExitStatus.valid
+        case .failure(let status):
+            return status.rawValue
+        }
+    }
+
+    /// The `Host` block as text without its last line break, or the exit status after the
+    /// message is printed. `aviary desktop enable` uses it too, so the block has one builder.
+    func block(
+        in context: CLIContext, services: RunServices, executable: String?
+    ) async -> Result<String, ExitCode> {
         let prefix = "aviary ssh-config: "
         guard SSHProxyCommand.isPlausible(runId) else {
             context.printError(prefix + "that is not a run id")
-            return ExitStatus.usage
+            return .failure(ExitCode(ExitStatus.usage))
         }
         guard let executable, executable.hasPrefix("/"),
             let program = Self.word(executable, quoted: true)
         else {
             context.printError(
                 prefix + "the path of this program cannot be put in an SSH configuration.")
-            return SSHProxyCommand.unavailable
+            return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
         let connection: DaemonConnection
         switch await services.launcher.connect() {
@@ -70,7 +84,7 @@ struct SSHConfigCommand: ContextCommand {
             context.printError(
                 prefix + "the Aviary daemon is not available: "
                     + SafeText.clean(failure.reason, keepNewlines: false))
-            return SSHProxyCommand.unavailable
+            return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
         defer { connection.close() }
         let keyPath: String
@@ -78,14 +92,14 @@ struct SSHConfigCommand: ContextCommand {
             keyPath = try await connection.sshKeyPath()
         } catch let error as AviaryError {
             context.printError(prefix + SafeText.clean(error.description, keepNewlines: false))
-            return SSHProxyCommand.unavailable
+            return .failure(ExitCode(SSHProxyCommand.unavailable))
         } catch {
             context.printError(prefix + "the key of this Mac could not be found.")
-            return SSHProxyCommand.unavailable
+            return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
         guard keyPath.hasPrefix("/"), let identity = Self.word(keyPath, quoted: false) else {
             context.printError(prefix + "the key path cannot be put in an SSH configuration.")
-            return SSHProxyCommand.unavailable
+            return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
         let isDesktop = runId == SSHProxyCommand.desktopTarget
         let host = isDesktop ? "aviary" : "aviary-" + runId
@@ -106,7 +120,6 @@ struct SSHConfigCommand: ContextCommand {
             "    ConnectTimeout 120",
             "    ProxyCommand \(program) ssh-proxy \(runId)",
         ]
-        context.print(lines.joined(separator: "\n"))
-        return ExitStatus.valid
+        return .success(lines.joined(separator: "\n"))
     }
 }

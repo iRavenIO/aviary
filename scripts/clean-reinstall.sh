@@ -287,6 +287,40 @@ for f in "${startup_files[@]}"; do
   rm -f "$f.aviary-tmp-$stamp"
   say "  removed the Aviary block from $f (backup: $f.aviary-backup-$stamp)"
 done
+# `aviary desktop enable` (D7): three marked lines at the top of ~/.ssh/config and the file
+# ~/.aviary/ssh/config. Only those exact three lines go, and only when they stand together.
+ssh_config="$HOME/.ssh/config"
+ssh_begin="# BEGIN Aviary (added by aviary desktop enable)"
+ssh_include="Include ~/.aviary/ssh/config"
+ssh_end="# END Aviary"
+if [ -f "$ssh_config" ] && [ -O "$ssh_config" ] \
+  && [ "$(grep -cxF "$ssh_begin" "$ssh_config")" = 1 ] \
+  && [ "$(grep -cxF "$ssh_end" "$ssh_config")" = 1 ]; then
+  n=$(grep -nxF "$ssh_begin" "$ssh_config" | cut -d: -f1)
+  if [ "$(sed -n "$((n + 1))p" "$ssh_config")" = "$ssh_include" ] \
+    && [ "$(sed -n "$((n + 2))p" "$ssh_config")" = "$ssh_end" ]; then
+    if [ "$dry" = yes ]; then
+      say "  would remove the Aviary lines from $ssh_config"
+    else
+      cp -p "$ssh_config" "$ssh_config.aviary-backup-$stamp"
+      sed "${n},$((n + 2))d" "$ssh_config.aviary-backup-$stamp" > "$ssh_config.aviary-tmp-$stamp"
+      cat "$ssh_config.aviary-tmp-$stamp" > "$ssh_config"
+      rm -f "$ssh_config.aviary-tmp-$stamp"
+      say "  removed the Aviary lines from $ssh_config (backup: $ssh_config.aviary-backup-$stamp)"
+    fi
+  else
+    say "  left $ssh_config: the Aviary marker is not a whole block; remove it by hand"
+  fi
+fi
+if [ -e "$config_real/ssh/config" ] || [ -L "$config_real/ssh/config" ]; then
+  if [ "$dry" = yes ]; then
+    say "  would remove $config_real/ssh/config"
+  else
+    rm -f -- "$config_real/ssh/config"
+    rmdir "$config_real/ssh" 2>/dev/null || true
+    say "  removed $config_real/ssh/config"
+  fi
+fi
 if [ "$all" = no ]; then
   for path in "$config_real" "$data_real"; do
     if [ -e "$path" ]; then say "  left $path (use --all to remove it)"; fi

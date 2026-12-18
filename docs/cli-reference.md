@@ -47,6 +47,7 @@ SUBCOMMANDS:
   containers              List the containers of a run, or print a container's log.
   ssh-proxy               Connect standard input and output to the SSH gate of a run.
   ssh-config              Print the SSH configuration block for a run.
+  desktop                 Let Claude Desktop reach your Aviary Desktop run over SSH.
 
   See 'aviary help <subcommand>' for detailed help.
 ```
@@ -1330,6 +1331,66 @@ USAGE: aviary ssh-config <run>
 ARGUMENTS:
   <run>                   The id of the run, as `aviary ps` shows it, or `desktop` for your Desktop
                           run.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary desktop
+
+```text
+OVERVIEW: Let Claude Desktop reach your Aviary Desktop run over SSH.
+
+`enable` writes ~/.aviary/ssh/config and adds three marked lines at the top of ~/.ssh/config that
+include it. `disable` removes those lines and that file, and nothing else. Nothing changes until
+you run `enable`.
+
+USAGE: aviary desktop <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  enable                  Add the host "aviary" to your SSH configuration.
+  disable                 Remove the host "aviary" from your SSH configuration.
+  status                  Say whether the host "aviary" is set up.
+
+  See 'aviary help desktop <subcommand>' for detailed help.
+```
+
+## aviary desktop enable
+
+```text
+OVERVIEW: Add the host "aviary" to your SSH configuration.
+
+USAGE: aviary desktop enable [--yes]
+
+OPTIONS:
+  --yes                   Do not ask. Needed when there is no terminal.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary desktop disable
+
+```text
+OVERVIEW: Remove the host "aviary" from your SSH configuration.
+
+USAGE: aviary desktop disable
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary desktop status
+
+```text
+OVERVIEW: Say whether the host "aviary" is set up.
+
+USAGE: aviary desktop status
 
 OPTIONS:
   --version               Show the version.
