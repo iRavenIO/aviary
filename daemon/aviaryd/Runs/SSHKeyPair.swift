@@ -47,6 +47,13 @@ public struct SSHKeyPair: Sendable {
         return try readPublicKey()
     }
 
+    /// The private key's path, after the pair is made when it was missing (desktop SSH plan,
+    /// D4). The checks of `publicKey()` apply; the key's bytes are not read out.
+    public func privateKeyPathMakingPair() throws(AviaryError) -> String {
+        _ = try publicKey()
+        return privateKeyPath
+    }
+
     // MARK: Checks
 
     private func refuse(_ what: String) -> AviaryError {

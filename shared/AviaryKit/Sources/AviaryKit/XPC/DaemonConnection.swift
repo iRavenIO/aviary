@@ -163,6 +163,17 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The path of the person's private SSH key (desktop SSH plan, D4). The daemon makes the
+    /// pair first when it is missing.
+    public func sshKeyPath() async throws -> String {
+        let reply: SSHKeyPathReply = try await call { proxy, call in
+            proxy.sshKeyPath { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+        return reply.path
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

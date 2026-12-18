@@ -714,6 +714,9 @@ enum LiveServeServices {
                 await live.close()
             })
         services.goldenImages = goldenImages
+        services.sshKeyPath = { () throws(AviaryError) -> String in
+            try sshKeys.privateKeyPathMakingPair()
+        }
         // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
         services.accessRequests = access
         // Next version plan, E6: "Take the Mac's" on the run's live Mac sync.

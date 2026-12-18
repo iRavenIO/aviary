@@ -135,4 +135,30 @@ import Testing
         _ = try SSHKeyPair(dataRoot: root, generate: fake(Counter())).publicKey()
         #expect(mode(root + "/ssh") == 0o700)
     }
+
+    /// Desktop SSH plan, D4: the private path is given after the pair is made, and only that.
+    @Test func thePrivatePathIsGivenAfterThePairIsMade() throws {
+        let root = temp()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let counter = Counter()
+        let pair = SSHKeyPair(dataRoot: root, generate: fake(counter))
+        let path = try pair.privateKeyPathMakingPair()
+        #expect(path == root + "/ssh/id_ed25519")
+        #expect(FileManager.default.fileExists(atPath: path + ".pub"))
+        #expect(mode(path) == 0o600)
+        #expect(try pair.privateKeyPathMakingPair() == path)
+        #expect(counter.made.withLock { $0 } == 1)
+    }
+
+    /// Security negative: no path is given from a folder that is a symlink.
+    @Test func noPathComesFromASymlinkedFolder() throws {
+        let other = temp()
+        defer { try? FileManager.default.removeItem(atPath: other) }
+        try FileManager.default.createDirectory(
+            atPath: other + "/real", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: other + "/ssh", withDestinationPath: other + "/real")
+        let linked = SSHKeyPair(dataRoot: other, generate: fake(Counter()))
+        #expect(throws: AviaryError.self) { _ = try linked.privateKeyPathMakingPair() }
+    }
 }

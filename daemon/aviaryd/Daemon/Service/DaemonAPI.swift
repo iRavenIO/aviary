@@ -316,6 +316,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// Desktop SSH plan, D4: the path of the person's private key; the pair is made first when
+    /// it is missing. Only the path leaves the daemon, never a key byte.
+    func sshKeyPath(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> SSHKeyPathReply in
+            SSHKeyPathReply(path: try services.sshKeyPath())
+        }
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in

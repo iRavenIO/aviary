@@ -85,6 +85,11 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
+    func sshKeyPath(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(
+            try! XPCEnvelope.encode(SSHKeyPathReply(path: "/tmp/aviary-test/ssh/id_ed25519")), nil)
+    }
+
     func openSSH(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         guard runId == "run-1" else {
             let r = XPCEnvelope.reply(
@@ -790,6 +795,17 @@ final class XPCRunTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as? AviaryError)?.code, .invalidState)
         }
+    }
+
+    /// Desktop SSH plan, D4: sshKeyPath carries the path of the key.
+    func testSSHKeyPathCarriesThePath() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let path = try await connection.sshKeyPath()
+        XCTAssertEqual(path, "/tmp/aviary-test/ssh/id_ed25519")
     }
 
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.

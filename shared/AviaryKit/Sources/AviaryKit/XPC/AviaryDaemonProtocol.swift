@@ -114,6 +114,11 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ connection: FileHandle?, _ error: Data?) -> Void
     )
 
+    /// `sshKeyPath() -> SSHKeyPathReply` (desktop SSH plan, D4, protocol 45): the path of the
+    /// person's private SSH key for the SSH gate. The daemon makes the pair when it is missing.
+    /// `aviary ssh-config` prints the path; no key byte crosses this call.
+    func sshKeyPath(reply: @escaping @Sendable (_ path: Data?, _ error: Data?) -> Void)
+
     /// `stopRun(runId) -> RunSummary`.
     func stopRun(
         runId: String,

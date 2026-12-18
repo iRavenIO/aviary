@@ -455,6 +455,11 @@ struct ServeServices: Sendable {
     var runs: any RunControlling
     var reader: any RunReading
     var config: ConfigStore
+    /// The path of the person's private SSH key, made when missing (desktop SSH plan, D4). The
+    /// default answers "not available".
+    var sshKeyPath: @Sendable () throws(AviaryError) -> String = {
+        throw AviaryError(.internal, message: "The SSH key is not available.")
+    }
     /// `effectiveConfig(projectId, agentId)` as the JSON of the effective configuration.
     var effectiveConfig:
         @Sendable (_ projectId: String, _ agentId: String) async throws(AviaryError)
