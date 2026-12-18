@@ -563,6 +563,7 @@ public actor GuestChannels {
     private var bulkGeneration = 0
     /// The shell connections on port 1019 (ruling J2), at most `ShellLimits.perRun`.
     private let shells = GuestShellConnections()
+    private let sshConnections = GuestShellConnections()
 
     public init(
         connector: any GuestConnector,
@@ -598,6 +599,7 @@ public actor GuestChannels {
         closed = true
         endBulk()
         shells.closeAll()
+        sshConnections.closeAll()
         for connection in connections.values { connection.close() }
         for task in tasks { task.cancel() }
         ackTask?.cancel()
@@ -758,6 +760,39 @@ public actor GuestChannels {
             tracked.close()
             throw AviaryError(
                 .invalidState, message: "The shell terminal could not be opened: \(error.message)")
+        }
+        return tracked
+    }
+
+    /// Opens one connection to the SSH gate: a new connection on port 1017. There is no frame
+    /// protocol: the bytes on it are SSH, and the caller owns the connection and relays it. Its
+    /// `close()` frees the slot, and `close()` of the channels closes every one. A run VM whose
+    /// guest said hello with protocol 12 or later only (desktop SSH plan, D3a).
+    public func openSSH() async throws(AviaryError) -> any GuestConnection {
+        guard kind == .run else {
+            throw AviaryError(.invalidState, message: "Only a run VM has an SSH gate.")
+        }
+        if let error = unavailable() { throw error }
+        guard helloOnControl, connections[.control] != nil, let hello = lastHello else {
+            throw AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
+        }
+        // A guest before protocol 12 does not listen on port 1017.
+        guard hello.protocolNumber >= GuestProtocol.firstSSHProtocol else {
+            throw AviaryError(.invalidState, message: GuestProtocol.noSSHMessage)
+        }
+        let slot = try sshConnections.take()
+        let connection: any GuestConnection
+        do {
+            connection = try await connector.connect(to: .ssh)
+        } catch {
+            sshConnections.slots.giveBack(slot)
+            throw AviaryError(
+                .invalidState, message: "The SSH gate could not be opened: \(error.message)")
+        }
+        guard !closed, let tracked = sshConnections.admit(slot, connection) else {
+            connection.close()
+            sshConnections.slots.giveBack(slot)
+            throw AviaryError(.invalidState, message: "The guest channels are closed.")
         }
         return tracked
     }
@@ -1197,6 +1232,9 @@ public actor GuestChannels {
         case .forward:
             // A forwarded connection is read by its own `PortRelay`, never here.
             throw Self.refusal(port, "a forward frame outside a connection the host opened")
+        case .ssh:
+            // The gate's connection carries raw SSH bytes and is read by its own relay.
+            throw Self.refusal(port, "an ssh frame outside a connection the host opened")
         }
     }
 

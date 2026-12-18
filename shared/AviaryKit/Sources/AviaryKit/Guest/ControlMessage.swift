@@ -70,6 +70,14 @@ public enum GuestProtocol {
     /// The first protocol with Direct mount and `protectedPaths` (shared folder plan, W1).
     public static let firstDirectProtocol = 11
 
+    /// The first protocol with the SSH gate: vsock port 1017 and `ssh` in `configureRun`
+    /// (desktop SSH plan, D1).
+    public static let firstSSHProtocol = 12
+
+    /// The words for a guest older than the SSH gate.
+    public static let noSSHMessage =
+        "The run's guest does not have the SSH gate; update Aviary's base image."
+
     /// The first protocol with the image session (premium plan E, section 1.11).
     public static let firstImageSessionProtocol = 7
 
@@ -860,6 +868,19 @@ public struct RunContextFile: Sendable, Equatable, Hashable {
 }
 
 /// `configureRun`, the first message to a run VM (spec 14.3, 14.5; plan section 3).
+/// The SSH gate of a run (desktop SSH plan, D1): the one public key the guest accepts.
+public struct ConfigureRunSSH: Sendable, Equatable, Hashable {
+    /// One OpenSSH public key line, `ssh-ed25519 ...`.
+    public var authorizedKey: String
+
+    /// The key must start with this.
+    public static let keyPrefix = "ssh-ed25519 "
+    /// The longest key, in bytes.
+    public static let maxKeyBytes = 512
+
+    public init(authorizedKey: String) { self.authorizedKey = authorizedKey }
+}
+
 public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The value `shareTag` must have.
     public static let shareTagValue = "share"
@@ -902,6 +923,9 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// read-only (shared folder plan, section 3). Only with `filesystemMode` `direct`; on the
     /// wire only when not empty (guest protocol 11).
     public var protectedPaths: [String]
+    /// The SSH gate of the run (desktop SSH plan, D3a). On the wire only when set (guest
+    /// protocol 12).
+    public var ssh: ConfigureRunSSH?
 
     /// At most this many protected paths (shared folder plan, W1).
     public static let maxProtectedPaths = 64
@@ -979,8 +1003,10 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         argv: [String], caCertificate: String, vmLocalFolders: [String],
         homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = [],
         forwardPorts: [Int] = [], systemFiles: [RunSystemFile] = [],
-        contextFiles: [RunContextFile] = [], protectedPaths: [String] = []
+        contextFiles: [RunContextFile] = [], protectedPaths: [String] = [],
+        ssh: ConfigureRunSSH? = nil
     ) {
+        self.ssh = ssh
         self.protectedPaths = protectedPaths
         self.forwardPorts = forwardPorts
         self.systemFiles = systemFiles
@@ -1666,6 +1692,8 @@ extension HostControlMessage: GuestWireMessage {
             let hasContext = members["contextFiles"] != nil
             if hasContext { keys.insert("contextFiles") }
             // Protocol 11: `protectedPaths` is present only when not empty.
+            let hasSSH = members["ssh"] != nil
+            if hasSSH { keys.insert("ssh") }
             let hasProtected = members["protectedPaths"] != nil
             if hasProtected { keys.insert("protectedPaths") }
             let f = try WireFields(members, type, keys: keys)
@@ -1697,6 +1725,11 @@ extension HostControlMessage: GuestWireMessage {
                 throw GuestWireError.message(type, "\"forwardPorts\" is present but empty")
             }
             let user = try f.object("guestUser", keys: ["name", "uid", "gid", "home"])
+            var ssh: ConfigureRunSSH?
+            if hasSSH {
+                let g = try f.object("ssh", keys: ["authorizedKey"])
+                ssh = ConfigureRunSSH(authorizedKey: try g.string("authorizedKey"))
+            }
             message = .configureRun(
                 ConfigureRun(
                     runId: try f.string("runId"),
@@ -1717,7 +1750,7 @@ extension HostControlMessage: GuestWireMessage {
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
                     persist: try f.strings("persist", limit: BulkLimits.persistEntries),
                     volumes: volumes, forwardPorts: forwardPorts, systemFiles: systemFiles,
-                    contextFiles: contextFiles, protectedPaths: protectedPaths))
+                    contextFiles: contextFiles, protectedPaths: protectedPaths, ssh: ssh))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -1834,6 +1867,9 @@ extension HostControlMessage: GuestWireMessage {
                             "data": .string(Data($0.data).base64EncodedString()),
                         ])
                     })
+            }
+            if let ssh = run.ssh {
+                members["ssh"] = .object(["authorizedKey": .string(ssh.authorizedKey)])
             }
             if !run.protectedPaths.isEmpty {
                 members["protectedPaths"] = .array(run.protectedPaths.map { .string($0) })
@@ -2735,6 +2771,19 @@ struct WireCheck {
         try systemFiles(run.systemFiles)
         try contextFiles(run.contextFiles)
         try protectedPaths(run)
+        try ssh(run.ssh)
+    }
+
+    /// The `ssh` of `configureRun` (desktop SSH plan, D1): one line, an `ssh-ed25519` key, at
+    /// most `ConfigureRunSSH.maxKeyBytes`, no control character.
+    func ssh(_ ssh: ConfigureRunSSH?) throws(AviaryError) {
+        guard let ssh else { return }
+        try string(ssh.authorizedKey, "ssh authorizedKey", .singleLine, ConfigureRunSSH.maxKeyBytes)
+        guard ssh.authorizedKey.hasPrefix(ConfigureRunSSH.keyPrefix),
+            ssh.authorizedKey.utf8.count > ConfigureRunSSH.keyPrefix.utf8.count
+        else {
+            throw GuestWireError.message(context, "\"ssh authorizedKey\" is not an ssh-ed25519 key")
+        }
     }
 
     /// The `protectedPaths` of `configureRun` (shared folder plan, W1): only with

@@ -21,6 +21,10 @@ public enum GuestPort: UInt32, Sendable, CaseIterable, Hashable {
     /// requires. The host connects to it only for a guest that said it speaks protocol 5 or
     /// later.
     case forward = 1018
+    /// The SSH gate (desktop SSH plan, D1, protocol 12): each host connection is one `sshd -i`,
+    /// raw SSH bytes with no frames. The host connects to it only for a guest that said it
+    /// speaks protocol 12 or later.
+    case ssh = 1017
 
     /// The first port an unprivileged guest process may bind. Every guest port is below it.
     public static let firstUnprivilegedPort: UInt32 = 1024

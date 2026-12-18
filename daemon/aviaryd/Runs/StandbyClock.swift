@@ -39,6 +39,8 @@ public final class StandbyClock: Sendable {
         case changeSet
         /// A shell terminal is open (ruling J2). A Pause by hand still puts the run on standby.
         case shell
+        /// A connection to the SSH gate is open (desktop SSH plan, D3a).
+        case ssh
     }
 
     private struct State {

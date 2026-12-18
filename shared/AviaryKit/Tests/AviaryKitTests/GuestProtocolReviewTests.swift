@@ -41,12 +41,12 @@ import Testing
 
     @Test func everyGuestPortIsPrivileged() {
         // Ruling J1 adds the shell port 1019 and ruling M1 the forward port 1018, below 1024
-        // like the others.
+        // like the others, and the SSH gate 1017 (protocol 12).
         let ports = GuestPort.allCases.map(\.rawValue)
-        #expect(Set(ports).count == 6)
+        #expect(Set(ports).count == 7)
         #expect(ports.allSatisfy { $0 < GuestPort.firstUnprivilegedPort })
         #expect(GuestPort.firstUnprivilegedPort == 1024)
-        #expect(Set(ports) == [1018, 1019, 1020, 1021, 1022, 1023])
+        #expect(Set(ports) == [1017, 1018, 1019, 1020, 1021, 1022, 1023])
         #expect(GuestProtocol.firstShellProtocol == 3)
     }
 

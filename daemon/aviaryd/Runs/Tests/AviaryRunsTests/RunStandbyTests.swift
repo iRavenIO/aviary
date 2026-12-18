@@ -133,7 +133,7 @@ private final class Counter: Sendable {
         #expect(await until { fired.count == 1 })
     }
 
-    @Test(arguments: [StandbyClock.Block.exchange, .checkpoint, .changeSet])
+    @Test(arguments: [StandbyClock.Block.exchange, .checkpoint, .changeSet, .ssh])
     func aBlockKeepsTheRunAwake(_ block: StandbyClock.Block) async {
         let (time, clock, fired) = make()
         defer { clock.end() }
