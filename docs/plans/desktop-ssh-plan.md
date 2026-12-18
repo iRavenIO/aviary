@@ -177,6 +177,24 @@ Builders follow `docs/plans/builder-rules.md`. Each task names its files; one ow
   see it in the run's trace).
 - `docs/HANDOVER.md`: state and resume point.
 
+### D7: Aviary in Desktop's "Runs on" list by default (owner, 18 December 2026)
+
+The owner wants Aviary set up by the install, so a person never edits SSH files: Claude Desktop's
+"Runs on" menu (Local, Cloud, Add SSH connection, Other machines) shows Aviary next to Local,
+ready to pick, and the person can make it the default.
+
+- The installer (and the app at first start) writes `~/.aviary/ssh/config` with the Aviary
+  hosts and adds one line `Include ~/.aviary/ssh/config` at the top of `~/.ssh/config`, marked,
+  removed by the uninstaller. It asks once before it changes `~/.ssh/config`.
+- One host per project (`aviary-<project>`), so Desktop's folder choice maps to an Aviary
+  project; the `ProxyCommand` starts the project's run when none is running (`aviary ssh-proxy
+  --project <id>`), and an SSH connection keeps the run awake (see 7, finding F1).
+- Desktop keeps its saved SSH connections in its own settings. Whether Aviary can add a saved
+  connection there, or only the person can (Add SSH connection, one host name), is checked in
+  SD-1. Aviary does not write Desktop's private files unless Desktop documents them.
+- The app shows a one-line step: "In Claude Desktop: Runs on > Add SSH connection > aviary-<project>"
+  with a Copy button, until Desktop lists it.
+
 ## 6. Security review
 
 Independent review before commit, as the project rules require, of D1 (the guest gate and the
@@ -189,7 +207,14 @@ sshd config), D3 (the XPC call, the keys) and D4. Points to check:
 
 ## 7. Spike results
 
-Not run yet.
+- 18 December 2026, scenario `sd1-desktop-ssh` passed: `openssh-server` 1:9.6p1 installed in a
+  run by a root request; from the Mac, through `aviary run -p <port>:22`: key login, SFTP put and
+  get, password login refused. Mac client OpenSSH 10.5p1.
+- F1: a run goes on standby after 60 s with no terminal input or output (`StandbyClock`,
+  `idleLimit`); standby closes the forwarded ports, and a forwarded connection is no activity.
+  So an idle run refuses Desktop's connection. D3 must wake the run on a connection and count
+  SSH traffic as activity.
+- The Desktop part (where its sign-in is written, the hosts it reaches) is not done yet.
 
 ## 8. Cost
 
