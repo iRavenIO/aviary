@@ -192,13 +192,36 @@ type protection struct {
 	entries map[string]string // entry -> object, both relative
 	active  map[string]bool   // objects bound read-only now
 	skipped []notProtected
+	// viewsReady is set once the views were made private; bound holds the
+	// folders bound onto themselves (relative), so a later pass never binds
+	// one again on top of the binds below it (desktop SSH plan, D5b).
+	viewsReady bool
+	bound      map[string]bool
+	// scan is the scan of a run of several roots that made this protection
+	// (the first root's); nil otherwise.
+	scan *rootScan
 }
 
 // protectPaths protects the entries in each view (see the top of this file).
 // The first view is the project path, where the entries are resolved. A
 // failed mount is an error: the run must not start half protected.
 func protectPaths(h Host, p Protector, views []string, entries []string) (*protection, error) {
-	pr := &protection{p: p, views: views, entries: map[string]string{}, active: map[string]bool{}}
+	pr := &protection{p: p, views: views, entries: map[string]string{}, active: map[string]bool{},
+		bound: map[string]bool{}}
+	if err := pr.extend(h, entries); err != nil {
+		return nil, err
+	}
+	return pr, nil
+}
+
+// extend protects further entries, as protectPaths does for the first ones. A
+// view already private is not made private again, and an entry or folder
+// already protected is not bound again: a new bind onto a folder would hide
+// the binds below it.
+func (pr *protection) extend(h Host, entries []string) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	p, views := pr.p, pr.views
 	var objs []string
 	for _, e := range entries {
 		// A link at or above the entry cannot be pinned (a bind mount follows
@@ -206,27 +229,27 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 		// is reported, not protected (review S1).
 		obj, reason, err := resolveProtected(p, views[0], e, false)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if reason != "" {
 			pr.skipped = append(pr.skipped, notProtected{entry: e, reason: reason})
 			continue
 		}
 		pr.entries[e] = obj
-		if !slices.Contains(objs, obj) {
+		if !slices.Contains(objs, obj) && !pr.active[obj] && !pr.coversActive(obj) {
 			objs = append(objs, obj)
 		}
 		// A link inside a protected folder (a hook that links to a script in
 		// the project) makes its target run: protect the target too, or
 		// report it (review S1).
 		for _, t := range pr.linkTargets(views[0], obj) {
-			if !slices.Contains(objs, t) {
+			if !slices.Contains(objs, t) && !pr.active[t] && !pr.coversActive(t) {
 				objs = append(objs, t)
 			}
 		}
 	}
 	if len(objs) == 0 {
-		return pr, nil
+		return nil
 	}
 	// Shallowest first, so a deeper object is bound on top of a shallower
 	// one and stays visible.
@@ -234,7 +257,7 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 	var ancestors []string
 	for _, o := range objs {
 		for _, a := range ancestorsOf(o) {
-			if !slices.Contains(ancestors, a) {
+			if !slices.Contains(ancestors, a) && !pr.bound[a] {
 				ancestors = append(ancestors, a)
 			}
 		}
@@ -245,31 +268,48 @@ func protectPaths(h Host, p Protector, views []string, entries []string) (*prote
 		// the workspace folder of the share is not, so it is bound onto
 		// itself first: MS_PRIVATE on a folder that is not a mount point
 		// fails with EINVAL (seen in the w-direct scenario).
-		if i > 0 {
-			if err := h.Bind(v, v); err != nil {
-				return nil, fmt.Errorf("bind %s onto itself: %w", v, err)
+		if !pr.viewsReady {
+			if i > 0 {
+				if err := h.Bind(v, v); err != nil {
+					return fmt.Errorf("bind %s onto itself: %w", v, err)
+				}
 			}
-		}
-		if err := p.MakePrivate(v); err != nil {
-			return nil, fmt.Errorf("make %s a private mount: %w", v, err)
+			if err := p.MakePrivate(v); err != nil {
+				return fmt.Errorf("make %s a private mount: %w", v, err)
+			}
 		}
 		for _, a := range ancestors {
 			t := path.Join(v, a)
 			if err := h.Bind(t, t); err != nil {
-				return nil, fmt.Errorf("bind %s onto itself: %w", t, err)
+				return fmt.Errorf("bind %s onto itself: %w", t, err)
 			}
 		}
 		for _, o := range objs {
 			t := path.Join(v, o)
 			if err := p.BindReadOnly(t, t); err != nil {
-				return nil, fmt.Errorf("make %s read-only: %w", t, err)
+				return fmt.Errorf("make %s read-only: %w", t, err)
 			}
 		}
+	}
+	pr.viewsReady = true
+	for _, a := range ancestors {
+		pr.bound[a] = true
 	}
 	for _, o := range objs {
 		pr.active[o] = true
 	}
-	return pr, nil
+	return nil
+}
+
+// coversActive reports whether a protected object lies below obj: a bind onto
+// obj would hide it.
+func (pr *protection) coversActive(obj string) bool {
+	for a := range pr.active {
+		if strings.HasPrefix(a, obj+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // linkTargets returns the objects that the links directly inside the

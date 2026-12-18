@@ -103,3 +103,12 @@ func (h osHost) BindLocal(root, rel string, create bool, local string, uid, gid 
 	}
 	return h.Bind(local, fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
 }
+
+// MountPoints implements MountLister, from /proc/self/mountinfo.
+func (osHost) MountPoints() (map[string]bool, error) {
+	data, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	return parseMountPoints(string(data)), nil
+}

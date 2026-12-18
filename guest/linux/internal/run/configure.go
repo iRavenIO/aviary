@@ -304,6 +304,9 @@ func setUpDirect(h Host, m proto.ConfigureRun, log func(string, ...any)) (*prote
 	if err := h.Mount(m.ShareTag, ShareMount, VirtiofsType, ShareFlags); err != nil {
 		return nil, fmt.Errorf("mount the share: %w", err)
 	}
+	if len(m.DirectRoots) > 0 {
+		return setUpDirectRoots(h, m, log)
+	}
 	workspace := path.Join(ShareMount, m.WorkspaceSubpath)
 	if err := h.MkdirAll(m.MountPath, 0o755); err != nil {
 		return nil, fmt.Errorf("make %s: %w", m.MountPath, err)
@@ -383,6 +386,113 @@ func setUpIsolated(h Host, m proto.ConfigureRun, log func(string, ...any)) error
 		}
 		log("VM-local folder %s bound", t.rel)
 		n++
+	}
+	return nil
+}
+
+// setUpDirectRoots is the file system part of a Direct mount run of several
+// roots (desktop SSH plan, D5b): each share folder root<N> is bound read-write
+// onto its Mac path, in order, as the workspace is bound in setUpDirect. The
+// share is mounted already. A mount path that is a link, or a folder that is
+// not empty, is refused: the bind would hide what the image holds there. On a
+// failure the roots bound so far are taken off again. The read-only binds of
+// the protected paths are made by the scan (protectscan.go), here once, before
+// the agent starts, and then on a timer. The returned protection is the first
+// root's, which the access requests use.
+func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*protection, error) {
+	p, ok := h.(Protector)
+	if !ok {
+		return nil, errors.New("this guest cannot bind several Mac folders")
+	}
+	// The message was checked already; checked again here, where the mounts
+	// are made, so no mount ever covers the system.
+	if len(m.DirectRoots) > proto.MaxDirectRoots {
+		return nil, errors.New("too many Mac folders")
+	}
+	for i, r := range m.DirectRoots {
+		if r.Subpath != proto.DirectRootSubpath(i) {
+			return nil, fmt.Errorf("the Mac folder %s has the sub-folder %q", r.MountPath, r.Subpath)
+		}
+		if path.Clean(r.MountPath) != r.MountPath || !path.IsAbs(r.MountPath) ||
+			!strings.HasPrefix(r.MountPath, proto.DirectRootsBase) || len(r.MountPath) <= len(proto.DirectRootsBase) {
+			return nil, fmt.Errorf("the Mac folder %s is not a clean path below /Users/", r.MountPath)
+		}
+		if err := checkMountPath(r.MountPath, m.GuestUser.Home); err != nil {
+			return nil, err
+		}
+		for _, o := range m.DirectRoots[:i] {
+			if proto.Overlaps(r.MountPath, o.MountPath) {
+				return nil, fmt.Errorf("the Mac folders %s and %s overlap", o.MountPath, r.MountPath)
+			}
+		}
+	}
+	for _, r := range m.DirectRoots {
+		if err := checkFreeMountPoint(h, p, r.MountPath); err != nil {
+			return nil, err
+		}
+	}
+	var bound []string
+	undo := func() {
+		for i := len(bound) - 1; i >= 0; i-- {
+			_ = p.Unmount(bound[i])
+		}
+	}
+	for _, r := range m.DirectRoots {
+		source := path.Join(ShareMount, r.Subpath)
+		isDir, err := h.IsDir(source)
+		if err != nil || !isDir {
+			undo()
+			return nil, fmt.Errorf("the Mac folder %s is not a folder in the share (%s)", r.MountPath, source)
+		}
+		if err := h.MkdirAll(r.MountPath, 0o755); err != nil {
+			undo()
+			return nil, fmt.Errorf("make %s: %w", r.MountPath, err)
+		}
+		if err := h.Bind(source, r.MountPath); err != nil {
+			undo()
+			return nil, fmt.Errorf("bind the Mac folder onto %s: %w", r.MountPath, err)
+		}
+		bound = append(bound, r.MountPath)
+	}
+	if len(m.ProtectedPaths) == 0 {
+		return nil, nil
+	}
+	scan, err := newRootScan(h, p, m, log)
+	if err != nil {
+		undo()
+		return nil, err
+	}
+	if err := scan.pass(); err != nil {
+		undo()
+		return nil, err
+	}
+	scan.roots[0].pr.scan = scan
+	return scan.roots[0].pr, nil
+}
+
+// checkFreeMountPoint refuses a mount path that is a link, or that exists as
+// a folder that is not empty (or is not a folder). A path that does not exist
+// is free; its parents are made root-owned later.
+func checkFreeMountPoint(h Host, p Protector, mountPath string) error {
+	kind, err := p.Lookup(mountPath)
+	if err != nil {
+		return fmt.Errorf("look at %s: %w", mountPath, err)
+	}
+	switch kind {
+	case pathMissing:
+		return nil
+	case pathFolder:
+	case pathLink:
+		return fmt.Errorf("the Mac folder's path %s is a link in the guest", mountPath)
+	default:
+		return fmt.Errorf("the Mac folder's path %s is not a folder in the guest", mountPath)
+	}
+	entries, err := h.ReadDir(mountPath)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", mountPath, err)
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("the Mac folder's path %s is a folder in the guest that is not empty", mountPath)
 	}
 	return nil
 }

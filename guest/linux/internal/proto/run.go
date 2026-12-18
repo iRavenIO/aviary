@@ -169,6 +169,27 @@ type ConfigureRun struct {
 	// SSH switches on the SSH gate (desktop SSH plan, D1). On the wire only
 	// when set (protocol 12).
 	SSH *SSHConfig `json:"ssh,omitempty"`
+	// DirectRoots are the Mac folders of a Direct mount run of several roots
+	// (desktop SSH plan, D5a), each bound at its own Mac path. Only with
+	// FilesystemModeDirect; MountPath is the first root's. On the wire only
+	// when not empty (protocol 12).
+	DirectRoots []DirectRoot
+}
+
+// MaxDirectRoots is the most Direct mount roots a run has.
+const MaxDirectRoots = 32
+
+// DirectRootsBase is the folder every Direct mount root of several lies below.
+const DirectRootsBase = "/Users/"
+
+// DirectRootSubpath is the share's sub-folder of the root at index (from 0).
+func DirectRootSubpath(index int) string { return fmt.Sprintf("root%d", index) }
+
+// DirectRoot is one Mac folder of a multi-root Direct mount run: the share's
+// sub-folder root<N> and the guest path it is bound onto, read-write.
+type DirectRoot struct {
+	Subpath   string
+	MountPath string
 }
 
 // MaxForwardPorts is the most forwarded ports a run has (ruling M1).
@@ -480,6 +501,16 @@ func (m ConfigureRun) members() map[string]value {
 	if len(m.ProtectedPaths) > 0 {
 		out["protectedPaths"] = stringsValue(m.ProtectedPaths)
 	}
+	if len(m.DirectRoots) > 0 {
+		list := make([]value, 0, len(m.DirectRoots))
+		for _, r := range m.DirectRoots {
+			list = append(list, objectValue(map[string]value{
+				"subpath":   stringValue(r.Subpath),
+				"mountPath": stringValue(r.MountPath),
+			}))
+		}
+		out["directRoots"] = arrayValue(list)
+	}
 	if m.SSH != nil {
 		out["ssh"] = objectValue(map[string]value{"authorizedKey": stringValue(m.SSH.AuthorizedKey)})
 	}
@@ -569,7 +600,7 @@ func (m ConfigureRun) Validate() error {
 	// A prefix by whole components: /a/bc is not below /a/b.
 	root := strings.Split(m.MountPath[1:], "/")
 	work := strings.Split(m.WorkingFolder[1:], "/")
-	if len(work) < len(root) || !slices.Equal(work[:len(root)], root) {
+	if len(m.DirectRoots) == 0 && (len(work) < len(root) || !slices.Equal(work[:len(root)], root)) {
 		return refuse(c.context, `"workingFolder" is not the mount path or below it`)
 	}
 	if err := c.count(len(m.Environment), "environment", EnvironmentEntries); err != nil {
@@ -640,7 +671,57 @@ func (m ConfigureRun) Validate() error {
 			return err
 		}
 	}
+	if err := m.validateDirectRoots(c); err != nil {
+		return err
+	}
 	return m.validateProtectedPaths(c)
+}
+
+// validateDirectRoots checks the directRoots (desktop SSH plan, D5a): only
+// with FilesystemModeDirect and no volumes; at most MaxDirectRoots; entry n
+// (from 0) has the sub-folder root<n> and a clean absolute path below
+// /Users/; none overlaps another; the first is MountPath; the working folder
+// is in one of them.
+func (m ConfigureRun) validateDirectRoots(c check) error {
+	roots := m.DirectRoots
+	if len(roots) == 0 {
+		return nil
+	}
+	if m.FilesystemMode != FilesystemModeDirect {
+		return refuse(c.context, `"directRoots" is set for a run that is not direct`)
+	}
+	if len(m.Volumes) > 0 {
+		return refuse(c.context, `"directRoots" and "volumes" are both set`)
+	}
+	if err := c.count(len(roots), "directRoots", MaxDirectRoots); err != nil {
+		return err
+	}
+	for i, r := range roots {
+		if r.Subpath != DirectRootSubpath(i) {
+			return refuse(c.context, `"directRoots" entry %d has the sub-folder %s, not %s`,
+				i+1, quoted(r.Subpath), quoted(DirectRootSubpath(i)))
+		}
+		if err := c.str(r.MountPath, "directRoots", cleanAbsolutePath, PathBytes, false); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(r.MountPath, DirectRootsBase) || len(r.MountPath) <= len(DirectRootsBase) {
+			return refuse(c.context, `a "directRoots" mount path is not below "/Users/"`)
+		}
+		for _, o := range roots[:i] {
+			if Overlaps(r.MountPath, o.MountPath) {
+				return refuse(c.context, `two "directRoots" mount paths overlap`)
+			}
+		}
+	}
+	if roots[0].MountPath != m.MountPath {
+		return refuse(c.context, `"mountPath" is not the first of "directRoots"`)
+	}
+	for _, r := range roots {
+		if within(m.WorkingFolder, r.MountPath) {
+			return nil
+		}
+	}
+	return refuse(c.context, `"workingFolder" is not in any of "directRoots"`)
 }
 
 // validateProtectedPaths checks the protected paths (shared folder plan,
@@ -1007,6 +1088,10 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	if hasSSH {
 		keys = append(keys, "ssh")
 	}
+	_, hasRoots := members["directRoots"]
+	if hasRoots {
+		keys = append(keys, "directRoots")
+	}
 	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
@@ -1067,7 +1152,24 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 			}
 		}
 	}
+	if hasRoots {
+		m.DirectRoots = f.directRoots("directRoots", MaxDirectRoots)
+		if f.err == nil && len(m.DirectRoots) == 0 {
+			f.err = refuse(typ, `"directRoots" is present but empty`)
+		}
+	}
 	return m, f.err
+}
+
+func (f *fields) directRoots(key string, limit int) []DirectRoot {
+	out := []DirectRoot{}
+	f.objects(key, limit, []string{"subpath", "mountPath"}, func(g *fields) {
+		out = append(out, DirectRoot{Subpath: g.string("subpath"), MountPath: g.string("mountPath")})
+	})
+	if f.err != nil {
+		return nil
+	}
+	return out
 }
 
 func (f *fields) systemFiles(key string, limit int) []SystemFile {

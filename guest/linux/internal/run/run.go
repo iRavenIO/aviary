@@ -108,6 +108,10 @@ type Config struct {
 	// ModeSocket is the datagram socket the hook report-mode sends the
 	// agent's permission mode to (modereport.go); empty means no reports.
 	ModeSocket string
+	// ScanInterval is the time between two passes of the protect scan and of
+	// the mcpOAuth scrub of a run of several roots; zero means
+	// DefaultScanInterval.
+	ScanInterval time.Duration
 	// ModeRepeatGap is the least time between two sends of the same mode
 	// (modereport.go). Zero means DefaultModeRepeatGap; a negative value
 	// sends every repeat (tests).
@@ -177,6 +181,9 @@ type Runner struct {
 	contextBusy bool
 	// protect is the protected paths of a Direct mount run; nil otherwise.
 	protect *protection
+	// bgStop ends the scan and the mcpOAuth watcher of a run of several
+	// roots (desktop SSH plan, D5b); nil when there are none.
+	bgStop context.CancelFunc
 }
 
 // New returns a Runner. Host, Terminals and a default for every other field
@@ -283,11 +290,16 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 			return err
 		}
 	}
+	var bgStop context.CancelFunc
+	if len(m.DirectRoots) > 0 {
+		bgStop = r.startRootWatchers(m, protect)
+	}
 	// Input that arrives before startAgent waits for the agent.
 	in := newIntake(newInputQueue(r.cfg.InputQueue), r.cfg.InputQueue)
 	r.mu.Lock()
 	r.conf = m
 	r.protect = protect
+	r.bgStop = bgStop
 	r.input = in
 	r.st = stateConfigured
 	r.mu.Unlock()
@@ -583,6 +595,9 @@ func (r *Runner) finish(proc Process, readers []*os.File, stdinW *os.File, in *i
 	r.closeModeReports()
 	r.closeAccessRequests()
 	r.mu.Lock()
+	if r.bgStop != nil {
+		r.bgStop()
+	}
 	r.st = stateEnded
 	f := r.onExit
 	waiting := r.waiting
@@ -749,4 +764,16 @@ func (r *Runner) Wait(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// startRootWatchers starts the protect scan (when the run protects paths) and
+// the mcpOAuth scrub of a run of several roots. They stop with the returned
+// function, which the end of the agent calls.
+func (r *Runner) startRootWatchers(m proto.ConfigureRun, pr *protection) context.CancelFunc {
+	ctx, cancel := context.WithCancel(context.Background())
+	if pr != nil && pr.scan != nil {
+		go pr.scan.run(ctx, r.cfg.ScanInterval)
+	}
+	go watchMCPOAuth(ctx, m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), r.cfg.ScanInterval, r.cfg.Log)
+	return cancel
 }
