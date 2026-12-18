@@ -2,10 +2,12 @@ package sshgate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -286,5 +288,100 @@ func TestStderrIsLoggedBoundedLineByLine(t *testing.T) {
 	}
 	if len(l.lines) != maxLogLines {
 		t.Fatalf("%d lines logged, want %d", len(l.lines), maxLogLines)
+	}
+}
+
+// The first connection of a boot comes while /run/nologin exists: sshd is not
+// started until it is gone.
+func TestServeWaitsForNologinToGo(t *testing.T) {
+	ran := make(chan struct{}, 1)
+	g, _, root := newGate(t, func(ctx context.Context, c Command) error {
+		if c.Path == "ssh-keygen" {
+			return os.WriteFile(c.Args[len(c.Args)-1], []byte("key"), 0o600)
+		}
+		ran <- struct{}{}
+		return nil
+	})
+	nologin := filepath.Join(root, "nologin")
+	if err := os.WriteFile(nologin, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.NologinPaths = []string{nologin, filepath.Join(root, "etc-nologin")}
+	g.NologinPoll, g.NologinLimit = 5*time.Millisecond, 10*time.Second
+	if err := g.Configure(&proto.SSHConfig{AuthorizedKey: goodKey}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := net.Pipe()
+	defer b.Close()
+	done := make(chan error, 1)
+	go func() { done <- g.Serve(context.Background(), a) }()
+	select {
+	case <-ran:
+		t.Fatal("sshd started while nologin existed")
+	case <-time.After(100 * time.Millisecond):
+	}
+	os.Remove(nologin)
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sshd did not start after nologin went")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Negative: past the limit the connection is refused and sshd never runs.
+func TestServeRefusesWhenNologinStays(t *testing.T) {
+	ran := false
+	g, l, root := newGate(t, func(ctx context.Context, c Command) error {
+		if c.Path != "ssh-keygen" {
+			ran = true
+			return nil
+		}
+		return os.WriteFile(c.Args[len(c.Args)-1], []byte("key"), 0o600)
+	})
+	nologin := filepath.Join(root, "nologin")
+	_ = os.WriteFile(nologin, nil, 0o644)
+	g.NologinPaths = []string{nologin}
+	g.NologinPoll, g.NologinLimit = 5*time.Millisecond, 50*time.Millisecond
+	if err := g.Configure(&proto.SSHConfig{AuthorizedKey: goodKey}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := net.Pipe()
+	defer b.Close()
+	if err := g.Serve(context.Background(), a); err == nil || ran {
+		t.Fatalf("err %v, ran %v", err, ran)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, line := range l.lines {
+		if strings.Contains(line, "connection refused") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("log %q", l.lines)
+	}
+}
+
+func TestServeLogsSSHDExit(t *testing.T) {
+	g, l, _ := newGate(t, func(ctx context.Context, c Command) error {
+		if c.Path == "ssh-keygen" {
+			return os.WriteFile(c.Args[len(c.Args)-1], []byte("key"), 0o600)
+		}
+		return errors.New("exit status 255")
+	})
+	if err := g.Configure(&proto.SSHConfig{AuthorizedKey: goodKey}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := net.Pipe()
+	defer b.Close()
+	_ = g.Serve(context.Background(), a)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !slices.Contains(l.lines, "ssh channel: sshd ended: exit status 255") {
+		t.Fatalf("log %q", l.lines)
 	}
 }

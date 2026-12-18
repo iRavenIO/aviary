@@ -74,6 +74,13 @@ type Gate struct {
 	Run Runner
 	// Logf writes one line to the guest log.
 	Logf func(format string, args ...any)
+	// NologinPaths are files whose presence makes PAM refuse every login
+	// (pam_nologin): systemd removes /run/nologin when the boot is done. A
+	// connection waits until none exists, polling every NologinPoll, at most
+	// NologinLimit. Empty means no wait.
+	NologinPaths []string
+	NologinPoll  time.Duration
+	NologinLimit time.Duration
 
 	mu         sync.Mutex
 	configured bool
@@ -82,7 +89,8 @@ type Gate struct {
 
 // New returns a gate with the real places.
 func New() *Gate {
-	return &Gate{ConfigDir: ConfigDir, SSHDPath: SSHDPath, RunDir: RunDir, Run: ExecRunner, Logf: log.Printf}
+	return &Gate{ConfigDir: ConfigDir, SSHDPath: SSHDPath, RunDir: RunDir, Run: ExecRunner, Logf: log.Printf,
+		NologinPaths: []string{"/run/nologin", "/etc/nologin"}, NologinPoll: 200 * time.Millisecond, NologinLimit: 90 * time.Second}
 }
 
 // Default is the gate of this guest.
@@ -238,6 +246,9 @@ func (g *Gate) Serve(ctx context.Context, conn net.Conn) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if err := g.waitNologin(ctx); err != nil {
+		return err
+	}
 	stderr := &lineLog{logf: g.Logf}
 	defer stderr.Flush()
 	err := g.Run(ctx, Command{
@@ -247,10 +258,59 @@ func (g *Gate) Serve(ctx context.Context, conn net.Conn) error {
 		Stdout: conn,
 		Stderr: stderr,
 	})
+	g.Logf("ssh channel: sshd ended: %s", exitText(err))
 	if err != nil && ctx.Err() == nil {
 		return fmt.Errorf("sshgate: sshd: %w", err)
 	}
 	return nil
+}
+
+// exitText says how sshd ended, for the log.
+func exitText(err error) string {
+	if err == nil {
+		return "exit status 0"
+	}
+	return err.Error()
+}
+
+// waitNologin waits until none of the nologin files exists, so sshd is not
+// started while PAM would refuse the login. Past the limit, or when ctx ends,
+// the connection is refused with one log line.
+func (g *Gate) waitNologin(ctx context.Context) error {
+	present := func() string {
+		for _, p := range g.NologinPaths {
+			if _, err := os.Lstat(p); err == nil {
+				return p
+			}
+		}
+		return ""
+	}
+	first := present()
+	if first == "" {
+		return nil
+	}
+	poll := g.NologinPoll
+	if poll <= 0 {
+		poll = 200 * time.Millisecond
+	}
+	deadline := time.NewTimer(g.NologinLimit)
+	defer deadline.Stop()
+	tick := time.NewTicker(poll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			g.Logf("ssh channel: the connection ended while %s existed", first)
+			return ctx.Err()
+		case <-deadline.C:
+			g.Logf("ssh channel: %s still exists after %s; connection refused", first, g.NologinLimit)
+			return errors.New("sshgate: logins are not open yet")
+		case <-tick.C:
+			if first = present(); first == "" {
+				return nil
+			}
+		}
+	}
 }
 
 // endWatch calls end when its reader fails or ends: the host closed the
