@@ -448,11 +448,30 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 			undo()
 			return nil, fmt.Errorf("make %s: %w", r.MountPath, err)
 		}
-		if err := h.Bind(source, r.MountPath); err != nil {
+		// Read-only by default (desktop SSH plan, 9.4): the share stays
+		// read-write under /mnt/share, and a folder the person allowed is
+		// bound read-write over this view below. A root that is writable
+		// itself is bound read-write.
+		bind := p.BindReadOnly
+		if slices.Contains(r.Writable, r.MountPath) {
+			bind = h.Bind
+		}
+		if err := bind(source, r.MountPath); err != nil {
 			undo()
 			return nil, fmt.Errorf("bind the Mac folder onto %s: %w", r.MountPath, err)
 		}
 		bound = append(bound, r.MountPath)
+		for _, w := range sortedWritable(r) {
+			if w == r.MountPath {
+				continue
+			}
+			if err := bindWritable(h, p, r, w); err != nil {
+				undo()
+				return nil, err
+			}
+			bound = append(bound, w)
+			log("Mac folder %s is writable", w)
+		}
 	}
 	if len(m.ProtectedPaths) == 0 {
 		return nil, nil
@@ -468,6 +487,54 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 	}
 	scan.roots[0].pr.scan = scan
 	return scan.roots[0].pr, nil
+}
+
+// sortedWritable returns the writable folders of root r, shallowest first.
+func sortedWritable(r proto.DirectRoot) []string {
+	out := slices.Clone(r.Writable)
+	slices.SortFunc(out, compareDepth)
+	return out
+}
+
+// bindWritable binds the share's folder for the guest folder w of root r
+// read-write over the root's read-only view. w must be a clean path at or
+// below the root, and every component of it must be a real folder in the share
+// (a link is never followed: its target would be read in the guest, not on the
+// Mac). It is the same step at the start of a run and when a person allows a
+// folder later.
+func bindWritable(h Host, p Protector, r proto.DirectRoot, w string) error {
+	rel, ok := relBelow(r.MountPath, w)
+	if !ok {
+		return fmt.Errorf("the writable folder %s is not in %s", w, r.MountPath)
+	}
+	source := path.Join(ShareMount, r.Subpath, rel)
+	cur := path.Join(ShareMount, r.Subpath)
+	for _, c := range strings.Split(rel, "/") {
+		if c == "" {
+			continue
+		}
+		cur = path.Join(cur, c)
+		k, err := p.Lookup(cur)
+		if err != nil {
+			return fmt.Errorf("look at %s: %w", cur, err)
+		}
+		if k != pathFolder {
+			return fmt.Errorf("the writable folder %s is not a folder in the share (%s)", w, cur)
+		}
+	}
+	if err := h.Bind(source, w); err != nil {
+		return fmt.Errorf("bind %s read-write onto %s: %w", source, w, err)
+	}
+	return nil
+}
+
+// relBelow returns w relative to root ("" for the root itself) when w is a
+// clean absolute path at or below root.
+func relBelow(root, w string) (string, bool) {
+	if !path.IsAbs(w) || path.Clean(w) != w || !within(w, root) {
+		return "", false
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(w, root), "/"), true
 }
 
 // checkFreeMountPoint refuses a mount path that is a link, or that exists as

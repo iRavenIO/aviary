@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
@@ -72,9 +73,16 @@ type scanRoot struct {
 // rootScan finds repositories and settings folders below the roots and
 // protects them.
 type rootScan struct {
-	h     Host
-	p     Protector
-	roots []scanRoot
+	// mu serialises the passes and the grants of a writable folder: both
+	// change the mounts and the records below.
+	mu sync.Mutex
+	// writable holds the folders bound read-write over a root's read-only
+	// view, by root index and relative folder: they are mount points that the
+	// scan still enters.
+	writable map[string]bool
+	h        Host
+	p        Protector
+	roots    []scanRoot
 	// entries are the protected paths the host sent, relative to a folder.
 	entries []string
 	// first holds the first path component of each entry that is not below
@@ -98,7 +106,15 @@ type rootScan struct {
 // m.ProtectedPaths.
 func newRootScan(h Host, p Protector, m proto.ConfigureRun, log func(string, ...any)) (*rootScan, error) {
 	s := &rootScan{h: h, p: p, entries: m.ProtectedPaths, first: map[string]bool{},
-		seen: map[string]bool{}, incomplete: map[string]bool{}, dirBudget: maxScanDirs, log: log}
+		seen: map[string]bool{}, incomplete: map[string]bool{}, dirBudget: maxScanDirs, log: log,
+		writable: map[string]bool{}}
+	for i, r := range m.DirectRoots {
+		for _, w := range r.Writable {
+			if rel, ok := relBelow(r.MountPath, w); ok {
+				s.writable[writableKey(i, rel)] = true
+			}
+		}
+	}
 	for _, e := range m.ProtectedPaths {
 		c, _, _ := strings.Cut(e, "/")
 		if c != ".git" {
@@ -136,6 +152,12 @@ func (s *rootScan) Incomplete() []string {
 // pass walks every root once and protects what is new. An error is a failed
 // mount: at configure the run must not start half protected.
 func (s *rootScan) pass() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.passLocked()
+}
+
+func (s *rootScan) passLocked() error {
 	var mounts map[string]bool
 	if ml, ok := s.h.(MountLister); ok {
 		mounts, _ = ml.MountPoints()
@@ -215,13 +237,46 @@ func (s *rootScan) scanRoot(i int, mounts map[string]bool, c *passCounts) error 
 				continue
 			}
 			child := path.Join(it.rel, n)
-			if mounts != nil && mounts[path.Join(root.mountPath, child)] && !s.ownMount(i, child) {
+			if mounts != nil && mounts[path.Join(root.mountPath, child)] && !s.ownMount(i, child) && !s.writable[writableKey(i, child)] {
 				continue
 			}
 			queue = append(queue, item{child, it.depth + 1})
 		}
 	}
 	return nil
+}
+
+func writableKey(i int, rel string) string { return fmt.Sprintf("%d\x00%s", i, rel) }
+
+// grantWritable makes the folder rel of root i writable: bind runs the
+// read-write bind, then the protected paths at and below rel, which the new
+// mount hides, are forgotten and protected again in the same step, so a
+// protected path stays read-only inside a writable folder. rel is "" for the
+// root itself. A failed bind changes nothing.
+func (s *rootScan) grantWritable(i int, rel string, bind func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// What is protected now is known first, so a folder inside a protected
+	// path is refused: a read-write bind there would open a hole in it.
+	if err := s.passLocked(); err != nil {
+		return err
+	}
+	if rel != "" && s.roots[i].pr.under(rel) {
+		return fmt.Errorf("%s is inside a protected path and stays read-only", path.Join(s.roots[i].mountPath, rel))
+	}
+	if err := bind(); err != nil {
+		return err
+	}
+	s.writable[writableKey(i, rel)] = true
+	gone := s.roots[i].pr.forget(func(r string) bool { return rel == "" || within(r, rel) })
+	for _, e := range gone {
+		key := fmt.Sprintf("%d\x00%s", i, e)
+		if s.seen[key] {
+			delete(s.seen, key)
+			s.total--
+		}
+	}
+	return s.passLocked()
 }
 
 // dropGone forgets what is no longer a mount point (the Mac renamed a folder
@@ -357,4 +412,16 @@ func unescapeMountField(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// under reports whether rel is, or lies below, an object that is protected now.
+func (pr *protection) under(rel string) bool {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	for o, on := range pr.active {
+		if on && within(rel, o) {
+			return true
+		}
+	}
+	return false
 }

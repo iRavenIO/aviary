@@ -190,7 +190,14 @@ func DirectRootSubpath(index int) string { return fmt.Sprintf("root%d", index) }
 type DirectRoot struct {
 	Subpath   string
 	MountPath string
+	// Writable are absolute folders at or below MountPath that start
+	// read-write; the rest of the root is read-only (desktop SSH plan, 9.4).
+	// On the wire only when not empty.
+	Writable []string
 }
+
+// MaxWritablePerRoot limits the writable folders of one direct root.
+const MaxWritablePerRoot = 64
 
 // MaxForwardPorts is the most forwarded ports a run has (ruling M1).
 const MaxForwardPorts = 16
@@ -504,10 +511,14 @@ func (m ConfigureRun) members() map[string]value {
 	if len(m.DirectRoots) > 0 {
 		list := make([]value, 0, len(m.DirectRoots))
 		for _, r := range m.DirectRoots {
-			list = append(list, objectValue(map[string]value{
+			obj := map[string]value{
 				"subpath":   stringValue(r.Subpath),
 				"mountPath": stringValue(r.MountPath),
-			}))
+			}
+			if len(r.Writable) > 0 {
+				obj["writable"] = stringsValue(r.Writable)
+			}
+			list = append(list, objectValue(obj))
 		}
 		out["directRoots"] = arrayValue(list)
 	}
@@ -710,6 +721,17 @@ func (m ConfigureRun) validateDirectRoots(c check) error {
 		for _, o := range roots[:i] {
 			if Overlaps(r.MountPath, o.MountPath) {
 				return refuse(c.context, `two "directRoots" mount paths overlap`)
+			}
+		}
+		if err := c.count(len(r.Writable), "writable", MaxWritablePerRoot); err != nil {
+			return err
+		}
+		for _, w := range r.Writable {
+			if err := c.str(w, "writable", cleanAbsolutePath, PathBytes, false); err != nil {
+				return err
+			}
+			if !within(w, r.MountPath) {
+				return refuse(c.context, `a "writable" folder is not in its root`)
 			}
 		}
 	}
@@ -1163,11 +1185,33 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 
 func (f *fields) directRoots(key string, limit int) []DirectRoot {
 	out := []DirectRoot{}
-	f.objects(key, limit, []string{"subpath", "mountPath"}, func(g *fields) {
-		out = append(out, DirectRoot{Subpath: g.string("subpath"), MountPath: g.string("mountPath")})
-	})
+	elements := f.array(key, limit)
 	if f.err != nil {
 		return nil
+	}
+	for _, e := range elements {
+		if e.kind != kindObject {
+			f.wrongKind(key, e, "a list of objects")
+			return nil
+		}
+		keys := []string{"subpath", "mountPath"}
+		_, hasWritable := e.obj["writable"]
+		if hasWritable {
+			keys = append(keys, "writable")
+		}
+		g := newFields(e.obj, f.context+" "+key, keys...)
+		r := DirectRoot{Subpath: g.string("subpath"), MountPath: g.string("mountPath")}
+		if hasWritable {
+			r.Writable = g.strings("writable", MaxWritablePerRoot)
+			if g.err == nil && len(r.Writable) == 0 {
+				g.err = refuse(f.context, `"writable" is present but empty`)
+			}
+		}
+		if g.err != nil {
+			f.err = g.err
+			return nil
+		}
+		out = append(out, r)
 	}
 	return out
 }

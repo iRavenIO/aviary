@@ -215,7 +215,9 @@ func TestPathAccessRefusals(t *testing.T) {
 	for name, target := range targets {
 		m := AccessRequest{ID: "a", Kind: AccessKindPath, Target: target}
 		var me *MessageError
-		if err := m.Validate(); !errors.As(err, &me) {
+		// The frame to the host may carry a clean absolute path (a Desktop
+		// folder, desktop SSH plan 9.4); the agent's line may not.
+		if err := m.Validate(); name != "absolute" && !errors.As(err, &me) {
 			t.Errorf("%s: Validate gave %v", name, err)
 		}
 		quoted, _ := json.Marshal(target)

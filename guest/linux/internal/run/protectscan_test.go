@@ -104,10 +104,17 @@ func (h *scanHost) LinkNames(string) ([]string, error) { return nil, nil }
 func (h *scanHost) Readlink(p string) (string, error)  { return os.Readlink(h.real(p)) }
 func (h *scanHost) MakePrivate(p string) error         { h.record("private %s", p); return nil }
 func (h *scanHost) BindReadOnly(s, t string) error {
-	h.record("ro %s", t)
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s != t {
+		// A read-only bind of the share's folder onto a root (desktop SSH
+		// plan, 9.4); the folder shows its content after it.
+		h.calls = append(h.calls, fmt.Sprintf("robind %s %s", s, t))
+		delete(h.hidden, t)
+	} else {
+		h.calls = append(h.calls, fmt.Sprintf("ro %s", t))
+	}
 	h.addMount(t)
-	h.mu.Unlock()
 	return nil
 }
 func (h *scanHost) Unmount(t string) error { h.record("unmount %s", t); return nil }
@@ -180,7 +187,7 @@ func collect() (*[]string, func(string, ...any)) {
 	}
 }
 
-func TestDirectRootsBindInOrderReadWrite(t *testing.T) {
+func TestDirectRootsBindInOrderReadOnly(t *testing.T) {
 	h := newScanHost(t)
 	m := rootsConfigure(t, scanRoot0, "/Users/dev/b/c")
 	m.ProtectedPaths = nil
@@ -192,9 +199,9 @@ func TestDirectRootsBindInOrderReadWrite(t *testing.T) {
 		"mkdirall " + ShareMount + " 0755",
 		"mount " + proto.ShareTagValue + " " + ShareMount,
 		"mkdirall " + scanRoot0 + " 0755",
-		"bind " + ShareMount + "/root0 " + scanRoot0,
+		"robind " + ShareMount + "/root0 " + scanRoot0,
 		"mkdirall /Users/dev/b/c 0755",
-		"bind " + ShareMount + "/root1 /Users/dev/b/c",
+		"robind " + ShareMount + "/root1 /Users/dev/b/c",
 	}
 	if got := h.log(); !slices.Equal(got, want) {
 		t.Fatalf("calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -222,7 +229,7 @@ func TestDirectRootsRefuseLinkAndNonEmptyFolder(t *testing.T) {
 			t.Fatalf("%s: accepted", name)
 		}
 		for _, c := range h.log() {
-			if strings.HasPrefix(c, "bind "+ShareMount+"/root") {
+			if strings.HasPrefix(c, "bind "+ShareMount+"/root") || strings.HasPrefix(c, "robind "+ShareMount+"/root") {
 				t.Fatalf("%s: a root was bound before the refusal: %s", name, c)
 			}
 		}
@@ -248,6 +255,13 @@ func (h bindFails) Bind(s, t string) error {
 		return fmt.Errorf("denied")
 	}
 	return h.scanHost.Bind(s, t)
+}
+
+func (h bindFails) BindReadOnly(s, t string) error {
+	if t == h.on {
+		return fmt.Errorf("denied")
+	}
+	return h.scanHost.BindReadOnly(s, t)
 }
 
 func TestDirectRootsUndoOnFailure(t *testing.T) {
@@ -276,7 +290,7 @@ func TestDirectRootsRefusedAtMountTime(t *testing.T) {
 		if _, err := setUpDirectRoots(h, m, log); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
-		if slices.ContainsFunc(h.log(), func(c string) bool { return strings.HasPrefix(c, "bind ") }) {
+		if slices.ContainsFunc(h.log(), func(c string) bool { return strings.HasPrefix(c, "bind ") || strings.HasPrefix(c, "robind ") }) {
 			t.Fatalf("%s: bound before the refusal: %q", name, h.log())
 		}
 	}

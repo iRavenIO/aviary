@@ -112,6 +112,11 @@ type Config struct {
 	// the mcpOAuth scrub of a run of several roots; zero means
 	// DefaultScanInterval.
 	ScanInterval time.Duration
+	// Proc reads /proc for the Desktop watcher (desktopwatch.go); nil means
+	// the real /proc. DesktopWatchInterval is the time between two looks;
+	// zero means DefaultDesktopWatchInterval.
+	Proc                 ProcView
+	DesktopWatchInterval time.Duration
 	// ModeRepeatGap is the least time between two sends of the same mode
 	// (modereport.go). Zero means DefaultModeRepeatGap; a negative value
 	// sends every repeat (tests).
@@ -773,6 +778,11 @@ func (r *Runner) startRootWatchers(m proto.ConfigureRun, pr *protection) context
 	ctx, cancel := context.WithCancel(context.Background())
 	if pr != nil && pr.scan != nil {
 		go pr.scan.run(ctx, r.cfg.ScanInterval)
+	}
+	if len(m.DirectRoots) > 0 {
+		if d := newDesktopWatch(r, m, pr); d != nil {
+			go d.run(ctx)
+		}
 	}
 	go watchMCPOAuth(ctx, m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), r.cfg.ScanInterval, r.cfg.Log)
 	return cancel

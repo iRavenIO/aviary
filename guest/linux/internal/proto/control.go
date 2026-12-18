@@ -1269,7 +1269,7 @@ func (m AccessRequest) Validate() error {
 		c.integer(m.Port, "port", 0, AccessPortMax),
 		c.str(m.Reason, "reason", singleLine, AccessReasonBytes, true),
 		c.rootTarget(m.Kind, m.Target, m.Port),
-		c.pathTarget(m.Kind, m.Target, m.Port),
+		c.pathTarget(m.Kind, m.Target, m.Port, true),
 		c.fullRoot(m.Kind, m.FullRoot),
 	)
 }
@@ -1299,12 +1299,20 @@ func (c check) rootTarget(kind, target string, port int64) error {
 
 // pathTarget refuses a request of AccessKindPath whose target is not a clean
 // relative path (no leading '/', no empty, "." or ".." component, no
-// control) or that names a port.
-func (c check) pathTarget(kind, target string, port int64) error {
+// control), or, in the frame to the host (allowAbsolute), a clean absolute path (a
+// Desktop working folder, desktop SSH plan 9.4), or that names a port.
+func (c check) pathTarget(kind, target string, port int64, allowAbsolute bool) error {
 	if kind != AccessKindPath {
 		return nil
 	}
-	if err := c.str(target, "target", cleanRelativePath, AccessTargetBytes, false); err != nil {
+	class := cleanRelativePath
+	if allowAbsolute && strings.HasPrefix(target, "/") {
+		// Desktop SSH plan 9.4: a Desktop working folder is asked for by its
+		// absolute guest path, in the guest's request to the host. The
+		// agent's own access line still names a relative path only.
+		class = cleanAbsolutePath
+	}
+	if err := c.str(target, "target", class, AccessTargetBytes, false); err != nil {
 		return err
 	}
 	if port != 0 {
@@ -1402,7 +1410,7 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 		c.str(a.Target, "target", singleLine, AccessTargetBytes, false),
 		c.integer(a.Port, "port", 0, AccessPortMax),
 		c.rootTarget(a.Kind, a.Target, a.Port),
-		c.pathTarget(a.Kind, a.Target, a.Port),
+		c.pathTarget(a.Kind, a.Target, a.Port, false),
 	); err != nil {
 		return AccessLine{}, err
 	}
