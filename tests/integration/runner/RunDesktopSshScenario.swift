@@ -199,14 +199,16 @@ struct DesktopSshScenario: HostScenario {
             wake.status == 0 && lines(wake.output).contains("agent"),
             "\(wake.status) \(wake.output)")
 
+        var lastPs = ""
         func runList() throws -> [String] {
             let ps = try runCommand(cli, ["ps"], environment: env)
+            lastPs = ps.output
             return lines(ps.output).filter { $0.contains("Claude Desktop") }
         }
         let listed = try runList()
         check(
             "D9-13", "aviary ps shows the run titled Claude Desktop", !listed.isEmpty,
-            "\(listed)")
+            "ps output: \(lastPs)")
 
         // End: stop the Desktop run and check it is gone.
         if let id = listed.first?.split(separator: " ").first.map(String.init) {

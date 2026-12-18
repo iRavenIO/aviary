@@ -77,8 +77,17 @@ struct PsCommand: ContextCommand {
     /// One line per run. Every field is cleaned: the daemon's text is not trusted.
     static func table(_ runs: [RunSummary], style: TerminalStyle = .plain) -> String {
         guard !runs.isEmpty else { return "No active runs." }
-        let rows = runs.map { [$0.id, $0.state.rawValue, $0.agentId, $0.profile, $0.cwd] }
-        return TextTable(titledRows: [["RUN", "STATE", "AGENT", "POSTURE", "FOLDER"]] + rows)
+        // The NAME column shows only when a run has a title (the Desktop run is "Claude Desktop").
+        let named = runs.contains { !($0.title ?? "").isEmpty }
+        let head =
+            named
+            ? ["RUN", "NAME", "STATE", "AGENT", "POSTURE", "FOLDER"]
+            : ["RUN", "STATE", "AGENT", "POSTURE", "FOLDER"]
+        let rows = runs.map { run -> [String] in
+            let rest = [run.state.rawValue, run.agentId, run.profile, run.cwd]
+            return named ? [run.id, run.title ?? "-"] + rest : [run.id] + rest
+        }
+        return TextTable(titledRows: [head] + rows)
             .render(style: style)
     }
 }

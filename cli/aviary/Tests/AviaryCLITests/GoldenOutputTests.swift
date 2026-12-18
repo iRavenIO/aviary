@@ -56,6 +56,15 @@ private func blank(_ count: Int) -> [String] { Array(repeating: "", count: count
                 + "r1   running  claude-code  balanced  /Users/a/proj")
     }
 
+    @Test func psTableShowsTheTitleOfARunWithNoProject() {
+        let runs = [run("r1", .running, title: "Claude Desktop", cwd: "")]
+        let plain = PsCommand.table(runs, style: TerminalStyle(styled: false, width: 100))
+        let lines = plain.split(separator: "\n").map(String.init)
+        #expect(lines[0].hasPrefix("RUN  NAME"))
+        #expect(lines[1].contains("Claude Desktop"))
+        #expect(lines[1].hasPrefix("r1"))
+    }
+
     @Test func psTablePlainAndStyledAt40() {
         let plain = PsCommand.table(Self.psRuns, style: TerminalStyle(styled: false, width: 40))
         #expect(
