@@ -385,3 +385,41 @@ func TestServeLogsSSHDExit(t *testing.T) {
 		t.Fatalf("log %q", l.lines)
 	}
 }
+
+// A real program that exits at once while the host never writes: Serve must
+// return and close the connection, not wait for the copy of the connection
+// into the program's stdin to end (the hang seen when PAM refused the login).
+func TestServeReturnsAndClosesWhenSSHDExitsAtOnce(t *testing.T) {
+	g, l, _ := newGate(t, func(ctx context.Context, c Command) error {
+		if c.Path == "ssh-keygen" {
+			return os.WriteFile(c.Args[len(c.Args)-1], []byte("key"), 0o600)
+		}
+		c.Path, c.Args = "/bin/sh", []string{"-c", "exit 3"}
+		return ExecRunner(ctx, c)
+	})
+	if err := g.Configure(&proto.SSHConfig{AuthorizedKey: goodKey}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := net.Pipe()
+	defer b.Close()
+	done := make(chan error, 1)
+	go func() { done <- g.Serve(context.Background(), a) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("exit status 3 was reported as success")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not return after sshd exited")
+	}
+	// The other side sees the close: a read ends at once.
+	_ = b.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := b.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the connection was not closed: %v", err)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !slices.ContainsFunc(l.lines, func(s string) bool { return strings.Contains(s, "sshd ended: exit status 3") }) {
+		t.Fatalf("log %q", l.lines)
+	}
+}

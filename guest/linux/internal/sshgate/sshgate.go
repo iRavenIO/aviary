@@ -55,12 +55,65 @@ type Command struct {
 // stopping the program.
 type Runner func(ctx context.Context, c Command) error
 
-// ExecRunner runs the program with os/exec.
+// ExecRunner runs the program with os/exec. Stdin and Stdout are given to the
+// program through pipes of its own, copied here: os/exec would otherwise wait
+// for the copy of a connection that the host never writes to or closes, and
+// Wait would not return after the program exited (the hang seen when PAM
+// refused a login). Here Wait returns when the program has exited; the caller
+// closes the connection, which ends the copy of stdin.
 func ExecRunner(ctx context.Context, c Command) error {
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
+	cmd.Stderr = c.Stderr
 	cmd.WaitDelay = waitDelay
-	return cmd.Run()
+	var inW, outR *os.File
+	var closeAfterStart []*os.File
+	if c.Stdin != nil {
+		r, w, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		cmd.Stdin, inW = r, w
+		closeAfterStart = append(closeAfterStart, r)
+		defer w.Close()
+	}
+	if c.Stdout != nil {
+		r, w, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		cmd.Stdout, outR = w, r
+		closeAfterStart = append(closeAfterStart, w)
+		defer r.Close()
+	}
+	err := cmd.Start()
+	for _, f := range closeAfterStart {
+		_ = f.Close()
+	}
+	if err != nil {
+		return err
+	}
+	if inW != nil {
+		go func() {
+			_, _ = io.Copy(inW, c.Stdin)
+			_ = inW.Close()
+		}()
+	}
+	outDone := make(chan struct{})
+	if outR != nil {
+		go func() {
+			_, _ = io.Copy(c.Stdout, outR)
+			close(outDone)
+		}()
+	} else {
+		close(outDone)
+	}
+	err = cmd.Wait()
+	// What the program wrote last still goes out, for a moment.
+	select {
+	case <-outDone:
+	case <-time.After(waitDelay):
+	}
+	return err
 }
 
 // Gate is the SSH gate. The zero value is not usable; use New.
