@@ -126,12 +126,12 @@ struct DesktopSshScenario: HostScenario {
         check("D9-3", "ls rootB works", listB.status == 0, "\(listB.status) \(listB.output)")
 
         let fromVm = rootB.appendingPathComponent("from-vm.txt")
-        let vmText = "from the vm \(UUID().uuidString)\n"
-        let wrote = try ssh("printf '%s\\n' '\(vmText.dropLast())' > '\(fromVm.path)'")
-        let macSees = try? String(contentsOf: fromVm, encoding: .utf8)
+        let wrote = try ssh("echo CONNECTED; printf 'x\\n' > '\(fromVm.path)'")
         check(
-            "D9-4", "a file written in the VM is on the Mac, same content",
-            wrote.status == 0 && macSees == vmText, "\(wrote.status) \(wrote.output)")
+            "D9-4", "a write in rootB from the VM is refused at first (roots are read-only)",
+            wrote.status != 0 && wrote.output.contains("CONNECTED")
+                && !manager.fileExists(atPath: fromVm.path),
+            "\(wrote.status) \(wrote.output)")
 
         let fromMac = rootA.appendingPathComponent("from-mac.txt")
         let macText = "from the mac \(UUID().uuidString)\n"
@@ -168,7 +168,7 @@ struct DesktopSshScenario: HostScenario {
         try Data(putText.utf8).write(to: put)
         try? manager.removeItem(at: got)
         let batch = base.appendingPathComponent("sftp-batch.txt")
-        let remote = rootB.appendingPathComponent("sftp-put.txt").path
+        let remote = "/tmp/d9-sftp-put.txt"
         try Data("put \(put.path) \(remote)\nget \(remote) \(got.path)\n".utf8).write(to: batch)
         let sftp = try runCommand(
             "/usr/bin/sftp",
@@ -317,8 +317,137 @@ struct DesktopSshScenario: HostScenario {
             "D9-13", "aviary ps shows the run titled Claude Desktop", !listed.isEmpty,
             "ps output: \(lastPs)")
 
+        // Section 9.4: the roots are read-only until the person allows a folder. A fake Desktop
+        // process (a copy of sleep under ~/.claude/remote/) with its working folder in a root
+        // raises a `path` request. No token or secret is involved.
+        let fakeCli = "/home/agent/.claude/remote/fake-cli/claude"
+        func startFake(in folder: String) throws -> CommandResult {
+            try ssh(
+                "mkdir -p /home/agent/.claude/remote/fake-cli && "
+                    + "{ [ -x \(fakeCli) ] || cp /bin/sleep \(fakeCli); } && "
+                    + "cd '\(folder)' && { nohup \(fakeCli) 600 >/dev/null 2>&1 </dev/null & } "
+                    + "&& echo STARTED")
+        }
+        /// The path requests of `aviary access list` as (id, target).
+        func pathRequests() throws -> [(id: String, target: String)] {
+            let list = try runCommand(cli, ["access", "list"], environment: env)
+            return lines(list.output).compactMap { line in
+                let fields = line.split(whereSeparator: \.isWhitespace).map(String.init)
+                guard fields.count >= 4, fields[2] == "path" else { return nil }
+                return (fields[0], fields[3])
+            }
+        }
+        func request(for folder: String, within seconds: Int) async throws -> String? {
+            var found: String?
+            _ = try await poll(seconds) {
+                found = try pathRequests().first { $0.target == folder }?.id
+                return found != nil
+            }
+            return found
+        }
+        /// "writable" when a file can be made and removed in `folder`, "refused" when the
+        /// session connected but the write failed, "no connection" otherwise.
+        func probe(_ folder: String) throws -> String {
+            let attempt = try ssh(
+                "echo CONNECTED; touch '\(folder)/g3-probe' && rm -f '\(folder)/g3-probe' "
+                    + "&& echo WROTE")
+            if !attempt.output.contains("CONNECTED") { return "no connection" }
+            return attempt.output.contains("WROTE") ? "writable" : "refused"
+        }
+        func waitFor(_ state: String, _ folder: String, _ seconds: Int) async throws -> Bool {
+            try await poll(seconds) { try probe(folder) == state }
+        }
+        func answer(_ id: String, _ word: String) throws -> CommandResult {
+            try runCommand(cli, ["access", "answer", id, word], environment: env)
+        }
+
+        // (b) a fake process in rootA/repo raises one request for that folder.
+        let started = try startFake(in: repo.path)
+        let repoRequest = try await request(for: repo.path, within: 15)
+        let repoCount = try pathRequests().filter { $0.target == repo.path }.count
+        check(
+            "D9-22", "a Desktop process in a root folder raises one path request",
+            started.output.contains("STARTED") && repoRequest != nil && repoCount == 1,
+            "\(started.output) requests: \(repoCount)")
+
+        // (c) answered `session`: that folder is writable, rootB and the repository's .git not.
+        if let repoRequest {
+            let said = try answer(repoRequest, "session")
+            let open = try await waitFor("writable", repo.path, 15)
+            let others = try probe(rootB.path)
+            var gitLast = ""
+            let gitConfig = try ssh(
+                "echo CONNECTED; sh -c ': >> \"$0\"' '\(repo.path)/.git/config'")
+            gitLast = "\(gitConfig.status) \(gitConfig.output)"
+            check(
+                "D9-23", "answer session: the folder is writable, rootB and .git/config are not",
+                said.status == 0 && open && others == "refused"
+                    && gitConfig.status != 0 && gitConfig.output.contains("CONNECTED"),
+                "answer \(said.status) \(said.output); rootB \(others); \(gitLast)")
+        } else {
+            check("D9-23", "answer session: the folder is writable", false, "no request")
+        }
+
+        // (d) a process in rootB, answered deny: still refused, and no second request.
+        _ = try startFake(in: rootB.path)
+        let denyRequest = try await request(for: rootB.path, within: 15)
+        var denied = false
+        if let denyRequest {
+            denied = try answer(denyRequest, "deny").status == 0
+        }
+        _ = try startFake(in: rootB.path)
+        try await Task.sleep(for: .seconds(10))
+        let again = try pathRequests().filter { $0.target == rootB.path }.count
+        let stillRefused = try probe(rootB.path)
+        check(
+            "D9-24", "answer deny: rootB stays read-only and is not asked again in this run",
+            denyRequest != nil && denied && again == 0 && stillRefused == "refused",
+            "request \(denyRequest != nil) denied \(denied) again \(again) rootB \(stillRefused)")
+
+        // (e) answered `always` (the word `project`): stored as writable and kept for a new run.
+        let always = rootA.appendingPathComponent("always-dir", isDirectory: true)
+        try manager.createDirectory(at: always, withIntermediateDirectories: true)
+        _ = try startFake(in: always.path)
+        let alwaysRequest = try await request(for: always.path, within: 15)
+        var alwaysSaid = false
+        if let alwaysRequest {
+            alwaysSaid = try answer(alwaysRequest, "project").status == 0
+        }
+        let settingsFile = session.layout.dataRoot.appendingPathComponent("desktop.json")
+        func storedWritable() -> [String] {
+            guard let data = try? Data(contentsOf: settingsFile),
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { return [] }
+            return object["writable"] as? [String] ?? []
+        }
+        let stored = try await poll(15) { storedWritable().contains(always.path) }
+        check(
+            "D9-25", "answer always: desktop.json lists the folder as writable",
+            alwaysRequest != nil && alwaysSaid && stored,
+            "request \(alwaysRequest != nil) said \(alwaysSaid) writable \(storedWritable())")
+
+        // Stop the Desktop run, connect again (a new run): the folder is writable at once.
+        if let id = try runList().first?.split(separator: " ").first.map(String.init) {
+            _ = try runCommand(cli, ["stop", id], environment: env)
+        }
+        let stopped = try await poll(60) { try runList().isEmpty }
+        try? manager.removeItem(atPath: knownHosts)
+        let second = try ssh("id -un")
+        let nowWritable = try probe(always.path)
+        let rootBAgain = try probe(rootB.path)
+        _ = try startFake(in: always.path)
+        try await Task.sleep(for: .seconds(10))
+        let newRequests = try pathRequests().filter { $0.target == always.path }.count
+        check(
+            "D9-26", "a new Desktop run: the always folder is writable at once, no new request",
+            stopped && lines(second.output).contains("agent") && nowWritable == "writable"
+                && rootBAgain == "refused" && newRequests == 0,
+            "stopped \(stopped) ssh \(second.status) folder \(nowWritable) "
+                + "rootB \(rootBAgain) requests \(newRequests)")
+
         // End: stop the Desktop run and check it is gone.
-        if let id = listed.first?.split(separator: " ").first.map(String.init) {
+        let current = try runList()
+        if let id = current.first?.split(separator: " ").first.map(String.init) {
             let stopped = try runCommand(cli, ["stop", id], environment: env)
             let gone = try await poll(60) { try runList().isEmpty }
             check(
