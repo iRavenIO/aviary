@@ -85,6 +85,23 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
+    func openSSH(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        guard runId == "run-1" else {
+            let r = XPCEnvelope.reply(
+                Result<RunSummary, AviaryError>.failure(
+                    AviaryError(.invalidState, message: "no SSH gate")))
+            reply(nil, r.error)
+            return
+        }
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            reply(nil, nil)
+            return
+        }
+        shellPeer.set(FileHandle(fileDescriptor: fds[1], closeOnDealloc: true))
+        reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
+    }
+
     func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         if hang { return }
         guard runId == "run-1" else {
@@ -752,6 +769,26 @@ final class XPCRunTests: XCTestCase {
                 XCTAssertEqual((error as? AviaryError)?.message, ShellLimits.sizeMessage)
             }
             XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
+        }
+    }
+
+    /// Desktop SSH plan, D3b, protocol 45: openSSH carries a socket and its refusal.
+    func testOpenSSHCarriesTheSocketAndItsRefusal() async throws {
+        XCTAssertEqual(ProtocolVersion.current, 45)
+        let daemon = FakeDaemon()
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let ssh = try await connection.openSSH("run-1")
+        try ssh.write(contentsOf: Data("SSH-2.0".utf8))
+        XCTAssertEqual(try daemon.shellPeer.get()?.read(upToCount: 7), Data("SSH-2.0".utf8))
+        do {
+            _ = try await connection.openSSH("run-2")
+            XCTFail("expected invalidState")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .invalidState)
         }
     }
 

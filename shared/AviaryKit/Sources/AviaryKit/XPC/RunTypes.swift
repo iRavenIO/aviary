@@ -81,6 +81,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// over `RunPrompt.maxBytes`, empty or with a NUL fails the decode. Nil: no prompt, and a
     /// request of an older client. Protocol 32.
     public var prompt: RunPrompt?
+    /// True gives the run the SSH gate (desktop SSH plan, D3b): the daemon sends the person's
+    /// public key to a guest that has the gate. Nil and false: no gate, and a request of an
+    /// older client. Protocol 45.
+    public var ssh: Bool?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -96,8 +100,9 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
         blockCountries: [String]? = nil, bypass: [String]? = nil,
         mcpAllow: [String]? = nil, signIn: String? = nil,
-        imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil
+        imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil, ssh: Bool? = nil
     ) {
+        self.ssh = ssh
         self.imageTag = imageTag
         self.prompt = prompt
         self.mcpAllow = mcpAllow

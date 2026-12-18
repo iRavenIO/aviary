@@ -340,6 +340,8 @@ final class FakeChannels: RunGuestChannels, Sendable {
     let shellProtocol = Mutex(GuestProtocol.current)
     /// The guest's ends of the shells opened, in order. The test closes them.
     let shellGuests = Mutex<[Int32]>([])
+    /// The guest's ends of the SSH connections opened, in order. The test closes them.
+    let sshGuests = Mutex<[Int32]>([])
 
     static let hello = GuestHello(
         protocolNumber: 1, guestVersion: "test", os: "Linux", bootTime: 0, imageId: "")
@@ -975,6 +977,21 @@ extension FakeChannels: ShellOpening {
         var on: Int32 = 1
         _ = setsockopt(pair[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         shellGuests.withLock { $0.append(pair[1]) }
+        return FileDescriptorConnection(adopting: pair[0])
+    }
+}
+
+// MARK: The SSH gate (desktop SSH plan, D3b)
+
+extension FakeChannels: SSHOpening {
+    /// A socket pair per connection; the guest's end is kept for the test.
+    func openSSH() async throws(AviaryError) -> any GuestConnection {
+        log.add("channels.openSSH")
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+            throw AviaryError(.internal, message: "socketpair failed")
+        }
+        sshGuests.withLock { $0.append(pair[1]) }
         return FileDescriptorConnection(adopting: pair[0])
     }
 }

@@ -141,6 +141,28 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// One connection to the SSH gate of a Running run (desktop SSH plan, D3b): the client's
+    /// end of a socket that carries SSH bytes, which the daemon relays to the guest.
+    public func openSSH(_ runId: String) async throws -> FileHandle {
+        try await call { proxy, call in
+            proxy.openSSH(runId: runId) { connection, error in
+                if let error {
+                    do {
+                        throw try XPCEnvelope.decode(AviaryError.self, from: error)
+                    } catch {
+                        call.fail(error)
+                    }
+                    return
+                }
+                guard let connection else {
+                    call.fail(AviaryError(.internal, message: "The daemon sent no connection."))
+                    return
+                }
+                call.succeed(connection)
+            }
+        }
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

@@ -570,6 +570,9 @@ enum LiveServeServices {
         }
         // Next version plan, task C6: the agent's own access requests go to the one book.
         standbyParts.allowedPaths = { allowedPaths.allowed(project: $0) }
+        // Desktop SSH plan, D3b: the person's key pair, made at the first run that asks for it.
+        let sshKeys = SSHKeyPair(dataRoot: setup.folder.root.path)
+        standbyParts.sshPublicKey = { () throws(AviaryError) -> String in try sshKeys.publicKey() }
         standbyParts.accessAsk = { run, request in
             await access.answerForAgent(run: run, request)
         }

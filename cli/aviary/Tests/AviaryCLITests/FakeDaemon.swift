@@ -322,6 +322,13 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, r.error)
     }
 
+    func openSSH(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        let r = XPCEnvelope.reply(
+            Result<RunSummary, AviaryError>.failure(
+                AviaryError(.invalidState, message: "no SSH gate in the fake")))
+        reply(nil, r.error)
+    }
+
     func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         let snapshot = state.withLock { state -> State in
             state.attached.append(runId)

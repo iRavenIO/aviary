@@ -75,6 +75,11 @@ public struct RunCoordinatorParts: Sendable {
     /// The protected paths the person allowed for a project (shared folder plan, W4). The
     /// default allows none.
     public var allowedPaths: @Sendable (_ projectId: String) -> [String] = { _ in [] }
+    /// The public key line of the person's SSH key pair, made on first use (desktop SSH plan,
+    /// D3b). The default has no key, so a run that asks for the gate starts without it.
+    public var sshPublicKey: @Sendable () throws(AviaryError) -> String = {
+        throw AviaryError(.invalidState, message: "This build has no SSH key.")
+    }
     /// The agent's own access request (next version plan, C6): raised in the daemon's request
     /// book with `source: agent`, then waited for. The person's answer once, session or
     /// project; every other end (refused, dropped, denied, expired, the run not Running) is
@@ -291,6 +296,10 @@ public actor RunCoordinator {
     private var portStates: [RunID: AsyncStream<PortForwardState>.Continuation] = [:]
     /// The shell terminals of each run (ruling J2), from its first shell to its end.
     private var shellSlotsByRun: [RunID: ShellSlots<ShellRelay>] = [:]
+    /// The runs whose `configureRun` carried the SSH gate (desktop SSH plan, D3b), and the open
+    /// connections to each run's gate.
+    private var sshKeys: [RunID: String] = [:]
+    private var sshSlotsByRun: [RunID: ShellSlots<any GuestConnection>] = [:]
     /// Rulings S6, S7: the context request of each run and the call that waits for it.
     private struct ContextReads {
         var gate = ContextReadGate()
@@ -646,6 +655,86 @@ public actor RunCoordinator {
     /// The run is ending: every shell closes and none opens again.
     private func closeShells(_ id: RunID) {
         shellSlotsByRun.removeValue(forKey: id)?.closeAll()
+        sshSlotsByRun.removeValue(forKey: id)?.closeAll()
+    }
+
+    // MARK: The SSH gate (desktop SSH plan, D3b)
+
+    /// The most connections to one run's SSH gate; the guest limits to the same number.
+    public static let maxSSHConnections = 4
+
+    /// Decides whether the run's `configureRun` carries the SSH gate. A run that asked for it
+    /// gets it when its guest has protocol `firstSSHProtocol` or later; an older guest starts
+    /// without it and one line says so. A key that cannot be made starts the run without the
+    /// gate too, with a line.
+    private func prepareSSH(_ s: RunSession) {
+        guard s.request.ssh == true else { return }
+        guard (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstSSHProtocol else {
+            parts.log("Run \(s.id.rawValue): \(GuestProtocol.noSSHMessage)")
+            return
+        }
+        do throws(AviaryError) {
+            sshKeys[s.id] = try parts.sshPublicKey()
+        } catch {
+            parts.log("Run \(s.id.rawValue): no SSH gate, the key failed: \(error.message)")
+        }
+    }
+
+    /// Opens one connection to the SSH gate of a Running run and returns it. A run on standby
+    /// is woken first. The run does not go on standby while a connection is open; the run's end
+    /// closes every one. A run that has no SSH gate, or is not Running, is refused with
+    /// `invalidState`, one that is not known with `notFound`, and a run with
+    /// `maxSSHConnections` connections with `capacity`.
+    public func openSSH(_ id: RunID) async throws(AviaryError) -> any GuestConnection {
+        let s = try shellSession(id)
+        guard sshKeys[id] != nil else {
+            throw AviaryError(
+                .invalidState, message: "The run \(id.rawValue) has no SSH gate.")
+        }
+        let slots = sshSlots(of: s)
+        // The slot is taken before any wait, so opens at the same time never pass the limit.
+        let slot = try slots.take()
+        do throws(AviaryError) {
+            try await wakeFromStandby(id, cause: .attach)
+            guard try shellSession(id) === s, let channels = s.vm?.channels else {
+                throw Self.notRunningForShells(id)
+            }
+            guard let opener = channels as? any SSHOpening else {
+                throw AviaryError(
+                    .invalidState, message: "This run's VM cannot open SSH connections.")
+            }
+            let inner = try await opener.openSSH()
+            let connection = SSHSlotConnection(inner) { slots.giveBack(slot) }
+            // The run may have begun to end during the open.
+            guard (try? shellSession(id)) === s, sshSlotsByRun[id] === slots,
+                slots.fill(slot, with: connection)
+            else {
+                connection.close()
+                throw Self.notRunningForShells(id)
+            }
+            return connection
+        } catch {
+            slots.giveBack(slot)
+            throw error
+        }
+    }
+
+    /// The connections open to run `id`'s SSH gate now, those being opened included.
+    public func sshCount(_ id: RunID) -> Int {
+        sshSlotsByRun[id]?.count ?? 0
+    }
+
+    private func sshSlots(of s: RunSession) -> ShellSlots<any GuestConnection> {
+        if let slots = sshSlotsByRun[s.id] { return slots }
+        let clock = s.standby
+        let slots = ShellSlots<any GuestConnection>(
+            limit: Self.maxSSHConnections,
+            closeItem: { $0.close() },
+            changed: { taken in
+                if taken { clock?.begin(.ssh) } else { clock?.end(.ssh) }
+            })
+        sshSlotsByRun[s.id] = slots
+        return slots
     }
 
     public static func notRunningForShells(_ id: RunID) -> AviaryError {
@@ -1442,6 +1531,7 @@ public actor RunCoordinator {
             throw AviaryError(.invalidState, message: ManagedRunSettings.noHookSetMessage)
         }
         setTimer(s, .readyTimeout, after: parts.timings.readyWait)
+        prepareSSH(s)
         try await vm.channels.send(.configureRun(configureRun(s, workspace)))
         try await awaitReady(s)
         s.timer?.cancel()
@@ -1771,6 +1861,7 @@ public actor RunCoordinator {
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
+        sshKeys[s.id] = nil
         s.containerTicker?.cancel()
         s.containerTicker = nil
         accessInFlight[s.id] = nil
@@ -2419,7 +2510,9 @@ public actor RunCoordinator {
                 ? ProjectAllowedPaths.sent(
                     all: Self.directProtectedPaths,
                     allowed: parts.allowedPaths(s.project.id))
-                : [])
+                : [],
+            // Desktop SSH plan, D3b: set in `prepareSSH`, only for a guest that has the gate.
+            ssh: sshKeys[s.id].map { ConfigureRunSSH(authorizedKey: $0) })
     }
 
     /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the

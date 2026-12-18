@@ -5,6 +5,7 @@ import AviaryImages
 import AviaryKit
 import AviaryRuns
 import AviaryStorage
+import AviaryTelemetry
 import Foundation
 import Synchronization
 
@@ -20,6 +21,8 @@ protocol RunControlling: Sendable {
     func attach(_ id: RunID) async throws(AviaryError) -> FileHandle
     /// Opens one shell terminal in a Running run's VM and returns the client's end (ruling J2).
     func openShell(_ id: RunID, rows: Int, columns: Int) async throws(AviaryError) -> FileHandle
+    /// Opens one connection to the SSH gate of a Running run's VM (desktop SSH plan, D3b).
+    func openSSH(_ id: RunID) async throws(AviaryError) -> any GuestConnection
     /// Stops a run as Interrupted and returns when it has ended.
     func stop(_ id: RunID) async throws(AviaryError)
     /// E83: puts a Running run on standby at once.
@@ -89,6 +92,12 @@ extension RunControlling {
     ) async throws(AviaryError) -> FileHandle {
         throw AviaryError(
             .invalidState, message: "The run \(id.rawValue) cannot open shell terminals.")
+    }
+
+    /// A run control with no SSH gate refuses a connection.
+    func openSSH(_ id: RunID) async throws(AviaryError) -> any GuestConnection {
+        throw AviaryError(
+            .invalidState, message: "The run \(id.rawValue) has no SSH gate.")
     }
 }
 

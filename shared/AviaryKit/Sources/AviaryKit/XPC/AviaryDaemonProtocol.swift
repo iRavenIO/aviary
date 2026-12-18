@@ -103,6 +103,17 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ shell: FileHandle?, _ error: Data?) -> Void
     )
 
+    /// `openSSH(runId) -> FileHandle` (desktop SSH plan, D3b, protocol 45): one connection to
+    /// the SSH gate of a Running run. The handle is a socket; the bytes on it are SSH, which the
+    /// daemon relays to the guest in both directions until either side closes. A run on standby
+    /// is woken first. A run that is not Running, or has no SSH gate, is refused with
+    /// `invalidState`, one with four connections open with `capacity`. The reply is
+    /// `(connection, error)`; exactly one is non-nil.
+    func openSSH(
+        runId: String,
+        reply: @escaping @Sendable (_ connection: FileHandle?, _ error: Data?) -> Void
+    )
+
     /// `stopRun(runId) -> RunSummary`.
     func stopRun(
         runId: String,

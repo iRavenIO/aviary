@@ -223,6 +223,10 @@ struct RunCommand: ContextCommand {
             "Do not restore the agent's saved state, and do not save it when the run ends. "
                 + "Default: the state is restored and saved."))
     var noSavedState = false
+    /// Hidden (desktop SSH plan, D3b): gives the run the SSH gate. For tests and the desktop
+    /// setup; it is not in the help or the reference.
+    @Flag(name: .long, help: ArgumentHelp(visibility: .hidden))
+    var ssh = false
     @Flag(
         name: [.customShort("i"), .long],
         help: ArgumentHelp(
@@ -818,6 +822,7 @@ struct RunCommand: ContextCommand {
         request.waitForImage = waitImage ? true : nil
         request.imageTag = imageTag.flatMap(CustomImageTag.init)
         request.noSavedState = noSavedState ? true : nil
+        request.ssh = ssh ? true : nil
         // Amendment C69: the prompt as the request's own field, never as an agent argument.
         // `refusal` checked it already; a text the rule refuses is not sent.
         request.prompt = promptText.flatMap(RunPrompt.init)

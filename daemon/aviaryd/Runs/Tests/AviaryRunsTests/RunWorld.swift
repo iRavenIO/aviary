@@ -66,7 +66,8 @@ final class World: Sendable {
         )? = nil,
         memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil,
         accessAsk: (@Sendable (RunID, GuestAccessRequest) async -> AccessAnswer)? = nil,
-        carrier: (any RunChangeCarrying)? = nil
+        carrier: (any RunChangeCarrying)? = nil,
+        sshPublicKey: (@Sendable () throws(AviaryError) -> String)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -117,6 +118,8 @@ final class World: Sendable {
         if let accessAsk { parts.accessAsk = accessAsk }
         // Migration 11: the carry of a resumed run's undecided Changes.
         parts.carrier = carrier
+        // Desktop SSH plan, D3b: the person's public key.
+        if let sshPublicKey { parts.sshPublicKey = sshPublicKey }
         let allowed = paths
         parts.allowedPaths = { _ in allowed.list.withLock { $0 } }
         coordinator = RunCoordinator(parts: parts)
@@ -135,8 +138,10 @@ final class World: Sendable {
     }
 
     /// Starts a run and returns once it is Running.
-    func startRunning() async throws -> RunLaunch {
-        try await coordinator.start(request()) { line in
+    func startRunning(ssh: Bool = false) async throws -> RunLaunch {
+        var request = request()
+        if ssh { request.ssh = true }
+        return try await coordinator.start(request) { line in
             self.progress.withLock { $0.append(line.text) }
         }
     }

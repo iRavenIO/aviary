@@ -2,6 +2,7 @@ import AviaryConfig
 import AviaryCredentials
 import AviaryKit
 import AviaryStorage
+import AviaryTelemetry
 import AviaryTestSupport
 import Darwin
 import Foundation
@@ -189,6 +190,25 @@ final class FakeRuns: RunControlling {
     func openShell(_ id: RunID, rows: Int, columns: Int) async throws(AviaryError) -> FileHandle {
         shellsAsked.withLock { $0.append("\(id.rawValue) \(rows)x\(columns)") }
         return try await attach(id)
+    }
+
+    /// The SSH connections asked for (desktop SSH plan, D3b), and the guest end of each.
+    let sshAsked = Shared<[String]>([])
+    let sshGuests = Shared<[Int32]>([])
+    /// Runs that have no SSH gate: the open is refused.
+    let sshRefused = Shared<Bool>(false)
+
+    func openSSH(_ id: RunID) async throws(AviaryError) -> any GuestConnection {
+        sshAsked.withLock { $0.append(id.rawValue) }
+        if sshRefused.withLock({ $0 }) {
+            throw AviaryError(.invalidState, message: "The run \(id.rawValue) has no SSH gate.")
+        }
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+            throw AviaryError(.internal, message: "socketpair failed")
+        }
+        sshGuests.withLock { $0.append(pair[1]) }
+        return FileDescriptorConnection(adopting: pair[0])
     }
 
     func recover() async throws(AviaryError) -> [RunID] {

@@ -4,6 +4,7 @@ import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryRuns
+import AviaryTelemetry
 import Foundation
 import Synchronization
 import os
@@ -282,6 +283,36 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             // As for `attachRun`: the system holds its own copy now, and the daemon's must go
             // so the relay sees the client close.
             Self.closeDaemonCopy(of: shell)
+        }
+    }
+
+    func openSSH(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        let services = services
+        let state = state
+        Task {
+            let connection: FileHandle
+            do throws(AviaryError) {
+                guard !state.isStopping else { throw AviaryError.daemonStopping }
+                let id = try Self.runID(runId)
+                let guest: any GuestConnection
+                do throws(AviaryError) {
+                    guest = try await services.runs.openSSH(id)
+                } catch  where error.code == .notFound {
+                    // As for the shell: a run the database knows has ended.
+                    if try await services.reader.get(id) != nil {
+                        throw RunCoordinator.notRunningForShells(id)
+                    }
+                    throw error
+                }
+                connection = try SSHRelay.open(guest: guest)
+            } catch {
+                reply(nil, XPCEnvelope.reply(Result<RunSummary, AviaryError>.failure(error)).error)
+                return
+            }
+            reply(connection, nil)
+            // As for the shell: the system holds its own copy now, and the daemon's must go so
+            // the relay sees the client close.
+            Self.closeDaemonCopy(of: connection)
         }
     }
 
