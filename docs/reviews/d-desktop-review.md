@@ -198,3 +198,48 @@ itself, so the agent cannot rename a repository away from its binds.
 21. Not yet done: amendment C92, the owner test plan section, the handover; the scenario is
     uncommitted and no log shows it passed. The run list finds the Desktop run by its title
     "Claude Desktop", which a rename would break.
+
+## Check of the fixes
+
+Checked 18 December 2026 against commits 10d31d2, 3de7a26, 9e315b2, 4da2aac, 52337a9,
+f2bd088, ae83c45, c453d68, 2bbb6bb and 4d58889. Only the findings above and the new code were
+checked, by reading. Nothing was run.
+
+Summary: 7 fixed, 4 partly fixed, 0 not fixed (blockers and should-fix); 2 new faults, both
+small.
+
+| # | Result | Evidence or what is left |
+|---|--------|--------------------------|
+| 1 | Fixed | Ruling 9.3; `DirectLiveRecord.swift` (FSEvents over all roots, capped at 200,000 paths); `FinalCheckpointsDirectRoots.swift` (list marked no undo, protected names compared with case folded); `RunCoordinator` starts and ends the record; confirm sheet states no undo and the C90 sentence. Limit: the record also lists the person's own Mac edits under the roots. |
+| 2 | Partly fixed | `protectscan.go:160-176`: one budget per root, package folders and `.Trash` skipped, incomplete roots logged. Left: "INCOMPLETE" goes only to the guest log (nothing in daemon or app reads it), and the run still starts. Fix: send the incomplete roots to the host and show them in Settings or as a run note. |
+| 3 | Partly fixed | Each root opened once per start, kept for the run (`DesktopRun.open`, `desktopPreopened`), skipped roots kept with reasons. Left: `desktopSkippedRoots()` (`RunCoordinator.swift:4081`) is not served over XPC or shown in the app, and `desktopRoots()` (`:4065-4078`) still runs the full `ShareRoot` scan of every root on each Settings refresh and drops refused roots without a reason. Fix: add the skipped list to `DesktopRootsReply`; list without the scan in `desktopRoots()`. |
+| 4 | Fixed | `DesktopRun.swift` `excludedNames`, compared with case folded. New text fault: `ClaudeDesktopSection.swift:138` still says "except Library and bin". |
+| 5 | Fixed | `overlapConflict` names the Desktop run; Desktop leaves out a held root; `ensureDesktopRun` waits for `desktopStopping`, set in the same actor step that clears `desktopRunID`. Tests in `DesktopRunConflictTests.swift`. |
+| 6 | Fixed | `run.go`: scrub when `m.SSH != nil`; inotify on `~/.claude` (`mcpwatch_linux.go`); 1 MB read limit. Notes: a watch on a `~/.claude` that is removed and made again goes dead (fallback every 30 s); the "readable for a moment" limit is not stated in Settings or an amendment (C92 is still missing). |
+| 7 | Fixed | `protect.go` `forget` and `protectscan.go` `dropGone`: binds missing from mountinfo are dropped from `bound`, `active` and `seen`, so they are protected again. Not checked in a VM. |
+| 8 | Fixed | `DesktopSSHSetup.status()` returns damaged when the ProxyCommand program is missing or not executable; Repair rewrites it. An old copy left at the old path still reads as enabled. |
+| 9 | Fixed | `SSHHostBlock`: ForwardAgent, ForwardX11, ClearAllForwardings, PermitLocalCommand, IdentityAgent none. |
+| 10 | Fixed | `SSHKeyPair` static `NSLock` around check-and-make. |
+| 11 | Partly fixed | D9-10 now needs "Permission denied (publickey" (the server's list of methods), which proves the point. Left: D9-6/7 still `poll(40)`; still no checks for `ssh -L/-R/-W/-A` refused, no guest TCP listener, a home dot folder not visible, a repo made after start, the scrub. |
+| 12 | Fixed | `sshgate.go`: DisableForwarding, PermitListen/PermitOpen none, AuthenticationMethods publickey, ClientAlive 60x3; `restrict,pty` key. |
+| 14 | Fixed | `clean-reinstall.sh`: temp file plus `mv`, mode kept, symlink left alone (silently: no line says so). |
+| 19 | Fixed | `SSHRelay` half-close (4d58889). |
+| 13, 15, 16, 18, 20 | Open (notes) | Not changed: 4 connections, exact-case scan names, reinstall on each Desktop run, project allowed paths over all roots, `clientSecret`. |
+| 17 | Open (note) | `ClaudeDesktopModel.swift:180` still says the run ends when its last connection closes. |
+| 21 | Partly | Scenario committed (ae83c45). C92 and the owner test plan section are still missing. |
+
+New faults from the fixes:
+
+- N-a (note) `Runs/SSHSlotConnection.swift:28` and `Telemetry/ShellRelay.swift:429`: the
+  wrappers always say they can half-close, and `closeWrite()` does nothing when the inner
+  connection cannot. `SSHRelay.pumpUp` then neither half-closes nor closes, which goes against
+  its comment ("closed whole"). Today the inner connection is a `FileDescriptorConnection`, so
+  this does not happen. Fix: close the inner connection whole in that case.
+- N-b (note) The guest does not keep a half-close. `endWatch` cancels sshd at the first end of
+  file (`sshgate.go`, `endWatch.Read`), so the relay's half-close ends the session in the
+  guest anyway. Harmless for OpenSSH clients; make the comments agree or drop `endWatch`'s
+  cancel now that `ExecRunner` closes on sshd's exit.
+- The text in item 4 above.
+
+c453d68 (nologin wait, 90 s limit under ConnectTimeout 120) and 2bbb6bb (own pipes, Wait
+returns when sshd exits, output drained for at most 2 s) look correct; no new fault found.
