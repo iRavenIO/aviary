@@ -15,7 +15,11 @@ import Testing
                 roots: [
                     "/Users/preview/Desktop", "/Users/preview/Documents", "/Users/preview/Sites",
                 ],
-                custom: false)
+                custom: false,
+                skipped: [
+                    DesktopSkippedFolder(
+                        path: "/Users/preview/Work", reason: "held by another running run")
+                ])
         }
         func setDesktopRoots(_ roots: [String]) async throws -> DesktopRootsReply {
             DesktopRootsReply(roots: roots, custom: true)

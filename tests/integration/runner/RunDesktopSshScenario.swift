@@ -112,6 +112,10 @@ struct DesktopSshScenario: HostScenario {
             try checks.finish()
             throw ScenarioFailure("D9-1 failed: no working ssh connection; the rest is skipped.")
         }
+        let listenSample = try ssh("echo CONNECTED; ss -ltn")
+        let listenLines0 = lines(listenSample.output).filter { $0 != "CONNECTED" }.dropFirst()
+        try manager.createDirectory(
+            at: base.appendingPathComponent(".hidden-sd"), withIntermediateDirectories: true)
 
         let listA = try ssh("ls '\(rootA.path)'")
         check(
@@ -185,6 +189,109 @@ struct DesktopSshScenario: HostScenario {
             "D9-10", "a password login is refused (Permission denied (publickey)",
             password.status != 0 && password.output.contains("Permission denied (publickey"),
             "\(password.status) \(password.output)")
+
+        // Forwarding requests are refused; the session itself connects.
+        let sshOptions = [
+            "-F", configURL.path, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=\(knownHosts)",
+        ]
+        let portL = Int.random(in: 20000..<30000)
+        let portR = portL + 1
+        let forwardL = try runCommand(
+            "/bin/sh",
+            [
+                "-c",
+                "P=$1; shift; /usr/bin/ssh \"$@\" & S=$!; sleep 4; "
+                    + "/usr/bin/nc -w 2 127.0.0.1 $P </dev/null; wait $S",
+                "sh", "\(portL)",
+            ] + sshOptions + ["-L", "\(portL):127.0.0.1:22", "aviary", "echo CONNECTED; sleep 8"],
+            environment: env)
+        check(
+            "D9-15", "ssh -L is refused by the server",
+            forwardL.output.contains("CONNECTED")
+                && forwardL.output.contains("administratively prohibited"),
+            forwardL.output)
+        let forwardR = try runCommand(
+            "/usr/bin/ssh",
+            sshOptions + ["-R", "\(portR):127.0.0.1:22", "aviary", "echo CONNECTED"],
+            environment: env)
+        check(
+            "D9-16", "ssh -R is refused by the server",
+            forwardR.output.contains("CONNECTED")
+                && (forwardR.output.contains("forwarding failed")
+                    || forwardR.output.contains("administratively prohibited")),
+            forwardR.output)
+        let agent = try runCommand(
+            "/bin/sh",
+            [
+                "-c",
+                "eval \"$(/usr/bin/ssh-agent -s)\" >/dev/null; /usr/bin/ssh \"$@\"; "
+                    + "/usr/bin/ssh-agent -k >/dev/null",
+                "sh",
+            ] + sshOptions + ["-A", "aviary", "echo CONNECTED; echo AUTH=${SSH_AUTH_SOCK:-none}"],
+            environment: env)
+        check(
+            "D9-17", "ssh -A gives the VM no agent socket",
+            agent.output.contains("CONNECTED") && lines(agent.output).contains("AUTH=none"),
+            agent.output)
+
+        // The VM listens on no TCP port, and the Mac's dot folder is not in the roots' view.
+        let listenNow = try ssh("echo CONNECTED; ss -ltn")
+        let listenLines = lines(listenNow.output).filter { $0 != "CONNECTED" }.dropFirst()
+        check(
+            "D9-18", "nothing in the VM listens on port 22 or any new TCP port",
+            listenNow.status == 0 && listenNow.output.contains("CONNECTED")
+                && !listenLines.contains { $0.contains(":22 ") }
+                && Set(listenLines).isSubset(of: Set(listenLines0)),
+            "\(listenNow.status) \(listenNow.output)")
+        let hidden = try ssh(
+            "ls -a '\(base.path)'; test ! -e '\(base.path)/.hidden-sd' && echo GONE")
+        let visible = Set(lines(hidden.output)).subtracting([".", "..", "GONE"])
+        check(
+            "D9-19", "a dot folder next to the roots is not visible in the VM",
+            hidden.status == 0 && visible == ["rootA", "rootB"]
+                && lines(hidden.output).contains("GONE"),
+            "\(hidden.status) \(hidden.output)")
+
+        // A repository made on the Mac after the run started becomes protected.
+        let late = rootA.appendingPathComponent("late-repo", isDirectory: true)
+        try manager.createDirectory(at: late, withIntermediateDirectories: true)
+        try Data("late\n".utf8).write(to: late.appendingPathComponent("README.md"))
+        for arguments in [
+            ["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "one"],
+        ] {
+            let made = try runCommand("/usr/bin/git", arguments, directory: late, environment: git)
+            try require(made.status == 0, "git \(arguments) failed: \(made.output)")
+        }
+        var lateLast = ""
+        let lateRefused = try await poll(70) {
+            let attempt = try ssh(
+                "echo CONNECTED; sh -c ': >> \"$0\"' '\(late.path)/.git/config'")
+            lateLast = "\(attempt.status) \(attempt.output)"
+            return attempt.status != 0 && attempt.output.contains("CONNECTED")
+        }
+        check(
+            "D9-20", "a repository made on the Mac later is protected within 70 s",
+            lateRefused, lateLast)
+
+        // A fake plugin token written in the VM is emptied. No value is printed.
+        let credentials = "$HOME/.claude/.credentials.json"
+        let fake =
+            "{\"mcpOAuth\":{\"d9\":{\"accessToken\":\"FAKE-d9-access\","
+            + "\"refreshToken\":\"FAKE-d9-refresh\"}}}"
+        let planted = try ssh(
+            "mkdir -p \"$HOME/.claude\" && printf '%s' '\(fake)' > \"\(credentials)\"")
+        var scrubLast = ""
+        let scrubbed = try await poll(40) {
+            let attempt = try ssh(
+                "echo CONNECTED; grep -c 'FAKE-d9' \"\(credentials)\" >/dev/null")
+            scrubLast = "\(attempt.status) connected=\(attempt.output.contains("CONNECTED"))"
+            return attempt.status == 1 && attempt.output.contains("CONNECTED")
+        }
+        _ = try? ssh("rm -f \"\(credentials)\"")
+        check(
+            "D9-21", "a plugin OAuth token written in the VM is emptied within 40 s",
+            planted.status == 0 && scrubbed, "planted \(planted.status); \(scrubLast)")
 
         let listenersAfter = listeners()
         check(

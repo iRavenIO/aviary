@@ -54,6 +54,10 @@ public final class ClaudeDesktopModel {
     public private(set) var roots: [String] = []
     /// True when the person's own list (`desktop.json`) is in force.
     public private(set) var customRoots = false
+    /// The folders left out, with the reason for each.
+    public private(set) var skippedRoots: [DesktopSkippedFolder] = []
+    /// True when the lists are those of the running Desktop run, false for a quick check.
+    public private(set) var rootsFromRunningRun = false
     /// The text of a failed load of the folders, or nil.
     public private(set) var rootsLoadError: String?
     public private(set) var isWorking = false
@@ -115,6 +119,8 @@ public final class ClaudeDesktopModel {
             let reply = try await client.desktopRoots()
             roots = reply.roots
             customRoots = reply.custom
+            skippedRoots = reply.skipped
+            rootsFromRunningRun = reply.running
             rootsLoadError = nil
         } catch {
             rootsLoadError = Self.describe(error)
@@ -209,6 +215,8 @@ public final class ClaudeDesktopModel {
             let reply = try await client.setDesktopRoots(parseRoots(text))
             roots = reply.roots
             customRoots = reply.custom
+            skippedRoots = reply.skipped
+            rootsFromRunningRun = reply.running
             rootsLoadError = nil
             say("Saved. The folders count when the Desktop run starts next.", .success)
             return nil

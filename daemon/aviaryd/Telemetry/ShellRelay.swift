@@ -392,7 +392,7 @@ final class GuestShellConnections: Sendable {
     func admit(
         _ slot: ShellSlots<any GuestConnection>.Slot, _ connection: any GuestConnection
     ) -> (any GuestConnection)? {
-        let tracked = TrackedShellConnection(connection) { [slots] in slots.giveBack(slot) }
+        let tracked = TrackedShellConnection.wrap(connection) { [slots] in slots.giveBack(slot) }
         guard slots.fill(slot, with: tracked) else {
             tracked.close()
             return nil
@@ -406,12 +406,22 @@ final class GuestShellConnections: Sendable {
 }
 
 /// A guest connection that gives its slot back when it closes.
-final class TrackedShellConnection: HalfClosableConnection {
-    private let inner: any GuestConnection
+class TrackedShellConnection: GuestConnection, @unchecked Sendable {
+    fileprivate let inner: any GuestConnection
     private let onClose: @Sendable () -> Void
     private let closed = Mutex(false)
 
-    init(_ inner: any GuestConnection, onClose: @escaping @Sendable () -> Void) {
+    /// The wrapper that fits `inner`: it half-closes only when `inner` can, so a test for
+    /// half-close support is not answered yes by a wrapper that does nothing.
+    static func wrap(
+        _ inner: any GuestConnection, onClose: @escaping @Sendable () -> Void
+    ) -> TrackedShellConnection {
+        inner is any HalfClosableConnection
+            ? TrackedShellHalfConnection(inner, onClose: onClose)
+            : TrackedShellConnection(inner, onClose: onClose)
+    }
+
+    fileprivate init(_ inner: any GuestConnection, onClose: @escaping @Sendable () -> Void) {
         self.inner = inner
         self.onClose = onClose
     }
@@ -422,11 +432,6 @@ final class TrackedShellConnection: HalfClosableConnection {
 
     func write(_ bytes: [UInt8]) async throws(AviaryError) {
         try await inner.write(bytes)
-    }
-
-    /// Passes a half-close on when the connection underneath can do one.
-    func closeWrite() async {
-        if let half = inner as? any HalfClosableConnection { await half.closeWrite() }
     }
 
     func close() {
@@ -450,3 +455,12 @@ public protocol ShellOpening: Sendable {
 }
 
 extension GuestChannels: ShellOpening {}
+
+/// The wrapper over a connection that can half-close: it passes `closeWrite` on.
+final class TrackedShellHalfConnection: TrackedShellConnection, HalfClosableConnection,
+    @unchecked Sendable
+{
+    func closeWrite() async {
+        if let half = inner as? any HalfClosableConnection { await half.closeWrite() }
+    }
+}

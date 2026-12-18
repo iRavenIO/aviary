@@ -42,6 +42,37 @@ import Testing
         await finish(w, id)
     }
 
+    /// While the Desktop run runs, the folder list is the run's own: the roots it opened and the
+    /// ones it left out with the reason, as the app shows them.
+    @Test func theFolderListOfARunningRunIsItsOwn() async throws {
+        let home = try DesktopRunTests.Home(folders: ["Sites", "Documents"])
+        let bad = home.path + "/Sites"
+        let w = DesktopRunTests.world(home, first: "Documents", refuse: [bad])
+        let id = try await w.coordinator.ensureDesktopRun()
+        let now = try await w.coordinator.desktopRoots()
+        #expect(now.running)
+        #expect(now.roots == [home.path + "/Documents"])
+        #expect(now.skipped.map(\.path) == [bad])
+        #expect(now.skipped.first?.reason.contains("is refused") == true)
+        await finish(w, id)
+    }
+
+    /// Settings opening must not walk every folder: with no run, no folder is opened (a folder
+    /// the share rules would refuse is still listed, the rules apply at the start), and a path
+    /// that is not a real folder is left out with its reason.
+    @Test func theFolderListWithoutARunOpensNoFolder() async throws {
+        let home = try DesktopRunTests.Home(folders: ["Sites"])
+        let refused = home.path + "/Sites"
+        let w = DesktopRunTests.world(home, first: "Sites", refuse: [refused])
+        try writeSettings(home, [refused, home.path + "/Missing"])
+        let now = try await w.coordinator.desktopRoots()
+        #expect(!now.running)
+        #expect(now.roots == [refused])  // refused folders are opened only at the start
+        #expect(now.skipped.map(\.path) == [home.path + "/Missing"])
+        #expect(now.skipped.first?.reason == "not a folder")
+        #expect(w.workspaces.openedRootLists.withLock { $0.isEmpty })
+    }
+
     /// Negative: when every root is refused the error says which and why.
     @Test func noRootLeftNamesTheSkippedOnes() async throws {
         let home = try DesktopRunTests.Home(folders: ["Sites"])

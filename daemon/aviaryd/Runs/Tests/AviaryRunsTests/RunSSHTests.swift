@@ -214,4 +214,32 @@ import Testing
         w.agentExits()
         _ = await w.coordinator.end(of: id)
     }
+
+    /// A connection that cannot half-close.
+    private final class PlainConnection: GuestConnection {
+        func read(maxLength: Int) async throws(AviaryError) -> [UInt8] { [] }
+        func write(_ bytes: [UInt8]) async throws(AviaryError) {}
+        func close() {}
+    }
+
+    /// Security negative (review, wrappers): a slot wrapper over a connection that cannot
+    /// half-close must not say it can, or the peer never sees the end of the stream. It does
+    /// when the inner connection can.
+    @Test func theSlotWrapperClaimsHalfCloseOnlyWhenTheInnerCan() throws {
+        let plain = SSHSlotConnection.wrap(PlainConnection()) {}
+        #expect(!(plain is any HalfClosableConnection))
+        let (a, b) = try Self.pair()
+        defer { Darwin.close(b) }
+        let half = SSHSlotConnection.wrap(
+            FileDescriptorConnection(descriptor: a, closer: { Darwin.close(a) })
+        ) {}
+        #expect(half is any HalfClosableConnection)
+        half.close()
+    }
+
+    private static func pair() throws -> (Int32, Int32) {
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else { throw POSIXError(.EIO) }
+        return (fds[0], fds[1])
+    }
 }

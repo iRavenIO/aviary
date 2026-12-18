@@ -327,6 +327,8 @@ public actor RunCoordinator {
     private var desktopPreopened: CombinedRootsShare?
     /// The roots the last Desktop run start left out, with the reasons.
     private var desktopSkipped: [DesktopSkippedRoot] = []
+    /// The roots the last Desktop run start opened.
+    private var desktopOpenedRoots: [String] = []
     /// Rulings S6, S7: the context request of each run and the call that waits for it.
     private struct ContextReads {
         var gate = ContextReadGate()
@@ -764,7 +766,7 @@ public actor RunCoordinator {
                     .invalidState, message: "This run's VM cannot open SSH connections.")
             }
             let inner = try await opener.openSSH()
-            let connection = SSHSlotConnection(inner) { slots.giveBack(slot) }
+            let connection = SSHSlotConnection.wrap(inner) { slots.giveBack(slot) }
             // The run may have begun to end during the open.
             guard (try? shellSession(id)) === s, sshSlotsByRun[id] === slots,
                 slots.fill(slot, with: connection)
@@ -4060,21 +4062,46 @@ extension RunCoordinator {
         }
     }
 
-    /// The folders the Desktop run shares at its next start, and whether the person's own list
-    /// is in force (desktop SSH plan, D8). A list that cannot be read is an error, as at a start.
-    public func desktopRoots() async throws(AviaryError) -> (roots: [String], custom: Bool) {
+    /// The folders the Desktop run shares, and whether the person's own list is in force
+    /// (desktop SSH plan, D8). While the Desktop run is running these are the roots it opened
+    /// and the ones it left out. Otherwise a cheap check of the list the next start would use:
+    /// each path is a real folder and no other run holds it. It opens no folder and walks
+    /// none; the full share rules apply at the start and when the list is saved. A list that
+    /// cannot be read is an error, as at a start.
+    public func desktopRoots() async throws(AviaryError) -> (
+        roots: [String], custom: Bool, skipped: [DesktopSkippedRoot], running: Bool
+    ) {
         guard let setup = parts.desktop else {
             throw AviaryError(.invalidState, message: "This build has no Desktop run.")
         }
-        let workspaces = parts.workspaces
-        let custom = try DesktopRun.settingsRoots(file: setup.settingsFile) != nil
-        let roots = try DesktopRun.roots(
-            setup: setup,
-            accept: { (path: String) throws(AviaryError) in
-                try workspaces.openDirectRoots(paths: [path]).close()
-            },
-            log: { _ in })
-        return (roots, custom)
+        let listed = try DesktopRun.settingsRoots(file: setup.settingsFile)
+        let custom = listed != nil
+        if let id = desktopRunID, (try? shellSession(id)) != nil {
+            return (desktopOpenedRoots, custom, desktopSkipped, true)
+        }
+        var chosen: [String] = []
+        var skipped: [DesktopSkippedRoot] = []
+        for path in listed ?? DesktopRun.homeFolders(setup.home) {
+            if chosen.contains(path) { continue }
+            if chosen.count == DesktopRun.maxRoots {
+                skipped.append(
+                    DesktopSkippedRoot(
+                        path: path,
+                        reason: "more than \(DesktopRun.maxRoots) folders; the rest are left out."))
+                continue
+            }
+            var info = stat()
+            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
+                skipped.append(DesktopSkippedRoot(path: path, reason: "not a folder"))
+                continue
+            }
+            if let held = overlapConflict(path, except: nil) {
+                skipped.append(DesktopSkippedRoot(path: path, reason: held.message))
+                continue
+            }
+            chosen.append(path)
+        }
+        return (chosen, custom, skipped, false)
     }
 
     /// The folders the last Desktop run start left out, with the reason for each.
@@ -4084,7 +4111,9 @@ extension RunCoordinator {
     /// at a start; the first one that fails refuses the whole list and nothing is written.
     public func setDesktopRoots(
         _ roots: [String]
-    ) async throws(AviaryError) -> (roots: [String], custom: Bool) {
+    ) async throws(AviaryError) -> (
+        roots: [String], custom: Bool, skipped: [DesktopSkippedRoot], running: Bool
+    ) {
         guard let setup = parts.desktop else {
             throw AviaryError(.invalidState, message: "This build has no Desktop run.")
         }
@@ -4110,6 +4139,7 @@ extension RunCoordinator {
             heldBy: { self.overlapConflict($0, except: nil)?.message },
             log: { log($0) })
         desktopSkipped = opened.skipped
+        desktopOpenedRoots = opened.roots
         desktopPreopened = opened.share
         defer {
             desktopPreopened?.close()

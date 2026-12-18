@@ -43,6 +43,21 @@ import Testing
         #expect(decoded == DesktopRootsReply(roots: ["/a", "/b"], custom: true))
     }
 
+    @Test func theSkippedFoldersAreAnswered() async throws {
+        let (api, fixture) = try api {
+            $0.desktopRoots = { () throws(AviaryError) -> DesktopRootsReply in
+                DesktopRootsReply(
+                    roots: ["/a"], custom: false,
+                    skipped: [DesktopSkippedFolder(path: "/b", reason: "held")], running: true)
+            }
+        }
+        defer { fixture.remove() }
+        let reply = await read(api)
+        let decoded = try XPCEnvelope.decode(DesktopRootsReply.self, from: try #require(reply.0))
+        #expect(decoded.skipped == [DesktopSkippedFolder(path: "/b", reason: "held")])
+        #expect(decoded.running)
+    }
+
     @Test func aSavePassesTheDecodedListOn() async throws {
         let seen = Shared<[String]>([])
         let (api, fixture) = try api {

@@ -52,6 +52,24 @@ import Testing
             profile: "default", title: title)
     }
 
+    /// Review finding 3: the folders left out reach the model with their reasons.
+    @Test func skippedFoldersAreKeptWithTheirReasons() async throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let client = FakeClient()
+        client.reply = DesktopRootsReply(
+            roots: ["/h/Sites"], custom: false,
+            skipped: [DesktopSkippedFolder(path: "/h/Work", reason: "held by another run")],
+            running: true)
+        let model = Self.model(home: home, client: client)
+        await model.refresh()
+        #expect(
+            model.skippedRoots == [
+                DesktopSkippedFolder(path: "/h/Work", reason: "held by another run")
+            ])
+        #expect(model.rootsFromRunningRun)
+    }
+
     @Test func aFreshHomeIsOff() async throws {
         let home = try Self.home()
         defer { try? FileManager.default.removeItem(atPath: home) }

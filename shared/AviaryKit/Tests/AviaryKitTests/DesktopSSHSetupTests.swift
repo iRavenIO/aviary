@@ -235,4 +235,12 @@ import Testing
         try DesktopSSHSetup(home: home).enable(block: block)
         #expect(bytes(home + "/.ssh/config.aviary-tmp") == Data("planted".utf8))
     }
+
+    /// Protocol 45 stays: a reply from a daemon without the new fields still decodes.
+    @Test func anOlderRootsReplyStillDecodes() throws {
+        let old = Data(#"{"roots":["/a"],"custom":true}"#.utf8)
+        let reply = try JSONDecoder().decode(DesktopRootsReply.self, from: old)
+        #expect(reply == DesktopRootsReply(roots: ["/a"], custom: true))
+        #expect(reply.skipped.isEmpty && !reply.running)
+    }
 }

@@ -724,12 +724,12 @@ enum LiveServeServices {
         // Task D8: the app shows and edits the Desktop run's folders.
         services.desktopRoots = { () async throws(AviaryError) -> DesktopRootsReply in
             let now = try await coordinator.desktopRoots()
-            return DesktopRootsReply(roots: now.roots, custom: now.custom)
+            return Self.desktopReply(now)
         }
         services.setDesktopRoots = {
             (list: [String]) async throws(AviaryError) -> DesktopRootsReply in
             let now = try await coordinator.setDesktopRoots(list)
-            return DesktopRootsReply(roots: now.roots, custom: now.custom)
+            return Self.desktopReply(now)
         }
         // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
         services.accessRequests = access
@@ -755,6 +755,16 @@ enum LiveServeServices {
 }
 
 extension LiveServeServices {
+    /// The XPC reply for the coordinator's Desktop folders.
+    static func desktopReply(
+        _ now: (roots: [String], custom: Bool, skipped: [DesktopSkippedRoot], running: Bool)
+    ) -> DesktopRootsReply {
+        DesktopRootsReply(
+            roots: now.roots, custom: now.custom,
+            skipped: now.skipped.map { DesktopSkippedFolder(path: $0.path, reason: $0.reason) },
+            running: now.running)
+    }
+
     /// The reader of the sign-in other programs keep on this Mac: the Keychain only when the
     /// scope says so (`KeychainScope.readsHostSignIn`), otherwise a reader that refuses.
     static func hostKeychainReader(for scope: KeychainScope) -> any HostKeychainReading {

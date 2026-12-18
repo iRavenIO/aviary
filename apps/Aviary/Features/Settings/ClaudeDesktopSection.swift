@@ -132,10 +132,34 @@ struct ClaudeDesktopSection: View {
                         .truncationMode(.middle)
                 }
             }
+            if !model.skippedRoots.isEmpty {
+                Text(
+                    model.rootsFromRunningRun
+                        ? "Left out of the running Desktop run:"
+                        : "These would be left out (checked quickly, not opened):"
+                )
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                ForEach(model.skippedRoots, id: \.path) { folder in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.path)
+                            .avStyle("mono")
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(folder.reason)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             HStack(spacing: Tokens.Spacing.m) {
                 Text(
                     model.customRoots
-                        ? "Your own list." : "Your home folders, except Library and bin."
+                        ? "Your own list."
+                        : "The visible folders in your home folder, not Library, bin, "
+                            + "Applications or program folders."
                 )
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
