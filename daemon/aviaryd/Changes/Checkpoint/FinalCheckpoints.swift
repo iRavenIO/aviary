@@ -26,6 +26,8 @@ public struct FinalCheckpoints: Sendable {
     let log: @Sendable (String) -> Void
     let flushLimit: Duration
     let minimumFreeBytes: UInt64
+    /// The live change records of runs with several Direct roots.
+    let liveRecords: DirectLiveRegistry
 
     public init(
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper,
@@ -41,6 +43,25 @@ public struct FinalCheckpoints: Sendable {
         minimumFreeBytes: UInt64 = FinalCheckpoints.defaultMinimumFreeBytes,
         cloneMode: CloneWalk.Mode = .automatic
     ) {
+        self.init(
+            data: data, database: database, helper: helper, pauseVM: pauseVM, stopVM: stopVM,
+            freeBytes: freeBytes, now: now, sleep: sleep, log: log, flushLimit: flushLimit,
+            minimumFreeBytes: minimumFreeBytes, cloneMode: cloneMode,
+            liveRecords: DirectLiveRegistry())
+    }
+
+    init(
+        data: DataFolder, database: AviaryDatabase, helper: DiffHelper,
+        pauseVM: @escaping @Sendable (VMID) async throws(AviaryError) -> Void,
+        stopVM: @escaping @Sendable (VMID) async throws(AviaryError) -> Void,
+        freeBytes: @escaping @Sendable () throws(AviaryError) -> UInt64,
+        now: @escaping @Sendable () -> EpochMicroseconds,
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        log: @escaping @Sendable (String) -> Void,
+        flushLimit: Duration, minimumFreeBytes: UInt64, cloneMode: CloneWalk.Mode,
+        liveRecords: DirectLiveRegistry
+    ) {
+        self.liveRecords = liveRecords
         self.folders = CheckpointFolders(data: data, cloneMode: cloneMode)
         self.database = database
         self.helper = helper

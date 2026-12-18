@@ -217,11 +217,19 @@ public protocol RunCheckpointing: Sendable {
     /// Spec 9.12, after a Direct mount VM stopped: the list of changed files, the change status
     /// and the lines for the summary.
     func directEnd(run: RunID, projectRoot: URL) async -> [String]
+    /// A run of several Direct roots: starts the live change record over them. A note when the
+    /// folders could not be watched.
+    func directRootsStart(run: RunID, roots: [URL]) async -> String?
+    /// Stops the live record. With `report` it builds, stores and returns the run-end list
+    /// (no undo for this run).
+    func directRootsEnd(run: RunID, report: Bool) async -> [String]
 }
 
 extension RunCheckpointing {
     public func directSnapshot(run: RunID, projectRoot: URL, limit: Int64) async -> String? { nil }
     public func directEnd(run: RunID, projectRoot: URL) async -> [String] { [] }
+    public func directRootsStart(run: RunID, roots: [URL]) async -> String? { nil }
+    public func directRootsEnd(run: RunID, report: Bool) async -> [String] { [] }
 }
 
 /// Spec 9.12: a Direct mount start snapshot above this many bytes is skipped.
@@ -1486,6 +1494,13 @@ public actor RunCoordinator {
         {
             note(s, text)
         }
+        // Desktop plan 9.3: a run of several roots has no snapshot; a live record of the changed
+        // paths takes its place.
+        if let share = rootsShare, let checkpoints = parts.checkpoints,
+            let text = await checkpoints.directRootsStart(run: s.id, roots: share.urls)
+        {
+            note(s, text)
+        }
         // Ruling L5: a further folder that is refused stops the start before the VM boots.
         if !s.config.volumes.isEmpty {
             try parts.workspaces.checkVolumes(
@@ -1857,6 +1872,14 @@ public actor RunCoordinator {
             let checkpoints = parts.checkpoints, let root = s.projectShare?.rootURL
         {
             for text in await checkpoints.directEnd(run: s.id, projectRoot: root) {
+                note(s, text)
+            }
+        }
+        // Desktop plan 9.3: a run of several roots lists the paths its live record saw. The
+        // record is stopped whatever ended the run.
+        if s.request.directRoots != nil, let checkpoints = parts.checkpoints {
+            let report = isDirect && s.reachedRunning && !vmMayRun
+            for text in await checkpoints.directRootsEnd(run: s.id, report: report) {
                 note(s, text)
             }
         }
