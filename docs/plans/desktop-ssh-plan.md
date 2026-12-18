@@ -233,3 +233,65 @@ sshd config), D3 (the XPC call, the keys) and D4. Points to check:
 - SD-1: one manager session with the owner, about one hour, one run VM.
 - D1 to D6: about 6 small tasks, one base image build, one scenario run.
 - Usage mark for this group: 85% of "Weekly, all models" (rules, 15 December 2026).
+
+## 9. Design v2: the person's own folders (owner, 18 December 2026)
+
+The owner, after SD-1: "build D", and the folder the person selects in Claude Desktop must be
+the real Mac folder, mounted into the VM like a volume, so the agent changes it directly, as
+with `aviary run` on a folder. The person must not be limited in which folder he picks. This
+section replaces sections 4 and 5 where they differ; D7 stays.
+
+### 9.1 Shape
+
+- One **Desktop run** per Mac user, not one per project. Desktop's host is `aviary`. The
+  `ProxyCommand` (`aviary ssh-proxy`) starts the Desktop run when none is running, wakes it
+  from standby, and joins the connection to the guest's SSH port over vsock.
+- The Desktop run shares the person's **folder roots** with Direct mount (spec 9.12, group W),
+  each at **the same path as on the Mac** (`/Users/<name>/Sites/...` in the VM too). In
+  Desktop's folder picker the person browses those paths and picks any folder under them; the
+  agent writes the real files.
+- Folder roots, decision of the managing session: by default the person's home folder, minus
+  what `ShareRoot.sensitiveFolder` refuses (`~/Library` except `Caches` and `Developer`, and
+  the rules of W). Hidden top-level folders of the home (`~/.ssh`, `~/.aviary`, `~/.gnupg`,
+  `~/.config`, every dot folder) are covered in the guest by an empty read-only mount, so the
+  VM never shows them. The person can narrow the roots in the app (Settings, Claude Desktop).
+  Why: the owner wants no limit on the folder; the home with the sensitive parts masked is the
+  widest choice that keeps keys and Aviary's own data out.
+- Protected paths of W apply to every git repository and agent folder under the roots: the
+  guest finds them at start (depth 6) and again every 30 s, and binds them read-only as W does.
+  A repository cloned during the run is protected at the next scan; the run-end list of W
+  flags anything written in a protected name in between.
+- No agent of Aviary runs in the Desktop run: Desktop's Claude Code is the agent. The run's
+  agent is `desktop`: it starts nothing and the run lives while it has SSH connections or for
+  30 minutes after the last one.
+- An SSH connection counts as activity and keeps the run out of standby (finding F1).
+- Network: the run's gateway, allowlist mode with the Anthropic hosts and Desktop's install
+  hosts; every other host raises the access request panel, as in any run. Desktop holds its
+  own Claude sign-in; Aviary adds no credential.
+- Sign-in token: not on disk (SD-1). Desktop's remote processes and the shell run as `agent`.
+  A second user is not added in this version; recorded as a known limit (an agent process can
+  read the memory of Desktop's own process, which is the same agent).
+- `mcpOAuth`: the guest empties every `accessToken` in `~/.claude/.credentials.json` that
+  Desktop writes, and the app's warning text says plugins that need sign-in do not work in
+  Aviary. (A plugin's token must not land in the VM.)
+
+### 9.2 Tasks (each a small Sonnet task; Opus reviews the feature once at the end)
+
+- D1 guest: `PortSSH` (vsock, next free below 1024), `sshd -i` per connection as `agent`,
+  the sshd config of section 5 D1; guest protocol +1.
+- D2 image: `openssh-server` kept, service masked, no host keys in the image; host keys made
+  per run; build-base acceptance updated.
+- D3 daemon: XPC `openSSH`, the per-user Desktop run (start on demand, wake, keep awake while
+  connected, end 30 min after the last connection), the per-user key pair.
+- D4 CLI: `aviary ssh-proxy` (stdin/stdout to the XPC handle) and `aviary ssh-config`.
+- D5 share: Desktop run's roots with Direct mount at the same Mac paths; the dot-folder masks;
+  sensitive roots refused (ShareRoot).
+- D6 guest protect: the scan for git repositories and agent folders under the roots, at start
+  and every 30 s; the `mcpOAuth` emptying.
+- D7 install: `~/.aviary/ssh/config`, the marked `Include` line in `~/.ssh/config` (asked once),
+  removal in the uninstaller and `scripts/clean-reinstall.sh`.
+- D8 app: Settings, Claude Desktop: on or off, the roots, the step "Runs on > Add SSH
+  connection > aviary" with Copy, the state of the Desktop run; the run list shows it.
+- D9 scenario `d-desktop-ssh` (ssh via the proxy, a file written in a Mac folder under a root
+  is on the Mac, a dot folder is not visible, a protected path is read-only, an idle run wakes
+  on connect), amendment C92, owner test plan, handover.
