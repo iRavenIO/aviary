@@ -6,6 +6,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // The control messages of run VMs (M2, spec 14.3, 14.5; plan section 3).
@@ -95,6 +96,36 @@ type HomeFile struct {
 	Data []byte
 }
 
+// MaxSSHKeyBytes limits the authorized key of the SSH gate.
+const MaxSSHKeyBytes = 512
+
+// SSHKeyPrefix starts every authorized key the guest accepts.
+const SSHKeyPrefix = "ssh-ed25519 "
+
+// SSHConfig is the SSH gate of a run (desktop SSH plan, D1).
+type SSHConfig struct {
+	// AuthorizedKey is one OpenSSH public key line.
+	AuthorizedKey string `json:"authorizedKey"`
+}
+
+// Validate checks the key: one line, an ed25519 key, at most MaxSSHKeyBytes,
+// no control character.
+func (s SSHConfig) Validate() error {
+	k := s.AuthorizedKey
+	if !utf8.ValidString(k) || len(k) == 0 || len(k) > MaxSSHKeyBytes {
+		return refuse(contextHostControl, `"ssh authorizedKey" is empty, too long or not UTF-8`)
+	}
+	if !strings.HasPrefix(k, SSHKeyPrefix) || len(k) == len(SSHKeyPrefix) {
+		return refuse(contextHostControl, `"ssh authorizedKey" is not an ssh-ed25519 key`)
+	}
+	for _, r := range k {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return refuse(contextHostControl, `"ssh authorizedKey" holds a control character or a line break`)
+		}
+	}
+	return nil
+}
+
 // ConfigureRun is the first message to a run VM.
 type ConfigureRun struct {
 	RunID            string
@@ -135,6 +166,9 @@ type ConfigureRun struct {
 	// Only with FilesystemModeDirect; on the wire only when not empty
 	// (protocol 11).
 	ProtectedPaths []string
+	// SSH switches on the SSH gate (desktop SSH plan, D1). On the wire only
+	// when set (protocol 12).
+	SSH *SSHConfig `json:"ssh,omitempty"`
 }
 
 // MaxForwardPorts is the most forwarded ports a run has (ruling M1).
@@ -446,6 +480,9 @@ func (m ConfigureRun) members() map[string]value {
 	if len(m.ProtectedPaths) > 0 {
 		out["protectedPaths"] = stringsValue(m.ProtectedPaths)
 	}
+	if m.SSH != nil {
+		out["ssh"] = objectValue(map[string]value{"authorizedKey": stringValue(m.SSH.AuthorizedKey)})
+	}
 	return out
 }
 
@@ -597,6 +634,11 @@ func (m ConfigureRun) Validate() error {
 	}
 	if err := m.validateContextFiles(c); err != nil {
 		return err
+	}
+	if m.SSH != nil {
+		if err := m.SSH.Validate(); err != nil {
+			return err
+		}
 	}
 	return m.validateProtectedPaths(c)
 }
@@ -960,6 +1002,11 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	if hasProtected {
 		keys = append(keys, "protectedPaths")
 	}
+	// Protocol 12: ssh is present only when set.
+	_, hasSSH := members["ssh"]
+	if hasSSH {
+		keys = append(keys, "ssh")
+	}
 	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
@@ -1010,6 +1057,14 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 		m.ProtectedPaths = f.strings("protectedPaths", MaxProtectedPaths)
 		if f.err == nil && len(m.ProtectedPaths) == 0 {
 			f.err = refuse(typ, `"protectedPaths" is present but empty`)
+		}
+	}
+	if hasSSH {
+		if g := f.object("ssh", "authorizedKey"); g != nil {
+			m.SSH = &SSHConfig{AuthorizedKey: g.string("authorizedKey")}
+			if g.err != nil && f.err == nil {
+				f.err = g.err
+			}
 		}
 	}
 	return m, f.err

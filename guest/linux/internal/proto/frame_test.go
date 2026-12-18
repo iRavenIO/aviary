@@ -315,11 +315,15 @@ func TestPorts(t *testing.T) {
 	if PortShell != 1019 || PortShell >= FirstUnprivilegedPort {
 		t.Fatalf("shell port %d", PortShell)
 	}
+	// The SSH port (desktop SSH plan, D1) is privileged too.
+	if PortSSH != 1017 || PortSSH >= FirstUnprivilegedPort {
+		t.Fatalf("ssh port %d", PortSSH)
+	}
 	// The forward port (ruling M1) is privileged too.
 	if PortForward != 1018 || PortForward >= FirstUnprivilegedPort {
 		t.Fatalf("forward port %d", PortForward)
 	}
-	if ProtocolNumber != 11 {
+	if ProtocolNumber != 12 {
 		t.Fatalf("protocol number %d", ProtocolNumber)
 	}
 }

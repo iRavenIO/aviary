@@ -42,7 +42,7 @@
   "privilegeFaultBytes": 512,
   "protectedPathBytes": 255,
   "protectedPaths": 64,
-  "protocolCurrent": 11,
+  "protocolCurrent": 12,
   "protocolNumberMax": 65535,
   "protocolNumberMin": 1,
   "relativePathBytes": 512,

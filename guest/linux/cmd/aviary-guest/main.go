@@ -42,7 +42,7 @@ var (
 )
 
 // ports are the guest ports served, all below 1024 (A1, plan ruling Q3).
-var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward}
+var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward, proto.PortSSH}
 
 // stdin is the input of a hook command. Tests replace it.
 var stdin io.Reader = os.Stdin

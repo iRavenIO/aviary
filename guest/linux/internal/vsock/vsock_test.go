@@ -57,8 +57,8 @@ func TestHostCIDIsTwo(t *testing.T) {
 	}
 }
 
-func TestChannelPortsAreTheSixPrivilegedPorts(t *testing.T) {
-	want := []uint32{1020, 1021, 1022, 1023, 1019, 1018}
+func TestChannelPortsAreTheSevenPrivilegedPorts(t *testing.T) {
+	want := []uint32{1020, 1021, 1022, 1023, 1019, 1018, 1017}
 	got := ChannelPorts()
 	if len(got) != len(want) {
 		t.Fatalf("ports %v", got)
@@ -93,7 +93,7 @@ func TestListenerOpensTheChannelPorts(t *testing.T) {
 		}
 		_ = l.Close()
 	}
-	if len(bound) != 6 {
+	if len(bound) != 7 {
 		t.Fatalf("bound %v", bound)
 	}
 }
@@ -104,7 +104,7 @@ func TestListenerRefusesOtherPorts(t *testing.T) {
 		called = true
 		return agenttest.NewListener(port), nil
 	})
-	for _, port := range []uint32{0, 22, 1017, 1024, 1025, 1026, 1027, 50000, 0xFFFFFFFF} {
+	for _, port := range []uint32{0, 22, 1016, 1024, 1025, 1026, 1027, 50000, 0xFFFFFFFF} {
 		if l, err := listen(port); err == nil {
 			_ = l.Close()
 			t.Errorf("port %d was opened", port)

@@ -325,6 +325,10 @@ struct DesktopSshSpikeScenario: HostScenario {
                 try await guest.answer(more, "session")
                 print("  info SD1: answered a root request during the hold: \(more.reason)")
             }
+            // A run with no terminal input or output for 60 s goes on standby and closes its
+            // forwarded ports (StandbyClock, ruling M1); a forwarded connection is no activity.
+            // One empty command keeps it awake for the hold.
+            run.send(":\n")
             try await Task.sleep(for: .seconds(5))
         }
         guard run.exited == nil else { return }

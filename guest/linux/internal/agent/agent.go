@@ -33,6 +33,7 @@ import (
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/provision"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/run"
+	"gitlab.com/koushamad/aviary/guest/linux/internal/sshgate"
 )
 
 // HeartbeatInterval is the time between two heartbeats (spec 11.4, 14.3).
@@ -312,7 +313,7 @@ func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) er
 	for port := range listeners {
 		switch port {
 		case proto.PortControl, proto.PortEvents, proto.PortTerminal, proto.PortBulk, proto.PortShell,
-			proto.PortForward:
+			proto.PortForward, proto.PortSSH:
 		default:
 			return fmt.Errorf("agent: %d is not a guest port", port)
 		}
@@ -382,6 +383,8 @@ func channelName(port uint32) string {
 		return "shell"
 	case proto.PortForward:
 		return "forward"
+	case proto.PortSSH:
+		return "ssh"
 	}
 	return fmt.Sprint(port)
 }
@@ -529,6 +532,14 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 			return
 		}
 		a.cfg.Run.Forward(ctx, c)
+	case proto.PortSSH:
+		// Only a run VM that configureRun gave an ssh section serves SSH;
+		// the gate itself refuses before that.
+		if a.cfg.Run == nil || a.currentKind() != kindRun {
+			a.logf("ssh channel: this VM has no run; connection closed")
+			return
+		}
+		_ = sshgate.Serve(ctx, c)
 	case proto.PortBulk:
 		if a.cfg.Run == nil || a.currentKind() != kindRun {
 			a.logf("bulk channel: this VM has no run; connection closed")

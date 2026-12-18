@@ -21,7 +21,7 @@ const HostCID uint32 = mdvsock.Host
 // ChannelPorts returns the guest ports a listener may open (A1, plan
 // ruling Q3): control, terminal, events and bulk, then shell (ruling J1).
 func ChannelPorts() []uint32 {
-	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward}
+	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward, proto.PortSSH}
 }
 
 // IsHost accepts the address of a vsock peer on the host's CID and nothing

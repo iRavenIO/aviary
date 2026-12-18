@@ -491,7 +491,7 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 11)
+        #expect(GuestProtocol.current == 12)
         #expect(GuestProtocol.firstDirectProtocol == 11)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
@@ -500,10 +500,11 @@ import Testing
         #expect(GuestProtocol.firstImageSessionProtocol == 7)
         // Protocol 8 added permissionMode (amendment C66, tier 2) and protocol 9 the access
         // requests (C6), protocol 10 the container frames (K4); guests of protocol 6 to 9 are
-        // still accepted (`oldestAccepted`), 5 and 11 are not (B13).
+        // still accepted (`oldestAccepted`), 5 and 13 are not (B13).
         #expect(GuestProtocol.oldestAccepted == 6)
         #expect(GuestProtocol.firstPermissionModeProtocol == 8)
         #expect(GuestProtocol.firstAccessRequestProtocol == 9)
+        #expect(GuestProtocol.accepts(12))
         #expect(GuestProtocol.accepts(11))
         #expect(GuestProtocol.accepts(10))
         #expect(GuestProtocol.accepts(9))
@@ -511,7 +512,8 @@ import Testing
         #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
         #expect(!GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(12))
+        #expect(!GuestProtocol.accepts(13))
+        try GuestProtocol.check(12)
         try GuestProtocol.check(11)
         try GuestProtocol.check(10)
         try GuestProtocol.check(9)
@@ -522,7 +524,7 @@ import Testing
             try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(12)
+            try GuestProtocol.check(13)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)

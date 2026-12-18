@@ -25,6 +25,10 @@ const (
 	// forwarded connection (ruling M1 of M5 wave 13). Its framing is in
 	// forward.go. Below 1024 like the others (A1).
 	PortForward uint32 = 1018
+	// PortSSH carries SSH, one SSH connection a vsock connection: the guest
+	// joins it to a sshd started for that connection only (desktop SSH plan,
+	// D1). Below 1024 like the others (A1).
+	PortSSH uint32 = 1017
 
 	// FirstUnprivilegedPort is the first port an unprivileged guest process
 	// may bind. Every guest port is below it.
@@ -56,8 +60,10 @@ const (
 // gets none. Protocol 11 adds Direct mount: filesystemMode "direct" and
 // protectedPaths in configureRun, and the access kind "path" (shared folder
 // plan, W1). The host sends a direct run only to a guest of protocol 11 or
+// newer. Protocol 12 adds the SSH gate: PortSSH and ssh in configureRun
+// (desktop SSH plan, D1). The host sends ssh only to a guest of protocol 12 or
 // newer.
-const ProtocolNumber = 11
+const ProtocolNumber = 12
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

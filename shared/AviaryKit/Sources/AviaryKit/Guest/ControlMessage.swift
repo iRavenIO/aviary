@@ -48,8 +48,10 @@ public enum GuestProtocol {
     /// adds Direct mount: `filesystemMode` `direct` and `protectedPaths` in `configureRun`
     /// (shared folder plan, W1), and the access kind `path`; a `direct` run is sent only to a
     /// guest of protocol 11 or newer, and `protectedPaths` only when the list is not empty.
-    /// Guests of protocol 6 to 11 are accepted (`oldestAccepted`).
-    public static let current = 11
+    /// Protocol 12 adds the SSH gate: vsock port 1017 and `ssh` in `configureRun` (desktop SSH
+    /// plan, D1); `ssh` is sent only to a guest of protocol 12 or newer.
+    /// Guests of protocol 6 to 12 are accepted (`oldestAccepted`).
+    public static let current = 12
 
     /// The oldest guest protocol this build accepts. B13 accepts the current protocol and the
     /// previous one; protocol 8 only adds a message the guest sends unasked, so a guest of

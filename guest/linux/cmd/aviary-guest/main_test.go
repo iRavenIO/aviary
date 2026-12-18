@@ -102,7 +102,7 @@ func TestServesTheInjectedListeners(t *testing.T) {
 		t.Fatal("the guest did not listen")
 	}
 	mu.Lock()
-	for _, p := range []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward} {
+	for _, p := range []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward, proto.PortSSH} {
 		if listeners[p] == nil {
 			t.Fatalf("port %d is not served", p)
 		}

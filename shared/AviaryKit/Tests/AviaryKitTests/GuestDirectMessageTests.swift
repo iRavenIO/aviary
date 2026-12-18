@@ -40,7 +40,7 @@ extension GuestFixtures {
     }
 
     @Test func protocolNumbers() {
-        #expect(GuestProtocol.current == 11)
+        #expect(GuestProtocol.current >= 11)
         #expect(GuestProtocol.firstDirectProtocol == 11)
         #expect(GuestProtocol.oldestAccepted <= GuestProtocol.firstDirectProtocol)
         #expect(RunFilesystemMode.allCases == [.isolated, .direct])

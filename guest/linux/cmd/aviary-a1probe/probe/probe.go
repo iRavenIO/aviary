@@ -38,7 +38,7 @@ const (
 // ChannelPorts are the guest channel ports of A1: control, terminal,
 // events, bulk and the shell port of ruling J1.
 func ChannelPorts() []uint32 {
-	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward}
+	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward, proto.PortSSH}
 }
 
 // OldPorts are the ports of spec 14.3, where the guest connected to the

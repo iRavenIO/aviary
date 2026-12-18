@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
+	"gitlab.com/koushamad/aviary/guest/linux/internal/sshgate"
 )
 
 // Limits and waits. Spec is silent on all of them.
@@ -276,6 +277,11 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 	}
 	if err := WriteHomeFiles(m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), homeFilesFor(m)); err != nil {
 		return err
+	}
+	if m.SSH != nil {
+		if err := sshgate.Configure(m.SSH); err != nil {
+			return err
+		}
 	}
 	// Input that arrives before startAgent waits for the agent.
 	in := newIntake(newInputQueue(r.cfg.InputQueue), r.cfg.InputQueue)
