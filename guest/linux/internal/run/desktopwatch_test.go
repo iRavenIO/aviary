@@ -277,3 +277,70 @@ func TestAllowOnARootBindsTheWholeRootAndKeepsWritableBelow(t *testing.T) {
 		t.Fatalf("the writable folder below was not bound again: %q", f.h.log())
 	}
 }
+
+// A grant for one root must not reach another root's mount. Binds of the one
+// share are peers by default, so the share and every bind of it are private
+// mounts, set before the next bind (seen in the VM: a grant in one root left
+// another read-write).
+func TestMountsArePrivateBeforeAnyGrant(t *testing.T) {
+	f := newDesktopFixture(t, func(m *proto.ConfigureRun) { m.DirectRoots[0].Writable = []string{"/Users/dev/a/proj"} })
+	f.setProcs(map[int]fakeProcess{1: {f.uid(), f.exe, "/Users/dev/a/other"}})
+	f.look()
+	share := f.index("private " + ShareMount)
+	for _, c := range []string{"robind " + ShareMount + "/root0 " + scanRoot0, "robind " + ShareMount + "/root1 /Users/dev/b/c"} {
+		if i := f.index(c); share < 0 || i < share {
+			t.Fatalf("%s before the share is private (%d, %d)", c, i, share)
+		}
+	}
+	for _, p := range []string{scanRoot0, "/Users/dev/b/c", "/Users/dev/a/proj", "/Users/dev/a/other"} {
+		if f.index("private "+p) < 0 {
+			t.Fatalf("%s is not a private mount: %q", p, f.h.log())
+		}
+	}
+	// Every read-write bind of a share folder is followed by its private call.
+	log := f.h.log()
+	for i, c := range log {
+		if fl := strings.Fields(c); len(fl) == 3 && fl[0] == "bind" && fl[1] != fl[2] && (i+1 >= len(log) || log[i+1] != "private "+fl[2]) {
+			t.Fatalf("%s is not followed by private: %q", c, log)
+		}
+	}
+}
+
+type rwRoot struct {
+	*scanHost
+	rw string
+}
+
+func (h rwRoot) MountReadOnly(p string) (bool, bool, error) { return p != h.rw, true, nil }
+
+func TestRootLeftReadWriteIsLogged(t *testing.T) {
+	h := rwRoot{newScanHost(t), "/Users/dev/b/c"}
+	roots := []proto.DirectRoot{{Subpath: "root0", MountPath: scanRoot0}, {Subpath: "root1", MountPath: "/Users/dev/b/c"}}
+	lines, log := collect()
+	checkRootsReadOnly(h, roots, log)
+	if len(*lines) != 1 || !strings.Contains((*lines)[0], "/Users/dev/b/c") {
+		t.Fatalf("log: %q", *lines)
+	}
+	// A root listed as writable is not reported.
+	roots[1].Writable = []string{"/Users/dev/b/c"}
+	lines2, log2 := collect()
+	checkRootsReadOnly(h, roots, log2)
+	if len(*lines2) != 0 {
+		t.Fatalf("log: %q", *lines2)
+	}
+}
+
+func TestParseMountReadOnlyReadsTheTopmostMount(t *testing.T) {
+	data := "30 20 0:25 /root0 /Users/dev/a rw,relatime shared:1 - virtiofs share rw\n" +
+		"31 30 0:25 /root0 /Users/dev/a ro,nosuid,nodev - virtiofs share rw\n" +
+		"32 20 0:25 /root1 /Users/dev/b rw,relatime - virtiofs share rw\n"
+	if ro, found := parseMountReadOnly(data, "/Users/dev/a"); !ro || !found {
+		t.Fatal("the topmost mount is read-only")
+	}
+	if ro, found := parseMountReadOnly(data, "/Users/dev/b"); ro || !found {
+		t.Fatal("this mount is read-write")
+	}
+	if _, found := parseMountReadOnly(data, "/Users/dev/c"); found {
+		t.Fatal("no mount there")
+	}
+}

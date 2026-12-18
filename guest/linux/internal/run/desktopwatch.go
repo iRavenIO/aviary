@@ -243,6 +243,35 @@ func (d *desktopWatch) ask(ctx context.Context, dir string) {
 		return
 	}
 	d.log("desktop folder %s is writable for this run", dir)
+	checkRootsReadOnly(d.h, d.roots, d.log)
+}
+
+// MountFlagReader is the part of a Host that tells whether the topmost mount
+// at a path is read-only (from /proc/self/mountinfo).
+type MountFlagReader interface {
+	// MountReadOnly returns whether the topmost mount at p is read-only, and
+	// whether there is a mount at p.
+	MountReadOnly(p string) (ro, found bool, err error)
+}
+
+// checkRootsReadOnly logs one line for each root whose top mount is not
+// read-only although the root was not made writable as a whole. A root that
+// lists itself as writable is expected to be read-write. Without a
+// MountFlagReader nothing is checked.
+func checkRootsReadOnly(h Host, roots []proto.DirectRoot, log func(string, ...any)) {
+	rd, ok := h.(MountFlagReader)
+	if !ok || log == nil {
+		return
+	}
+	for _, r := range roots {
+		if slices.Contains(r.Writable, r.MountPath) {
+			continue
+		}
+		ro, found, err := rd.MountReadOnly(r.MountPath)
+		if err == nil && found && !ro {
+			log("root %s is read-write but must be read-only", r.MountPath)
+		}
+	}
 }
 
 // makeWritable binds the folder read-write over its root's read-only view and

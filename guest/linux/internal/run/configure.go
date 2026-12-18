@@ -431,6 +431,13 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 			return nil, err
 		}
 	}
+	// The share and every bind of it are private mounts. Binds of one
+	// virtiofs mount are peers of each other by default, and a bind or a
+	// remount at one root would then reach the other roots' mounts: a grant
+	// for one folder left another root read-write (seen in the VM).
+	if err := p.MakePrivate(ShareMount); err != nil {
+		return nil, fmt.Errorf("make %s a private mount: %w", ShareMount, err)
+	}
 	var bound []string
 	undo := func() {
 		for i := len(bound) - 1; i >= 0; i-- {
@@ -461,6 +468,10 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 			return nil, fmt.Errorf("bind the Mac folder onto %s: %w", r.MountPath, err)
 		}
 		bound = append(bound, r.MountPath)
+		if err := p.MakePrivate(r.MountPath); err != nil {
+			undo()
+			return nil, fmt.Errorf("make %s a private mount: %w", r.MountPath, err)
+		}
 		for _, w := range sortedWritable(r) {
 			if w == r.MountPath {
 				continue
@@ -473,6 +484,7 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 			log("Mac folder %s is writable", w)
 		}
 	}
+	checkRootsReadOnly(h, m.DirectRoots, log)
 	if len(m.ProtectedPaths) == 0 {
 		return nil, nil
 	}
@@ -524,6 +536,9 @@ func bindWritable(h Host, p Protector, r proto.DirectRoot, w string) error {
 	}
 	if err := h.Bind(source, w); err != nil {
 		return fmt.Errorf("bind %s read-write onto %s: %w", source, w, err)
+	}
+	if err := p.MakePrivate(w); err != nil {
+		return fmt.Errorf("make %s a private mount: %w", w, err)
 	}
 	return nil
 }

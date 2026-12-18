@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -424,4 +425,19 @@ func (pr *protection) under(rel string) bool {
 		}
 	}
 	return false
+}
+
+// parseMountReadOnly reads the text of /proc/self/mountinfo: the options (field
+// 6) of the last mount at p, which is the topmost.
+func parseMountReadOnly(data, p string) (ro, found bool) {
+	p = path.Clean(p)
+	for _, line := range strings.Split(data, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 6 || path.Clean(unescapeMountField(f[4])) != p {
+			continue
+		}
+		found = true
+		ro = slices.Contains(strings.Split(f[5], ","), "ro")
+	}
+	return ro, found
 }

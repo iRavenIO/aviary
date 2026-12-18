@@ -198,10 +198,13 @@ func TestDirectRootsBindInOrderReadOnly(t *testing.T) {
 	want := []string{
 		"mkdirall " + ShareMount + " 0755",
 		"mount " + proto.ShareTagValue + " " + ShareMount,
+		"private " + ShareMount,
 		"mkdirall " + scanRoot0 + " 0755",
 		"robind " + ShareMount + "/root0 " + scanRoot0,
+		"private " + scanRoot0,
 		"mkdirall /Users/dev/b/c 0755",
 		"robind " + ShareMount + "/root1 /Users/dev/b/c",
+		"private /Users/dev/b/c",
 	}
 	if got := h.log(); !slices.Equal(got, want) {
 		t.Fatalf("calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
