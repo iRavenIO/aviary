@@ -250,13 +250,14 @@ section replaces sections 4 and 5 where they differ; D7 stays.
   each at **the same path as on the Mac** (`/Users/<name>/Sites/...` in the VM too). In
   Desktop's folder picker the person browses those paths and picks any folder under them; the
   agent writes the real files.
-- Folder roots, decision of the managing session: by default the person's home folder, minus
-  what `ShareRoot.sensitiveFolder` refuses (`~/Library` except `Caches` and `Developer`, and
-  the rules of W). Hidden top-level folders of the home (`~/.ssh`, `~/.aviary`, `~/.gnupg`,
-  `~/.config`, every dot folder) are covered in the guest by an empty read-only mount, so the
-  VM never shows them. The person can narrow the roots in the app (Settings, Claude Desktop).
-  Why: the owner wants no limit on the folder; the home with the sensitive parts masked is the
-  widest choice that keeps keys and Aviary's own data out.
+- Folder roots, decision of the managing session: every visible top-level folder of the
+  person's home (`~/Desktop`, `~/Documents`, `~/Downloads`, `~/Sites` and the others), each a
+  Direct root of its own at the same path. Not the home itself (`ShareRoot` refuses it), no dot
+  folder (`~/.ssh`, `~/.aviary` and the others), not `~/Library`, not `~/bin`
+  (`ShareRoot.sensitiveFolder`). The VM never shows the hidden parts, so no mask is needed. A
+  top-level folder made later appears at the next start of the Desktop run. The person can
+  narrow the list in the app (Settings, Claude Desktop). Why: the owner wants no limit on the
+  folder; this is the widest choice the existing share rules allow.
 - Protected paths of W apply to every git repository and agent folder under the roots: the
   guest finds them at start (depth 6) and again every 30 s, and binds them read-only as W does.
   A repository cloned during the run is protected at the next scan; the run-end list of W
@@ -284,8 +285,8 @@ section replaces sections 4 and 5 where they differ; D7 stays.
 - D3 daemon: XPC `openSSH`, the per-user Desktop run (start on demand, wake, keep awake while
   connected, end 30 min after the last connection), the per-user key pair.
 - D4 CLI: `aviary ssh-proxy` (stdin/stdout to the XPC handle) and `aviary ssh-config`.
-- D5 share: Desktop run's roots with Direct mount at the same Mac paths; the dot-folder masks;
-  sensitive roots refused (ShareRoot).
+- D5 share: the Desktop run's roots (visible top-level home folders) with Direct mount at the
+  same Mac paths; sensitive roots refused (ShareRoot).
 - D6 guest protect: the scan for git repositories and agent folders under the roots, at start
   and every 30 s; the `mcpOAuth` emptying.
 - D7 install: `~/.aviary/ssh/config`, the marked `Include` line in `~/.ssh/config` (asked once),
@@ -293,5 +294,5 @@ section replaces sections 4 and 5 where they differ; D7 stays.
 - D8 app: Settings, Claude Desktop: on or off, the roots, the step "Runs on > Add SSH
   connection > aviary" with Copy, the state of the Desktop run; the run list shows it.
 - D9 scenario `d-desktop-ssh` (ssh via the proxy, a file written in a Mac folder under a root
-  is on the Mac, a dot folder is not visible, a protected path is read-only, an idle run wakes
+  is on the Mac, a dot folder of the home is not visible, a protected path is read-only, an idle run wakes
   on connect), amendment C92, owner test plan, handover.
