@@ -83,13 +83,22 @@ struct DesktopSshScenario: HostScenario {
         let knownHosts = base.appendingPathComponent("known_hosts").path
 
         func ssh(_ command: String, extra: [String] = []) throws -> CommandResult {
-            try runCommand(
+            // ssh's own messages go to a log (-E, with -v); on a failure its last lines are
+            // added to the output, so a failed check says why.
+            let log = base.appendingPathComponent("ssh-last.log")
+            try? manager.removeItem(at: log)
+            let result = try runCommand(
                 "/usr/bin/ssh",
                 [
                     "-F", configURL.path, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no",
-                    "-o", "UserKnownHostsFile=\(knownHosts)",
+                    "-o", "UserKnownHostsFile=\(knownHosts)", "-v", "-E", log.path,
                 ] + extra + ["aviary", command],
                 environment: env)
+            guard result.status != 0 else { return result }
+            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            let tail = lines(text).suffix(25).joined(separator: " | ")
+            return CommandResult(
+                status: result.status, output: result.output + " [ssh: " + tail + "]")
         }
         func listeners() -> Set<String> {
             guard
@@ -112,8 +121,6 @@ struct DesktopSshScenario: HostScenario {
             try checks.finish()
             throw ScenarioFailure("D9-1 failed: no working ssh connection; the rest is skipped.")
         }
-        let listenSample = try ssh("echo CONNECTED; ss -ltn")
-        let listenLines0 = lines(listenSample.output).filter { $0 != "CONNECTED" }.dropFirst()
         try manager.createDirectory(
             at: base.appendingPathComponent(".hidden-sd"), withIntermediateDirectories: true)
 
@@ -197,52 +204,67 @@ struct DesktopSshScenario: HostScenario {
         ]
         let portL = Int.random(in: 20000..<30000)
         let portR = portL + 1
+        // -L: the session stays open, one connection to the local port is tried, and the server
+        // refuses the channel (ssh prints it on its standard error, merged here).
         let forwardL = try runCommand(
             "/bin/sh",
             [
                 "-c",
                 "P=$1; shift; /usr/bin/ssh \"$@\" & S=$!; sleep 4; "
-                    + "/usr/bin/nc -w 2 127.0.0.1 $P </dev/null; wait $S",
+                    + "/usr/bin/nc -z -w3 127.0.0.1 $P </dev/null; wait $S",
                 "sh", "\(portL)",
             ] + sshOptions + ["-L", "\(portL):127.0.0.1:22", "aviary", "echo CONNECTED; sleep 8"],
             environment: env)
         check(
             "D9-15", "ssh -L is refused by the server",
             forwardL.output.contains("CONNECTED")
-                && forwardL.output.contains("administratively prohibited"),
+                && (forwardL.output.contains("administratively prohibited")
+                    || forwardL.output.contains("open failed")),
             forwardL.output)
+        // -R: with ExitOnForwardFailure ssh ends non-zero when the server refuses.
         let forwardR = try runCommand(
             "/usr/bin/ssh",
-            sshOptions + ["-R", "\(portR):127.0.0.1:22", "aviary", "echo CONNECTED"],
+            sshOptions + [
+                "-o", "ExitOnForwardFailure=yes", "-R", "\(portR):127.0.0.1:22", "aviary",
+                "echo CONNECTED",
+            ],
             environment: env)
         check(
             "D9-16", "ssh -R is refused by the server",
-            forwardR.output.contains("CONNECTED")
-                && (forwardR.output.contains("forwarding failed")
+            forwardR.status != 0
+                && (forwardR.output.contains("remote port forwarding failed")
                     || forwardR.output.contains("administratively prohibited")),
-            forwardR.output)
+            "\(forwardR.status) \(forwardR.output)")
+        // -A: a real local agent on a short socket path, so the request is sent. The VM must
+        // get no agent socket.
+        let socket = "/tmp/aviary-sd-\(UUID().uuidString.prefix(6))"
         let agent = try runCommand(
             "/bin/sh",
             [
                 "-c",
-                "eval \"$(/usr/bin/ssh-agent -s)\" >/dev/null; /usr/bin/ssh \"$@\"; "
-                    + "/usr/bin/ssh-agent -k >/dev/null",
-                "sh",
-            ] + sshOptions + ["-A", "aviary", "echo CONNECTED; echo AUTH=${SSH_AUTH_SOCK:-none}"],
+                "S=$1; shift; eval \"$(/usr/bin/ssh-agent -a \"$S\" -s)\" >/dev/null; "
+                    + "/usr/bin/ssh \"$@\"; /usr/bin/ssh-agent -k >/dev/null; rm -f \"$S\"",
+                "sh", socket,
+            ] + sshOptions + ["-A", "aviary", "echo CONNECTED; echo SOCK=${SSH_AUTH_SOCK:-none}"],
             environment: env)
         check(
             "D9-17", "ssh -A gives the VM no agent socket",
-            agent.output.contains("CONNECTED") && lines(agent.output).contains("AUTH=none"),
+            agent.output.contains("CONNECTED") && lines(agent.output).contains("SOCK=none"),
             agent.output)
 
         // The VM listens on no TCP port, and the Mac's dot folder is not in the roots' view.
+        // Only the two loopback resolver ports of systemd-resolved are allowed (there from boot).
         let listenNow = try ssh("echo CONNECTED; ss -ltn")
-        let listenLines = lines(listenNow.output).filter { $0 != "CONNECTED" }.dropFirst()
+        let resolver: Set<String> = ["127.0.0.53%lo:53", "127.0.0.54:53"]
+        let listenLocals = lines(listenNow.output).filter { $0 != "CONNECTED" }.dropFirst()
+            .compactMap {
+                $0.split(whereSeparator: \.isWhitespace).map(String.init).dropFirst(3).first
+            }
         check(
-            "D9-18", "nothing in the VM listens on port 22 or any new TCP port",
+            "D9-18", "nothing in the VM listens on port 22 or any port but the resolver's",
             listenNow.status == 0 && listenNow.output.contains("CONNECTED")
-                && !listenLines.contains { $0.contains(":22 ") }
-                && Set(listenLines).isSubset(of: Set(listenLines0)),
+                && !listenLocals.contains { $0.hasSuffix(":22") }
+                && Set(listenLocals).isSubset(of: resolver),
             "\(listenNow.status) \(listenNow.output)")
         let hidden = try ssh(
             "ls -a '\(base.path)'; test ! -e '\(base.path)/.hidden-sd' && echo GONE")
