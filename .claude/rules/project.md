@@ -234,3 +234,21 @@ his real Claude account in Claude Desktop, the owner chose the SSH route for Cla
 ("Ok khobe man movafegham ssh khobe"). The managing session reads that as leave to plan group D
 (`docs/plans/remaining-tasks.md`, section 7c) and run spike SD-1 past 70%, up to 85% of
 "Weekly, all models". The building of D1 to D6 waits for the spike's result.
+
+Working method, all work (owner, 18 December 2026). This replaces the working method of
+15 December for all work from now on:
+- The managing session (Opus) designs and orchestrates. It cuts a feature into small tasks and
+  gives them to a Sonnet builder one by one.
+- When every task of a feature is done, an Opus reviewer reviews the whole feature (all its
+  tasks) once and returns the faults to the managing session.
+- The managing session sends the faults to the same Sonnet builder to fix.
+- Then Opus checks only that those faults are fixed and that the fixes added no new fault. It
+  does not review the feature again.
+- Reading files and logs: every session and every subagent, of any model, uses Haiku. The
+  managing session starts a Haiku agent; a subagent, which cannot start agents, runs
+  `scripts/haiku.sh <answer-file> "<question naming the files>"`. A builder still reads the
+  exact lines it edits (the Edit tool needs them), and nothing more.
+- Every command, by any session or subagent, writes its output to a file (under
+  `scripts/timed.sh` for builds and tests). Haiku (or grep) reads the file and reports only
+  what is needed.
+

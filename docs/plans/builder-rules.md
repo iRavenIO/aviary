@@ -9,6 +9,15 @@ You build exactly one task from a plan in `docs/plans/`. The managing session ga
 3. `docs/adr/0001-product-name-aviary.md` (names) and, when your task touches scope, `docs/adr/0006-first-version-scope.md`.
 4. The code already in the tree that your task builds on.
 
+## Reading files and output (owner, 18 December 2026)
+
+- Do not read long files or logs yourself. Ask Haiku:
+  `scripts/haiku.sh .build/<task>-q<n>.txt "<question naming the files and what you need>"`.
+  It answers in at most 15 lines with file:line. Read yourself only the exact lines you edit.
+- Every command writes its output to a file (`scripts/timed.sh <minutes> <log> <cmd>` for builds
+  and tests). Read the file with `grep`/`tail` for a status line, or ask Haiku about it.
+- Never run plain `claude`: on this Mac it may be Aviary's shim, which starts a run.
+
 ## Limits
 
 - No network: no package fetch, no `go get`, no `brew`. No VM. No sudo. No `docker`. Do not launch the app's window.
