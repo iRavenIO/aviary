@@ -313,6 +313,12 @@ public actor RunCoordinator {
     private var desktopRunID: RunID?
     private var desktopStart: Task<RunID, any Error>?
     private var desktopTimer: Task<Void, Never>?
+    /// The Desktop run that is ending (idle end), awaited before a new one starts.
+    private var desktopStopping: Task<Void, Never>?
+    /// The roots opened for the Desktop run's start, taken by its `openDirectRoots`.
+    private var desktopPreopened: CombinedRootsShare?
+    /// The roots the last Desktop run start left out, with the reasons.
+    private var desktopSkipped: [DesktopSkippedRoot] = []
     /// Rulings S6, S7: the context request of each run and the call that waits for it.
     private struct ContextReads {
         var gate = ContextReadGate()
@@ -2399,6 +2405,13 @@ public actor RunCoordinator {
                     && Self.directKey($0) == key
             }
         guard let other else { return }
+        if other.isDesktop {
+            throw AviaryError(
+                .conflict,
+                message: "\(s.project.name) is shared by the Desktop run (Claude Desktop, "
+                    + "\(other.id.rawValue)). Stop it with `aviary stop \(other.id.rawValue)`, "
+                    + "or take the folder out of the Desktop run in Settings, then try again.")
+        }
         throw AviaryError(
             .conflict,
             message: "\(s.project.name) is already mounted directly by "
@@ -2422,13 +2435,7 @@ public actor RunCoordinator {
                     + "that run with no command. Aviary refuses it as a Direct mount root. Use "
                     + "--fs isolated.")
         }
-        let others = otherProtectedPaths(except: s.id)
-        if let other = DirectRootRules.overlapping(root.path, with: others) {
-            throw AviaryError(
-                .conflict,
-                message: "\(root.path) overlaps \(other), which another Direct mount run "
-                    + "holds. Use --fs isolated or wait.")
-        }
+        if let conflict = overlapConflict(root.path, except: s.id) { throw conflict }
         if protectedRoots[s.id] == nil {
             ProtectedRoots.shared.protect(root.path)
             protectedRoots[s.id] = root.path
@@ -2449,10 +2456,28 @@ public actor RunCoordinator {
         "Direct mount: \(summary)."
     }
 
-    /// The paths other runs hold as Direct mount roots, those of several-root runs included.
-    private func otherProtectedPaths(except id: RunID) -> [String] {
-        protectedRoots.filter { $0.key != id }.map(\.value)
-            + protectedMultiRoots.filter { $0.key != id }.flatMap(\.value)
+    /// The refusal for `path` when it overlaps a root another run holds, or nil. A Desktop run
+    /// is named, with how to stop it.
+    private func overlapConflict(_ path: String, except id: RunID?) -> AviaryError? {
+        var held: [(RunID, String)] = []
+        for (run, root) in protectedRoots where run != id { held.append((run, root)) }
+        for (run, roots) in protectedMultiRoots where run != id {
+            for root in roots { held.append((run, root)) }
+        }
+        guard let hit = held.first(where: { DirectRootRules.overlaps(path, $0.1) }) else {
+            return nil
+        }
+        if sessions[hit.0]?.isDesktop == true {
+            return AviaryError(
+                .conflict,
+                message: "\(path) overlaps \(hit.1), which the Desktop run (Claude Desktop, "
+                    + "\(hit.0.rawValue)) shares. Stop it with `aviary stop \(hit.0.rawValue)`, "
+                    + "or take the folder out of the Desktop run in Settings, then try again.")
+        }
+        return AviaryError(
+            .conflict,
+            message: "\(path) overlaps \(hit.1), which another Direct mount run "
+                + "holds. Use --fs isolated or wait.")
     }
 
     /// Task D3c: opens the roots of a run of several folders, refuses any that overlaps a root
@@ -2460,17 +2485,18 @@ public actor RunCoordinator {
     private func openDirectRoots(
         _ s: RunSession, _ paths: [String]
     ) throws(AviaryError) -> any RunDirectRootsShare {
-        let share = try parts.workspaces.openDirectRoots(paths: paths)
+        let share: any RunDirectRootsShare
+        if s.isDesktop, let opened = desktopPreopened {
+            // The Desktop run opened each root once already (`startDesktopRun`).
+            desktopPreopened = nil
+            share = opened
+        } else {
+            share = try parts.workspaces.openDirectRoots(paths: paths)
+        }
         s.directRootsShare = share
         let urls = share.urls
-        let others = otherProtectedPaths(except: s.id)
         for url in urls {
-            if let other = DirectRootRules.overlapping(url.path, with: others) {
-                throw AviaryError(
-                    .conflict,
-                    message: "\(url.path) overlaps \(other), which another Direct mount run "
-                        + "holds. Use --fs isolated or wait.")
-            }
+            if let conflict = overlapConflict(url.path, except: s.id) { throw conflict }
         }
         if protectedMultiRoots[s.id] == nil {
             for url in urls { ProtectedRoots.shared.protect(url.path) }
@@ -3978,6 +4004,12 @@ extension RunCoordinator {
     /// standby, else one it starts. Only one exists at a time; calls at the same time wait for
     /// the one start. Refuses with the share rules' message when no folder can be shared.
     public func ensureDesktopRun() async throws(AviaryError) -> RunID {
+        // A Desktop run in its idle end: wait until it has stopped, so a new one does not meet
+        // the roots the old one still holds.
+        while let stopping = desktopStopping {
+            await stopping.value
+            if desktopStopping == stopping { desktopStopping = nil }
+        }
         if let id = desktopRunID, (try? shellSession(id)) != nil { return id }
         if let pending = desktopStart {
             return try await Self.desktopResult(pending)
@@ -4022,6 +4054,9 @@ extension RunCoordinator {
         return (roots, custom)
     }
 
+    /// The folders the last Desktop run start left out, with the reason for each.
+    public func desktopSkippedRoots() -> [DesktopSkippedRoot] { desktopSkipped }
+
     /// Saves the person's list (desktop SSH plan, D8). Each folder must pass the share rules, as
     /// at a start; the first one that fails refuses the whole list and nothing is written.
     public func setDesktopRoots(
@@ -4042,14 +4077,23 @@ extension RunCoordinator {
     private func startDesktopRun(_ setup: DesktopRunSetup) async throws -> RunID {
         let workspaces = parts.workspaces
         let log = parts.log
-        let roots = try DesktopRun.roots(
+        // Each root is opened once; the run keeps the opened share. A root that another run
+        // holds is left out and listed, not a reason to refuse the whole run.
+        let opened = try DesktopRun.open(
             setup: setup,
-            accept: { (path: String) throws(AviaryError) in
-                try workspaces.openDirectRoots(paths: [path]).close()
+            openRoot: { (path: String) throws(AviaryError) in
+                try workspaces.openDirectRoots(paths: [path])
             },
+            heldBy: { self.overlapConflict($0, except: nil)?.message },
             log: { log($0) })
+        desktopSkipped = opened.skipped
+        desktopPreopened = opened.share
+        defer {
+            desktopPreopened?.close()
+            desktopPreopened = nil
+        }
         let launch = try await start(
-            DesktopRun.request(roots: roots), desktop: true, progress: { _ in })
+            DesktopRun.request(roots: opened.roots), desktop: true, progress: { _ in })
         let id = launch.runId
         desktopRunID = id
         // No connection yet: the run is idle from its start.
@@ -4083,6 +4127,9 @@ extension RunCoordinator {
         desktopRunID = nil
         desktopTimer = nil
         parts.log("Desktop run \(id.rawValue): no SSH connection for a while; ending it.")
-        try? await stop(id)
+        let stopping = Task<Void, Never> { try? await self.stop(id) }
+        desktopStopping = stopping
+        await stopping.value
+        if desktopStopping == stopping { desktopStopping = nil }
     }
 }

@@ -202,13 +202,10 @@ import Testing
         #expect(configure.ssh != nil)
         #expect(configure.filesystemMode == .direct)
         #expect(w.onlyRun?.title == "Claude Desktop")
-        // The share check ran once per folder, then once for the whole list at the start.
+        // Finding 3: each folder is opened once, and the run keeps what was opened.
         #expect(
             w.workspaces.openedRootLists.withLock { $0 }
-                == [
-                    [home.path + "/Documents"], [home.path + "/Sites"],
-                    [home.path + "/Documents", home.path + "/Sites"],
-                ])
+                == [[home.path + "/Documents"], [home.path + "/Sites"]])
         await finish(w, id)
     }
 

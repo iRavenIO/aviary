@@ -16,6 +16,17 @@ public struct DesktopRunSetup: Sendable, Equatable {
     }
 }
 
+/// A root the Desktop run left out, and why. The person sees it in Settings.
+public struct DesktopSkippedRoot: Sendable, Equatable {
+    public var path: String
+    public var reason: String
+
+    public init(path: String, reason: String) {
+        self.path = path
+        self.reason = reason
+    }
+}
+
 /// The per-user Desktop run, which Claude Desktop reaches through `aviary ssh-proxy desktop`.
 /// Pure parts: the folder choice and the run's start request. The coordinator holds the run.
 enum DesktopRun {
@@ -26,9 +37,15 @@ enum DesktopRun {
     static let label = "Claude Desktop"
     /// The most folders the Desktop run shares (the limit of `DirectRoots`).
     static let maxRoots = 32
-    /// Home folders never shared: `ShareRoot` refuses `~/Library` and `~/bin` too; they are
-    /// left out here so that no refusal line is written for them.
-    static let excludedNames: Set<String> = ["Library", "bin"]
+    /// Home folders never shared by default, compared with the case folded. `ShareRoot` refuses
+    /// `~/Library` and `~/bin` too; they are left out here so that no refusal line is written
+    /// for them. `Applications` and the toolchain folders hold programs that run with no
+    /// command (a shell, a build or an app start picks them up), so a write from the VM would
+    /// be code that runs on the Mac. A person can still list one in the settings file.
+    static let excludedNames: Set<String> = [
+        "library", "bin", "applications", "go", "perl5", "miniconda3", "anaconda3", "miniforge3",
+        "mambaforge", "flutter", "homebrew", "opt",
+    ]
     /// The hosts Claude Desktop's remote side needs. Any other host raises the access request
     /// panel, as in any run.
     static let allowedHosts = ["api.anthropic.com", "*.anthropic.com", "claude.ai", "*.claude.ai"]
@@ -93,6 +110,66 @@ enum DesktopRun {
         return chosen
     }
 
+    /// The roots of one start, each opened once and kept open for the run.
+    struct Opened {
+        var roots: [String]
+        var share: CombinedRootsShare
+        var skipped: [DesktopSkippedRoot]
+    }
+
+    /// Like `roots`, but each root is opened once (`openRoot`) and the opened share is kept for
+    /// the run. A root that is refused, too large, or held by another running run (`heldBy`
+    /// gives the reason) is left out and listed in `skipped`. Throws as `roots` does.
+    static func open(
+        setup: DesktopRunSetup,
+        openRoot: (String) throws(AviaryError) -> any RunDirectRootsShare,
+        heldBy: (String) -> String?, log: (String) -> Void
+    ) throws(AviaryError) -> Opened {
+        let listed = try settingsRoots(file: setup.settingsFile)
+        let candidates = listed ?? homeFolders(setup.home)
+        var chosen: [String] = []
+        var shares: [any RunDirectRootsShare] = []
+        var skipped: [DesktopSkippedRoot] = []
+        func skip(_ path: String, _ reason: String) {
+            log("Desktop run: \(path) is not shared: \(reason)")
+            skipped.append(DesktopSkippedRoot(path: path, reason: reason))
+        }
+        for path in candidates {
+            if chosen.contains(path) { continue }
+            if chosen.count == maxRoots {
+                skip(path, "more than \(maxRoots) folders; the rest are left out.")
+                continue
+            }
+            let share: any RunDirectRootsShare
+            do {
+                share = try openRoot(path)
+            } catch {
+                skip(path, error.message)
+                continue
+            }
+            if let held = share.urls.compactMap({ heldBy($0.path) }).first {
+                share.close()
+                skip(path, held)
+                continue
+            }
+            chosen.append(path)
+            shares.append(share)
+        }
+        guard !chosen.isEmpty else {
+            throw AviaryError(
+                .shareRefused,
+                message: "The Desktop run has no folder to share. Make a folder in your home "
+                    + "folder, or list folders in \(setup.settingsFile)."
+                    + (skipped.isEmpty
+                        ? ""
+                        : " Left out: "
+                            + skipped.map { "\($0.path) (\($0.reason))" }
+                            .joined(separator: "; ")))
+        }
+        return Opened(
+            roots: chosen, share: CombinedRootsShare(shares: shares), skipped: skipped)
+    }
+
     /// Writes the person's list as `settingsFile` (desktop SSH plan, D8). Every path must be
     /// absolute and pass `accept` (the share rules); at most `maxRoots`; no repeats. The first
     /// fault refuses the whole list and writes nothing. An empty list removes the file, so the
@@ -142,7 +219,7 @@ enum DesktopRun {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home)) ?? []
         var out: [String] = []
         for name in names.sorted() {
-            guard !name.hasPrefix("."), !excludedNames.contains(name) else { continue }
+            guard !name.hasPrefix("."), !excludedNames.contains(name.lowercased()) else { continue }
             let path = (home as NSString).appendingPathComponent(name)
             // lstat: a link, even one to a folder, is not a real folder.
             var info = stat()
@@ -164,4 +241,17 @@ enum DesktopRun {
         else { throw bad("is not a JSON object with a \"roots\" list of paths") }
         return roots
     }
+}
+
+/// Several opened root shares that act as one, for a run that opened each root on its own.
+struct CombinedRootsShare: RunDirectRootsShare {
+    let shares: [any RunDirectRootsShare]
+
+    func verify() throws(AviaryError) {
+        for share in shares { try share.verify() }
+    }
+
+    func close() { for share in shares { share.close() } }
+
+    var urls: [URL] { shares.flatMap(\.urls) }
 }

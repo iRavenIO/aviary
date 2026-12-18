@@ -174,6 +174,12 @@ struct FakeProjects: RunProjectResolving {
     var log: CallLog?
     func project(forFolder startingFolder: String) async throws(AviaryError) -> ProjectRecord {
         log?.add("projects.create")
+        // A folder under the standard test project is its own project, so a Desktop run (whose
+        // roots are elsewhere) and a Direct run can both be started in one world.
+        if startingFolder.hasPrefix("/Users/test/proj") && path != "/Users/test/proj" {
+            return ProjectRecord(
+                id: "proj-direct", path: "/Users/test/proj", name: "proj", volumeID: 2, fileID: 2)
+        }
         return ProjectRecord(id: "proj-abc123", path: path, name: "proj", volumeID: 1, fileID: 1)
     }
 }
