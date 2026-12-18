@@ -316,6 +316,23 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        let services = services
+        let state = state
+        Task {
+            let connection: FileHandle
+            do throws(AviaryError) {
+                guard !state.isStopping else { throw AviaryError.daemonStopping }
+                connection = try SSHRelay.open(guest: try await services.runs.openDesktopSSH())
+            } catch {
+                reply(nil, XPCEnvelope.reply(Result<RunSummary, AviaryError>.failure(error)).error)
+                return
+            }
+            reply(connection, nil)
+            Self.closeDaemonCopy(of: connection)
+        }
+    }
+
     /// Desktop SSH plan, D4: the path of the person's private key; the pair is made first when
     /// it is missing. Only the path leaves the daemon, never a key byte.
     func sshKeyPath(reply: @escaping @Sendable (Data?, Data?) -> Void) {

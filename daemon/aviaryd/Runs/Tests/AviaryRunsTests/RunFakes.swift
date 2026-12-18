@@ -778,6 +778,19 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
         self.root = root
     }
 
+    /// The folders `openDirectRoots` refuses (desktop SSH plan, D3c), and the lists it was asked
+    /// to open, one per call.
+    let refusedRoots = Mutex<Set<String>>([])
+    let openedRootLists = Mutex<[[String]]>([])
+
+    func openDirectRoots(paths: [String]) throws(AviaryError) -> any RunDirectRootsShare {
+        openedRootLists.withLock { $0.append(paths) }
+        for path in paths where refusedRoots.withLock({ $0.contains(path) }) {
+            throw AviaryError(.shareRefused, message: "\(path) is refused.")
+        }
+        return FakeRootsShare(urls: paths.map { URL(fileURLWithPath: $0) })
+    }
+
     func openProject(path: String) throws(AviaryError) -> any RunProjectShare {
         log.add("workspaces.open")
         let call = openCalls.withLock { value -> Int in
@@ -1029,4 +1042,11 @@ final class FakeMacCopy: RunMacCopyWatching, Sendable {
         log.add("macCopy.stop")
         stops.withLock { $0.append(run) }
     }
+}
+
+/// The roots of a Direct mount run of several folders, for the coordinator's tests.
+struct FakeRootsShare: RunDirectRootsShare {
+    let urls: [URL]
+    func verify() throws(AviaryError) {}
+    func close() {}
 }

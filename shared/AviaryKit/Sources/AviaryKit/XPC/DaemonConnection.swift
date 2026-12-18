@@ -163,6 +163,28 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// One connection to the SSH gate of the user's Desktop run (desktop SSH plan, D3c). The
+    /// daemon starts the run when none is Running.
+    public func openDesktopSSH() async throws -> FileHandle {
+        try await call { proxy, call in
+            proxy.openDesktopSSH { connection, error in
+                if let error {
+                    do {
+                        throw try XPCEnvelope.decode(AviaryError.self, from: error)
+                    } catch {
+                        call.fail(error)
+                    }
+                    return
+                }
+                guard let connection else {
+                    call.fail(AviaryError(.internal, message: "The daemon sent no connection."))
+                    return
+                }
+                call.succeed(connection)
+            }
+        }
+    }
+
     /// The path of the person's private SSH key (desktop SSH plan, D4). The daemon makes the
     /// pair first when it is missing.
     public func sshKeyPath() async throws -> String {

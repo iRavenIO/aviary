@@ -90,6 +90,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             try! XPCEnvelope.encode(SSHKeyPathReply(path: "/tmp/aviary-test/ssh/id_ed25519")), nil)
     }
 
+    func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        openSSH(runId: "run-1", reply: reply)
+    }
+
     func openSSH(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         guard runId == "run-1" else {
             let r = XPCEnvelope.reply(

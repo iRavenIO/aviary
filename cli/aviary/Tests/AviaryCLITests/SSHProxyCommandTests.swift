@@ -198,4 +198,29 @@ private func send(_ descriptor: Int32, _ text: String) {
             #expect(rig.world.stdout.isEmpty)
         }
     }
+
+    /// Desktop SSH plan, D3c: the word `desktop` opens the Desktop run's gate, not a run's.
+    @Test func theWordDesktopOpensTheDesktopRun() async throws {
+        let rig = try Rig()
+        defer { rig.close() }
+        let proxy = try command(["ssh-proxy", "desktop"])
+        let task = Task { await proxy.perform(in: rig.world.context, services: rig.services) }
+        send(rig.person, "hi")
+        #expect(readBytes(rig.guest, count: 2) == Array("hi".utf8))
+        rig.endGuest()
+        #expect(await task.value == 0)
+        #expect(rig.world.daemon.sshFake { $0.opened } == ["desktop"])
+    }
+
+    /// Security negative: a refused Desktop run gives one line on standard error and nothing on
+    /// standard output, as a refused run does.
+    @Test func aRefusedDesktopRunPrintsNothingOnStandardOutput() async throws {
+        let rig = try Rig(gate: false)
+        defer { rig.close() }
+        let status = await (try command(["ssh-proxy", "desktop"])).perform(
+            in: rig.world.context, services: rig.services)
+        #expect(status == 69)
+        #expect(rig.world.stderr.filter { $0 == "\n" }.count == 1)
+        #expect(rig.world.stdout.isEmpty)
+    }
 }

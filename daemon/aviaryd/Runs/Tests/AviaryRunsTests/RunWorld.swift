@@ -67,7 +67,9 @@ final class World: Sendable {
         memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil,
         accessAsk: (@Sendable (RunID, GuestAccessRequest) async -> AccessAnswer)? = nil,
         carrier: (any RunChangeCarrying)? = nil,
-        sshPublicKey: (@Sendable () throws(AviaryError) -> String)? = nil
+        sshPublicKey: (@Sendable () throws(AviaryError) -> String)? = nil,
+        desktop: DesktopRunSetup? = nil, desktopIdle: Duration = .seconds(30 * 60),
+        projectPath: String? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -88,7 +90,8 @@ final class World: Sendable {
         let ids = ULIDGenerator()
         let daemonLog = self.daemonLog
         var parts = RunCoordinatorParts(
-            records: records, projects: FakeProjects(path: Self.projectPath, log: log),
+            records: records,
+            projects: FakeProjects(path: projectPath ?? Self.projectPath, log: log),
             config: config,
             agents: FakeAgents(
                 persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
@@ -101,7 +104,7 @@ final class World: Sendable {
             sleep: sleep ?? { try await Task.sleep(for: $0) },
             timings: RunTimings(
                 helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
-                stateTransfer: stateTransfer, standbyIdle: standbyIdle),
+                stateTransfer: stateTransfer, standbyIdle: standbyIdle, desktopIdle: desktopIdle),
             network: network, gateways: gateways, log: { line in daemonLog.add(line) },
             checkpoints: checkpoints, cleanup: cleanup)
         parts.standbyClock = standbyClock
@@ -120,6 +123,7 @@ final class World: Sendable {
         parts.carrier = carrier
         // Desktop SSH plan, D3b: the person's public key.
         if let sshPublicKey { parts.sshPublicKey = sshPublicKey }
+        parts.desktop = desktop
         let allowed = paths
         parts.allowedPaths = { _ in allowed.list.withLock { $0 } }
         coordinator = RunCoordinator(parts: parts)

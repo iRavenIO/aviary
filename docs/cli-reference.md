@@ -1298,14 +1298,16 @@ OPTIONS:
 OVERVIEW: Connect standard input and output to the SSH gate of a run.
 
 This is the ProxyCommand that `aviary ssh-config` prints. It copies bytes in both ways and prints
-nothing else on standard output. The run must be started with SSH.
+nothing else on standard output. The run must be started with SSH. The word `desktop` in place of a
+run id connects to your Desktop run, which Aviary starts when none is running.
 Exit status: 0 when the connection ended cleanly, 69 when the daemon or the gate is not available,
 64 when the run id is not valid.
 
 USAGE: aviary ssh-proxy <run>
 
 ARGUMENTS:
-  <run>                   The id of the run, as `aviary ps` shows it.
+  <run>                   The id of the run, as `aviary ps` shows it, or `desktop` for your Desktop
+                          run.
 
 OPTIONS:
   --version               Show the version.
@@ -1320,12 +1322,14 @@ OVERVIEW: Print the SSH configuration block for a run.
 Add the block to ~/.ssh/config, then use `ssh aviary-<run>`. The block names the person's Aviary
 key and the ProxyCommand `aviary ssh-proxy <run>`. Host keys are not checked, on purpose: the
 connection runs over a private channel to Aviary's own virtual machine, and each run makes a new
-host key. The run must be started with SSH.
+host key. The run must be started with SSH. `aviary ssh-config desktop` prints the block `Host
+aviary` for Claude Desktop, which connects to your Desktop run.
 
 USAGE: aviary ssh-config <run>
 
 ARGUMENTS:
-  <run>                   The id of the run, as `aviary ps` shows it.
+  <run>                   The id of the run, as `aviary ps` shows it, or `desktop` for your Desktop
+                          run.
 
 OPTIONS:
   --version               Show the version.

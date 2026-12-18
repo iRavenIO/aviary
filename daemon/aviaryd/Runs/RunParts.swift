@@ -1178,6 +1178,9 @@ public struct RunWorkspaceOutcome: Sendable, Equatable {
 public protocol RunWorkspaces: Sendable {
     /// Opens the project root by identity and verifies it (A8, R9). Throws `shareRefused`.
     func openProject(path: String) throws(AviaryError) -> any RunProjectShare
+    /// Opens and verifies the Mac folders of a Direct mount run of several roots (desktop SSH
+    /// plan, D5a and D3c): all of them or none. Throws `shareRefused` naming the folder.
+    func openDirectRoots(paths: [String]) throws(AviaryError) -> any RunDirectRootsShare
     /// Spec 9.12 step 3: lists secret-looking files and git remotes with credentials below a
     /// Direct mount root, without following a link. A record only; never a refusal.
     func scanSecrets(project: any RunProjectShare, exclude: [String]) async -> SecretScan.Result
@@ -1228,7 +1231,21 @@ public protocol RunWorkspaces: Sendable {
         -> [MacCopyFolder]
 }
 
+/// The roots of a Direct mount run of several folders, opened and checked by identity. The VM
+/// manager calls `verify()` again just before it makes the share.
+public protocol RunDirectRootsShare: VerifiedShareFolder {
+    func close()
+    /// The verified roots by their resolved paths, in order.
+    var urls: [URL] { get }
+}
+
 extension RunWorkspaces {
+    /// A store that can't open several roots refuses them.
+    public func openDirectRoots(paths: [String]) throws(AviaryError) -> any RunDirectRootsShare {
+        throw AviaryError(
+            .invalidState, message: "This build can't share several folders with Direct mount.")
+    }
+
     /// Spec 9.12 step 3: the secret list of a Direct mount root. The default finds nothing.
     public func scanSecrets(
         project: any RunProjectShare, exclude: [String]
@@ -1498,12 +1515,17 @@ public struct RunTimings: Sendable, Equatable {
     public var stateTransfer: Duration
     /// E82: how long a run is idle before it goes on standby.
     public var standbyIdle: Duration
+    /// Desktop SSH plan, D3c: how long the Desktop run lives after its last SSH connection
+    /// closed. 30 minutes; a parameter so that a test need not wait.
+    public var desktopIdle: Duration
 
     public init(
         helloReport: Duration = .seconds(60), readyWait: Duration = .seconds(60),
         stopGrace: Duration = .seconds(10), stateTransfer: Duration = .seconds(60),
-        standbyIdle: Duration = StandbyClock.idleLimit
+        standbyIdle: Duration = StandbyClock.idleLimit,
+        desktopIdle: Duration = .seconds(30 * 60)
     ) {
+        self.desktopIdle = desktopIdle
         self.standbyIdle = standbyIdle
         self.helloReport = helloReport
         self.readyWait = readyWait

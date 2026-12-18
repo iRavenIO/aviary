@@ -114,6 +114,13 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ connection: FileHandle?, _ error: Data?) -> Void
     )
 
+    /// `openDesktopSSH() -> FileHandle` (desktop SSH plan, D3c, protocol 45): as `openSSH`, for
+    /// the user's Desktop run, which the daemon starts when none is Running. The reply is
+    /// `(connection, error)`; exactly one is non-nil.
+    func openDesktopSSH(
+        reply: @escaping @Sendable (_ connection: FileHandle?, _ error: Data?) -> Void
+    )
+
     /// `sshKeyPath() -> SSHKeyPathReply` (desktop SSH plan, D4, protocol 45): the path of the
     /// person's private SSH key for the SSH gate. The daemon makes the pair when it is missing.
     /// `aviary ssh-config` prints the path; no key byte crosses this call.

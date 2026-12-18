@@ -12,11 +12,15 @@ struct SSHConfigCommand: ContextCommand {
             Add the block to ~/.ssh/config, then use `ssh aviary-<run>`. The block names the \
             person's Aviary key and the ProxyCommand `aviary ssh-proxy <run>`. Host keys are not \
             checked, on purpose: the connection runs over a private channel to Aviary's own \
-            virtual machine, and each run makes a new host key. The run must be started with SSH.
+            virtual machine, and each run makes a new host key. The run must be started with SSH. \
+            `aviary ssh-config desktop` prints the block `Host aviary` for Claude Desktop, which \
+            connects to your Desktop run.
             """)
 
     @Argument(
-        help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"),
+        help: ArgumentHelp(
+            "The id of the run, as `aviary ps` shows it, or `desktop` for your Desktop run.",
+            valueName: "run"),
         completion: .runIds)
     var runId: String
 
@@ -83,9 +87,12 @@ struct SSHConfigCommand: ContextCommand {
             context.printError(prefix + "the key path cannot be put in an SSH configuration.")
             return SSHProxyCommand.unavailable
         }
-        let host = "aviary-" + runId
+        let isDesktop = runId == SSHProxyCommand.desktopTarget
+        let host = isDesktop ? "aviary" : "aviary-" + runId
         let lines = [
-            "# Aviary run \(runId). Host keys are not checked on purpose: the connection runs",
+            isDesktop
+                ? "# Aviary Desktop run. Host keys are not checked on purpose: the connection runs"
+                : "# Aviary run \(runId). Host keys are not checked on purpose: the connection runs",
             "# over a private channel to Aviary's own virtual machine, and each run makes a new",
             "# host key.",
             "Host \(host)",

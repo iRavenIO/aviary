@@ -80,6 +80,9 @@ public struct RunCoordinatorParts: Sendable {
     public var sshPublicKey: @Sendable () throws(AviaryError) -> String = {
         throw AviaryError(.invalidState, message: "This build has no SSH key.")
     }
+    /// Where the Desktop run finds the person's folders (task D3c). Nil: this build has no
+    /// Desktop run, and `ensureDesktopRun` refuses.
+    public var desktop: DesktopRunSetup?
     /// The agent's own access request (next version plan, C6): raised in the daemon's request
     /// book with `source: agent`, then waited for. The person's answer once, session or
     /// project; every other end (refused, dropped, denied, expired, the run not Running) is
@@ -249,6 +252,8 @@ public actor RunCoordinator {
     private var directStarts: [String: RunSession] = [:]
     /// The project roots this coordinator put on `ProtectedRoots`, by run.
     private var protectedRoots: [RunID: String] = [:]
+    /// The roots of the runs of several folders (task D3c), by run.
+    private var protectedMultiRoots: [RunID: [String]] = [:]
     private var reports: [RunID: Report] = [:]
     private var reportOrder: [RunID] = []
     /// The runs recorded Paused now (ADR 0007, plan ruling T5).
@@ -303,6 +308,11 @@ public actor RunCoordinator {
     /// the guest is configured; none for any other run.
     private var directRootMounts: [RunID: [DirectRootMount]] = [:]
     private var sshSlotsByRun: [RunID: ShellSlots<any GuestConnection>] = [:]
+    /// The per-user Desktop run (task D3c): its id, the start under way, and the timer that ends
+    /// it after the last SSH connection closed.
+    private var desktopRunID: RunID?
+    private var desktopStart: Task<RunID, any Error>?
+    private var desktopTimer: Task<Void, Never>?
     /// Rulings S6, S7: the context request of each run and the call that waits for it.
     private struct ContextReads {
         var gate = ContextReadGate()
@@ -338,7 +348,31 @@ public actor RunCoordinator {
         _ requested: StartRunRequest,
         progress: @escaping @Sendable (RunProgress) -> Void = { _ in }
     ) async throws(AviaryError) -> RunLaunch {
+        try await start(requested, desktop: false, progress: progress)
+    }
+
+    /// `desktop` is the daemon's own choice for the Desktop run (task D3c) and never comes from
+    /// a client: only `startDesktopRun` passes true. A request from a client always starts an
+    /// agent, whatever else it carries.
+    func start(
+        _ requested: StartRunRequest, desktop: Bool,
+        progress: @escaping @Sendable (RunProgress) -> Void
+    ) async throws(AviaryError) -> RunLaunch {
         var request = requested
+        if let roots = request.directRoots {
+            // Task D3c: a run of several roots is a Direct run, its project the first root, with
+            // no volumes. The roots themselves are opened and checked when the VM starts; the
+            // first is checked here as for any project.
+            guard !roots.isEmpty, roots.count <= ConfigureRun.maxDirectRoots,
+                roots[0] == request.projectRoot, request.volumes == nil
+            else {
+                throw AviaryError(
+                    .configInvalid,
+                    message: "directRoots must list 1 to \(ConfigureRun.maxDirectRoots) folders, "
+                        + "the first the project folder, and cannot go with volumes.")
+            }
+            request.filesystemMode = .direct
+        }
         if request.detached == true {
             // E77: no client terminal, so the size is fixed whatever the request said. The agent
             // still runs on a terminal of its own; a client attaches later.
@@ -355,6 +389,11 @@ public actor RunCoordinator {
         let project = try await parts.projects.project(forFolder: request.projectRoot)
         var config = try await parts.config.resolve(request, projectFolder: project.path)
         try Self.refuseUnsupported(config)
+        // Task D3c: roots are shared only by a Direct run; never an Isolated copy with roots.
+        if request.directRoots != nil, config.filesystemMode != .direct {
+            throw AviaryError(
+                .configInvalid, message: "A run of several folders must use Direct mount.")
+        }
         // Spec 5.16, review F7a S2: `agents.<id>.enabled: false` stops the agent. Refused
         // before a run exists and before any VM or image work.
         guard config.agentEnabled else {
@@ -364,7 +403,9 @@ public actor RunCoordinator {
                     + ".enabled is false in the settings. Set it to true to run this agent.")
         }
         let workingFolder = try Self.workingFolder(request, mount: project.path)
-        let launch = try parts.agents.launch(agentId: request.agentId)
+        var launch = try parts.agents.launch(agentId: request.agentId)
+        // Task D3c: the Desktop run's program only waits; no credential, no task text.
+        if desktop { launch = DesktopRun.launch(from: launch) }
         // Amendment C69: the task text goes only as the definition's `promptArgs` say, after
         // `--`. An agent without them takes none. The message never quotes the text.
         if let prompt = request.prompt, launch.promptArguments(prompt) == nil {
@@ -451,6 +492,7 @@ public actor RunCoordinator {
             project: ProjectRecordSnapshot(id: project.id, path: project.path, name: project.name),
             config: config, launch: launch, workingFolder: workingFolder, phase: phase,
             progress: progress)
+        session.isDesktop = desktop
         session.image = image
         session.pendingDecision = decision
         session.warnings = warnings
@@ -489,6 +531,7 @@ public actor RunCoordinator {
             note(session, warning)
         }
         var row = Self.row(session, state: phase == .queued ? .queued : .starting)
+        if desktop { row.title = DesktopRun.label }
         if let source = resume?.source {
             // E81: title and pin carry over.
             row.resumeOf = source.id.rawValue
@@ -733,8 +776,11 @@ public actor RunCoordinator {
         let slots = ShellSlots<any GuestConnection>(
             limit: Self.maxSSHConnections,
             closeItem: { $0.close() },
-            changed: { taken in
+            changed: { [weak self, id = s.id] taken in
                 if taken { clock?.begin(.ssh) } else { clock?.end(.ssh) }
+                // Task D3c: each change is looked at again by the Desktop run's timer, from the
+                // state at that time, so the order of these tasks does not matter.
+                Task { await self?.desktopSSHChanged(id) }
             })
         sshSlotsByRun[s.id] = slots
         return slots
@@ -1417,7 +1463,16 @@ public actor RunCoordinator {
         let project = try parts.workspaces.openProject(path: s.project.path)
         s.projectShare = project
         try project.verify()
-        let directRoot = try await directMountRoot(s, project: project)
+        // Task D3c: a run of several roots shares them all; the first root is also the project.
+        let directRoot: URL?
+        let rootsShare: (any RunDirectRootsShare)?
+        if let paths = s.request.directRoots {
+            directRoot = nil
+            rootsShare = try openDirectRoots(s, paths)
+        } else {
+            directRoot = try await directMountRoot(s, project: project)
+            rootsShare = nil
+        }
         // Spec 9.12 step 4: the start snapshot, a record on the Mac that the VM never sees.
         if let root = directRoot, let checkpoints = parts.checkpoints,
             let text = await checkpoints.directSnapshot(
@@ -1456,7 +1511,8 @@ public actor RunCoordinator {
         let vm = try await parts.vms.start(
             RunVMStart(
                 runId: s.id, image: image, cpus: s.config.cpus,
-                memoryBytes: s.config.memoryBytes, share: project, directRoot: directRoot,
+                memoryBytes: s.config.memoryBytes, share: rootsShare ?? project,
+                directRoot: directRoot, directRoots: rootsShare?.urls ?? [],
                 waitingForMemory: { [weak self, id = s.id] in
                     Task { await self?.waitingForMemory(id) }
                 }))
@@ -1473,7 +1529,7 @@ public actor RunCoordinator {
         }
 
         // Spec 9.12: a Direct mount shares the project itself. No copy, no history, no Mac copy.
-        let isDirect = directRoot != nil
+        let isDirect = directRoot != nil || rootsShare != nil
         var workspace =
             isDirect
             ? RunWorkspaceOutcome() : try await buildWorkspace(s, project: project, vm: vm.id)
@@ -1791,8 +1847,8 @@ public actor RunCoordinator {
             for text in await checkpoints.makeChangeSet(run: s.id) { note(s, text) }
         }
         // Spec 9.12: a Direct mount run lists what changed since the start snapshot.
-        if isDirect, s.reachedRunning, !vmMayRun, let checkpoints = parts.checkpoints,
-            let root = s.projectShare?.rootURL
+        if isDirect, s.request.directRoots == nil, s.reachedRunning, !vmMayRun,
+            let checkpoints = parts.checkpoints, let root = s.projectShare?.rootURL
         {
             for text in await checkpoints.directEnd(run: s.id, projectRoot: root) {
                 note(s, text)
@@ -1828,6 +1884,8 @@ public actor RunCoordinator {
         // The client's end of the terminal, when the run never handed it out.
         s.terminal?.client = nil
         s.projectShare?.close()
+        s.directRootsShare?.close()
+        s.directRootsShare = nil
 
         let ended = parts.now()
         switch result {
@@ -2364,7 +2422,7 @@ public actor RunCoordinator {
                     + "that run with no command. Aviary refuses it as a Direct mount root. Use "
                     + "--fs isolated.")
         }
-        let others = protectedRoots.filter { $0.key != s.id }.map(\.value)
+        let others = otherProtectedPaths(except: s.id)
         if let other = DirectRootRules.overlapping(root.path, with: others) {
             throw AviaryError(
                 .conflict,
@@ -2391,7 +2449,41 @@ public actor RunCoordinator {
         "Direct mount: \(summary)."
     }
 
+    /// The paths other runs hold as Direct mount roots, those of several-root runs included.
+    private func otherProtectedPaths(except id: RunID) -> [String] {
+        protectedRoots.filter { $0.key != id }.map(\.value)
+            + protectedMultiRoots.filter { $0.key != id }.flatMap(\.value)
+    }
+
+    /// Task D3c: opens the roots of a run of several folders, refuses any that overlaps a root
+    /// another run holds, and puts them on `ProtectedRoots`, as `directMountRoot` does for one.
+    private func openDirectRoots(
+        _ s: RunSession, _ paths: [String]
+    ) throws(AviaryError) -> any RunDirectRootsShare {
+        let share = try parts.workspaces.openDirectRoots(paths: paths)
+        s.directRootsShare = share
+        let urls = share.urls
+        let others = otherProtectedPaths(except: s.id)
+        for url in urls {
+            if let other = DirectRootRules.overlapping(url.path, with: others) {
+                throw AviaryError(
+                    .conflict,
+                    message: "\(url.path) overlaps \(other), which another Direct mount run "
+                        + "holds. Use --fs isolated or wait.")
+            }
+        }
+        if protectedMultiRoots[s.id] == nil {
+            for url in urls { ProtectedRoots.shared.protect(url.path) }
+            protectedMultiRoots[s.id] = urls.map(\.path)
+        }
+        setDirectRoots(s.id, urls)
+        return share
+    }
+
     private func releaseProtectedRoot(_ id: RunID) {
+        for path in protectedMultiRoots.removeValue(forKey: id) ?? [] {
+            ProtectedRoots.shared.release(path)
+        }
         if let path = protectedRoots.removeValue(forKey: id) {
             ProtectedRoots.shared.release(path)
         }
@@ -2501,10 +2593,13 @@ public actor RunCoordinator {
             // C46: the MCP allowlist's arguments come after the context size arguments.
             // C69: the task text comes last, after `--`, as the definition's `promptArgs` say.
             // F4: the sign-in way's own arguments come right after the agent's.
-            argv: s.launch.argv + s.signInStart.launchArgs
-                + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.modelArgs + s.mcpArgs + s.resumeArgs
-                + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
+            // Task D3c: the Desktop run's program takes none of them.
+            argv: s.isDesktop
+                ? s.launch.argv
+                : s.launch.argv + s.signInStart.launchArgs
+                    + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
+                    + s.modelArgs + s.mcpArgs + s.resumeArgs
+                    + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
             homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s, folders: folders).home
@@ -3873,5 +3968,87 @@ extension RunCoordinator {
             await previous?.value
             for frame in frames { try? await channels.send(frame) }
         }
+    }
+}
+
+// MARK: The Desktop run (desktop SSH plan, task D3c)
+
+extension RunCoordinator {
+    /// The run Claude Desktop connects to: the user's Desktop run when it is Running or on
+    /// standby, else one it starts. Only one exists at a time; calls at the same time wait for
+    /// the one start. Refuses with the share rules' message when no folder can be shared.
+    public func ensureDesktopRun() async throws(AviaryError) -> RunID {
+        if let id = desktopRunID, (try? shellSession(id)) != nil { return id }
+        if let pending = desktopStart {
+            return try await Self.desktopResult(pending)
+        }
+        guard let setup = parts.desktop else {
+            throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+        }
+        let task = Task { () async throws -> RunID in
+            try await self.startDesktopRun(setup)
+        }
+        desktopStart = task
+        defer { desktopStart = nil }
+        return try await Self.desktopResult(task)
+    }
+
+    private static func desktopResult(
+        _ task: Task<RunID, any Error>
+    ) async throws(AviaryError) -> RunID {
+        do {
+            return try await task.value
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(.internal, message: "The Desktop run did not start: \(error)")
+        }
+    }
+
+    private func startDesktopRun(_ setup: DesktopRunSetup) async throws -> RunID {
+        let workspaces = parts.workspaces
+        let log = parts.log
+        let roots = try DesktopRun.roots(
+            setup: setup,
+            accept: { (path: String) throws(AviaryError) in
+                try workspaces.openDirectRoots(paths: [path]).close()
+            },
+            log: { log($0) })
+        let launch = try await start(
+            DesktopRun.request(roots: roots), desktop: true, progress: { _ in })
+        let id = launch.runId
+        desktopRunID = id
+        // No connection yet: the run is idle from its start.
+        desktopSSHChanged(id)
+        return id
+    }
+
+    /// Starts the Desktop run when none is Running, then opens one SSH connection to it.
+    public func openDesktopSSH() async throws(AviaryError) -> any GuestConnection {
+        let id = try await ensureDesktopRun()
+        return try await openSSH(id)
+    }
+
+    /// Looks at the Desktop run's connections now: with none open, the run ends after
+    /// `timings.desktopIdle`; with one open, nothing is waiting.
+    private func desktopSSHChanged(_ id: RunID) {
+        guard id == desktopRunID else { return }
+        desktopTimer?.cancel()
+        desktopTimer = nil
+        guard sshCount(id) == 0 else { return }
+        let idle = parts.timings.desktopIdle
+        let sleep = parts.sleep
+        desktopTimer = Task {
+            do { try await sleep(idle) } catch { return }
+            await self.endDesktopRunIfIdle(id)
+        }
+    }
+
+    private func endDesktopRunIfIdle(_ id: RunID) async {
+        guard id == desktopRunID, sshCount(id) == 0 else { return }
+        desktopRunID = nil
+        desktopTimer = nil
+        parts.log("Desktop run \(id.rawValue): no SSH connection for a while; ending it.")
+        try? await stop(id)
     }
 }

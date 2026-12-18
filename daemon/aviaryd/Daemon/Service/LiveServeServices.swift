@@ -573,6 +573,10 @@ enum LiveServeServices {
         // Desktop SSH plan, D3b: the person's key pair, made at the first run that asks for it.
         let sshKeys = SSHKeyPair(dataRoot: setup.folder.root.path)
         standbyParts.sshPublicKey = { () throws(AviaryError) -> String in try sshKeys.publicKey() }
+        // Task D3c: the Desktop run's folders and the optional list that narrows them. The file
+        // is read at each start of the run and never created by Aviary.
+        standbyParts.desktop = DesktopRunSetup(
+            home: setup.homeDirectory, settingsFile: setup.folder.root.path + "/desktop.json")
         standbyParts.accessAsk = { run, request in
             await access.answerForAgent(run: run, request)
         }

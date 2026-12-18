@@ -229,6 +229,12 @@ final class RunSession {
     /// The gateway's message when it ended on its own (ADR 0007).
     var gatewayStopped: String?
     var projectShare: (any RunProjectShare)?
+    /// True for the per-user Desktop run (task D3c): it runs a program that waits, with no
+    /// credential, and its arguments are the launch's alone.
+    var isDesktop = false
+    /// The roots of a Direct mount run of several folders (task D3c), held open until the run
+    /// ends.
+    var directRootsShare: (any RunDirectRootsShare)?
     var terminal: RunTerminal?
     var workspace: RunWorkspaceOutcome?
     /// Spec 9.12 step 3: the secret list of a Direct mount run, made before the VM starts.

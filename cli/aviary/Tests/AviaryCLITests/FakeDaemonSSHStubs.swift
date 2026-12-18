@@ -37,6 +37,11 @@ extension FakeDaemon {
         reply(FileHandle(fileDescriptor: dup(gate), closeOnDealloc: true), nil)
     }
 
+    /// The Desktop run's gate: recorded as `desktop` in `opened`, answered as `openSSH` is.
+    func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        openSSH(runId: "desktop", reply: reply)
+    }
+
     func sshKeyPath(reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let fake = sshFake { fake -> SSHFake in
             fake.keyCalls += 1

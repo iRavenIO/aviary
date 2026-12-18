@@ -14,15 +14,23 @@ struct SSHProxyCommand: ContextCommand {
         abstract: "Connect standard input and output to the SSH gate of a run.",
         discussion: """
             This is the ProxyCommand that `aviary ssh-config` prints. It copies bytes in both \
-            ways and prints nothing else on standard output. The run must be started with SSH.
+            ways and prints nothing else on standard output. The run must be started with SSH. \
+            The word `desktop` in place of a run id connects to your Desktop run, which Aviary \
+            starts when none is running.
             Exit status: 0 when the connection ended cleanly, 69 when the daemon or the gate \
             is not available, 64 when the run id is not valid.
             """)
 
     @Argument(
-        help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"),
+        help: ArgumentHelp(
+            "The id of the run, as `aviary ps` shows it, or `desktop` for your Desktop run.",
+            valueName: "run"),
         completion: .runIds)
     var runId: String
+
+    /// The target that means the user's Desktop run (desktop SSH plan, D3c). A real run id is
+    /// `run_` and a ULID (`RunIDPrefix`), so no run id is ever the word `desktop`.
+    static let desktopTarget = "desktop"
 
     /// A run id is letters, digits, `_` and `-`, up to 128 bytes. The same rule keeps a run id
     /// out of a line of an SSH configuration (see `SSHConfigCommand`).
@@ -60,7 +68,9 @@ struct SSHProxyCommand: ContextCommand {
         defer { connection.close() }
         let handle: FileHandle
         do {
-            handle = try await connection.openSSH(runId)
+            handle =
+                runId == Self.desktopTarget
+                ? try await connection.openDesktopSSH() : try await connection.openSSH(runId)
         } catch let error as AviaryError {
             context.printError(
                 prefix + SafeText.clean(error.description, keepNewlines: false))

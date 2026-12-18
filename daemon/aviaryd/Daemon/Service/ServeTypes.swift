@@ -23,6 +23,9 @@ protocol RunControlling: Sendable {
     func openShell(_ id: RunID, rows: Int, columns: Int) async throws(AviaryError) -> FileHandle
     /// Opens one connection to the SSH gate of a Running run's VM (desktop SSH plan, D3b).
     func openSSH(_ id: RunID) async throws(AviaryError) -> any GuestConnection
+    /// Opens one connection to the SSH gate of the user's Desktop run, which it starts when none
+    /// is Running (desktop SSH plan, D3c).
+    func openDesktopSSH() async throws(AviaryError) -> any GuestConnection
     /// Stops a run as Interrupted and returns when it has ended.
     func stop(_ id: RunID) async throws(AviaryError)
     /// E83: puts a Running run on standby at once.
@@ -92,6 +95,11 @@ extension RunControlling {
     ) async throws(AviaryError) -> FileHandle {
         throw AviaryError(
             .invalidState, message: "The run \(id.rawValue) cannot open shell terminals.")
+    }
+
+    /// A run control with no Desktop run refuses a connection.
+    func openDesktopSSH() async throws(AviaryError) -> any GuestConnection {
+        throw AviaryError(.invalidState, message: "This build has no Desktop run.")
     }
 
     /// A run control with no SSH gate refuses a connection.

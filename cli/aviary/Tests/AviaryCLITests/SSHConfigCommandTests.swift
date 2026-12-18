@@ -101,4 +101,29 @@ import Testing
         #expect(status == 69)
         #expect(world.stdout.isEmpty)
     }
+
+    /// Desktop SSH plan, D3c: the block for Claude Desktop is `Host aviary` and its proxy takes
+    /// the word `desktop`.
+    @Test func theDesktopBlockIsHostAviary() async throws {
+        let world = try RunWorld()
+        world.daemon.sshFake { $0.keyPath = "/data/ssh/id_ed25519" }
+        #expect(try await run(world, id: "desktop") == 0)
+        let expected = """
+            # Aviary Desktop run. Host keys are not checked on purpose: the connection runs
+            # over a private channel to Aviary's own virtual machine, and each run makes a new
+            # host key.
+            Host aviary
+                HostName aviary
+                User agent
+                IdentityFile /data/ssh/id_ed25519
+                IdentitiesOnly yes
+                StrictHostKeyChecking no
+                UserKnownHostsFile /dev/null
+                LogLevel ERROR
+                ConnectTimeout 120
+                ProxyCommand "/Applications/Aviary.app/bin/aviary" ssh-proxy desktop
+
+            """
+        #expect(world.stdout == expected)
+    }
 }
