@@ -296,3 +296,18 @@ section replaces sections 4 and 5 where they differ; D7 stays.
 - D9 scenario `d-desktop-ssh` (ssh via the proxy, a file written in a Mac folder under a root
   is on the Mac, a dot folder of the home is not visible, a protected path is read-only, an idle run wakes
   on connect), amendment C92, owner test plan, handover.
+
+### 9.3 Ruling on review finding 1 (managing session, 18 December 2026)
+
+The review's blocker 1: a run with several direct roots has no start snapshot and no run-end
+list, the two safeguards amendment C90 relied on. A content snapshot of whole home folders is not
+practical (size, time). Ruling:
+- Run-end list: the daemon records, for the life of the run, every path changed under each root
+  with an FSEvents stream on the Mac (the "live record" W left open), and builds the run-end list
+  from it: protected names (W's list, compared without case), files that can run on the Mac
+  (executable bit, `.command`, `.app`, scripts in hooks folders), dot files, and a count of the
+  rest. Shown as for a Direct run.
+- No undo for the Desktop run: there is no snapshot, so the run-end list is a report, not a
+  restore. The confirm sheet (D8) says this in plain words, with the C90 sentence ("This stops
+  mistakes, not an agent that tries to get around it: use it only with an agent you trust.").
+- The single-root Direct run of W keeps its snapshot and undo unchanged.
