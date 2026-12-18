@@ -213,7 +213,10 @@ struct DesktopSshScenario: HostScenario {
                 "P=$1; shift; /usr/bin/ssh \"$@\" & S=$!; sleep 4; "
                     + "/usr/bin/nc -z -w3 127.0.0.1 $P </dev/null; wait $S",
                 "sh", "\(portL)",
-            ] + sshOptions + ["-L", "\(portL):127.0.0.1:22", "aviary", "echo CONNECTED; sleep 8"],
+            ] + sshOptions + [
+                "-o", "ClearAllForwardings=no", "-L", "\(portL):127.0.0.1:22", "aviary",
+                "echo CONNECTED; sleep 8",
+            ],
             environment: env)
         check(
             "D9-15", "ssh -L is refused by the server",
@@ -225,7 +228,8 @@ struct DesktopSshScenario: HostScenario {
         let forwardR = try runCommand(
             "/usr/bin/ssh",
             sshOptions + [
-                "-o", "ExitOnForwardFailure=yes", "-R", "\(portR):127.0.0.1:22", "aviary",
+                "-o", "ClearAllForwardings=no", "-o", "ExitOnForwardFailure=yes", "-R",
+                "\(portR):127.0.0.1:22", "aviary",
                 "echo CONNECTED",
             ],
             environment: env)
@@ -235,6 +239,16 @@ struct DesktopSshScenario: HostScenario {
                 && (forwardR.output.contains("remote port forwarding failed")
                     || forwardR.output.contains("administratively prohibited")),
             "\(forwardR.status) \(forwardR.output)")
+        // The plain host block drops forwardings on the client side: no request is sent.
+        let plainR = try runCommand(
+            "/usr/bin/ssh",
+            sshOptions + ["-v", "-R", "\(portR + 1):127.0.0.1:22", "aviary", "echo CONNECTED"],
+            environment: env)
+        check(
+            "D9-27", "with the plain host block ssh -R sends no forward request",
+            plainR.status == 0 && plainR.output.contains("CONNECTED")
+                && !plainR.output.lowercased().contains("remote forward"),
+            "\(plainR.status) \(plainR.output)")
         // -A: a real local agent on a short socket path, so the request is sent. The VM must
         // get no agent socket.
         let socket = "/tmp/aviary-sd-\(UUID().uuidString.prefix(6))"
@@ -245,7 +259,10 @@ struct DesktopSshScenario: HostScenario {
                 "S=$1; shift; eval \"$(/usr/bin/ssh-agent -a \"$S\" -s)\" >/dev/null; "
                     + "/usr/bin/ssh \"$@\"; /usr/bin/ssh-agent -k >/dev/null; rm -f \"$S\"",
                 "sh", socket,
-            ] + sshOptions + ["-A", "aviary", "echo CONNECTED; echo SOCK=${SSH_AUTH_SOCK:-none}"],
+            ] + sshOptions + [
+                "-o", "ForwardAgent=yes", "-A", "aviary",
+                "echo CONNECTED; echo SOCK=${SSH_AUTH_SOCK:-none}",
+            ],
             environment: env)
         check(
             "D9-17", "ssh -A gives the VM no agent socket",
