@@ -350,7 +350,7 @@ func TestEveryItemIsPresent(t *testing.T) {
 	})
 
 	t.Run("removals, apport and cloud-init", func(t *testing.T) {
-		indexOf(t, cmds, "apt-get purge -y openssh-server snapd unattended-upgrades pollinate")
+		indexOf(t, cmds, "apt-get purge -y snapd unattended-upgrades pollinate")
 		indexOf(t, cmds, "systemctl mask apport.service")
 		indexOf(t, cmds, "touch /etc/cloud/cloud-init.disabled")
 	})
@@ -366,7 +366,7 @@ func TestEveryItemIsPresent(t *testing.T) {
 			"apt-get update",
 			"update-grub",
 			"systemctl enable aviary-guest.service",
-			"apt-get purge -y openssh-server snapd unattended-upgrades pollinate",
+			"apt-get purge -y snapd unattended-upgrades pollinate",
 			"touch /etc/cloud/cloud-init.disabled",
 			"systemctl start --no-block aviary-guest.service",
 		}

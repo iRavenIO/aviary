@@ -27,7 +27,7 @@ struct BuildBaseScenario: Scenario {
             "Checks: claude's SHA-256 equals the one in the install script and claude --version "
                 + "prints the pinned version (B20); node is a 22 release; agent has uid 1000 and "
                 + "no sudo; managed settings root:root 0644; console=hvc0 on the kernel command "
-                + "line; serial-getty@hvc0 masked; openssh-server and snapd absent; no mise; "
+                + "line; serial-getty@hvc0 masked; snapd absent; openssh-server installed with ssh.service and ssh.socket masked and no host keys; no mise; "
                 + "cloud-init disabled",
             CommonSteps.guards, CommonSteps.health, CommonSteps.end,
         ],
@@ -100,11 +100,12 @@ struct BuildBaseScenario: Scenario {
         )
         try require(!manifest.packages.installed.isEmpty, "The manifest lists no package.")
         try require(!manifest.setuid.isEmpty, "The manifest lists no setuid or setgid file.")
-        for name in ["openssh-server", "snapd"] {
-            try require(
-                !manifest.packages.installed.contains { $0.name == name },
-                "The manifest lists \(name), which the base build removes.")
-        }
+        try require(
+            manifest.packages.installed.contains { $0.name == "openssh-server" },
+            "The manifest does not list openssh-server, which the SSH gate needs.")
+        try require(
+            !manifest.packages.installed.contains { $0.name == "snapd" },
+            "The manifest lists snapd, which the base build removes.")
 
         let facts = try await runChecks(h, agent: agent)
         h.log.event(
@@ -215,7 +216,7 @@ struct BuildBaseScenario: Scenario {
             (
                 "it-check-removed",
                 """
-                for p in openssh-server snapd mise; do
+                for p in snapd mise; do
                   if dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed'; then
                     echo "aviary-it-probe: installed=$p"
                     exit 1
@@ -226,6 +227,23 @@ struct BuildBaseScenario: Scenario {
                   if [ -e "$f" ]; then exit 1; fi
                 done
                 echo "aviary-it-probe: removed=ok"
+
+                """
+            ),
+            (
+                "it-check-ssh-gate",
+                """
+                dpkg-query -W -f='${Version}' openssh-server | grep -q .
+                for u in ssh.service ssh.socket; do
+                  state=$(systemctl is-enabled "$u" 2>&1 || true)
+                  echo "aviary-it-probe: $u=$state"
+                  [ "$state" = masked ]
+                done
+                if ls /etc/ssh/ssh_host_* >/dev/null 2>&1; then
+                  echo "aviary-it-probe: host keys present"
+                  exit 1
+                fi
+                echo "aviary-it-probe: ssh-gate=ok"
 
                 """
             ),

@@ -246,7 +246,7 @@ export DEBIAN_FRONTEND=noninteractive
 # Spec is silent: no upgrade of the stock packages and no recommended packages.
 step "packages"
 apt-get update
-apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2
+apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2 openssh-server
 
 step "rootless containers"
 # Rootless Podman for agent (SK-1). useradd gave agent its subordinate ids; check them.
@@ -278,8 +278,14 @@ systemctl daemon-reload
 systemctl enable aviary-guest.service
 
 step "removing packages"
-apt-get purge -y openssh-server snapd unattended-upgrades pollinate
+apt-get purge -y snapd unattended-upgrades pollinate
 apt-get autoremove -y --purge
+
+# Desktop SSH plan, D2: aviary-guest starts `sshd -i` itself per connection, so openssh-server
+# stays installed but never runs as a service, and the image carries no host keys.
+step "ssh gate"
+systemctl mask ssh.service ssh.socket
+rm -f /etc/ssh/ssh_host_*
 
 step "apport"
 systemctl mask apport.service
