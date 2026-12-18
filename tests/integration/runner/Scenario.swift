@@ -71,6 +71,7 @@ enum Catalog {
         CodexChatGPTScenario(),
         MacSyncScenario(),
         PodmanSpikeScenario(),
+        DesktopSshSpikeScenario(),
         ContainersScenario(),
         DirectScenario(),
     ]
