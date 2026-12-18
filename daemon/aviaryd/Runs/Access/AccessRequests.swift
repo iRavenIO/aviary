@@ -21,15 +21,20 @@ public struct RunPolicyFacts: Sendable {
     /// The protected paths of a Direct mount run (shared folder plan, W4); nil for any other
     /// run, which may not ask for a path.
     public var protectedPaths: [String]?
+    /// The roots of the Desktop run (desktop SSH plan, 9.4); nil for any other run, which may
+    /// not ask for an absolute folder.
+    public var desktopRoots: [String]?
 
     public init(
         mode: NetworkMode, forbidden: ForbiddenFolders, protectedPaths: [String]? = nil,
+        desktopRoots: [String]? = nil,
         isDenied: @escaping @Sendable (_ host: String, _ port: Int?) -> Bool,
         isAskableHost: @escaping @Sendable (_ host: String) -> Bool = AccessRequests.isAskableHost
     ) {
         self.mode = mode
         self.forbidden = forbidden
         self.protectedPaths = protectedPaths
+        self.desktopRoots = desktopRoots
         self.isDenied = isDenied
         self.isAskableHost = isAskableHost
     }
@@ -245,6 +250,25 @@ public final class AccessRequests: Sendable {
             // Stage S, S1: the kind exists in the Kit; no behaviour is built yet.
             return "an ssh request is not supported yet"
         case .path:
+            // Desktop SSH plan, 9.4: the Desktop run asks to change files in an absolute folder,
+            // and only inside one of its own roots. Any other run, and any folder outside the
+            // roots, is refused (the refusal is logged once by the caller).
+            if request.target.hasPrefix("/") {
+                guard let roots = policy.desktopRoots else {
+                    return "an absolute path request is only for the Desktop run"
+                }
+                guard request.source == .agent else { return "only the agent asks for a path" }
+                guard request.port == nil else { return "a path request names no port" }
+                guard AccessRequest.isValidDesktopFolderTarget(request.target),
+                    AccessRequests.normalFolder(request.target) == request.target
+                else {
+                    return "the folder is not a clean absolute path"
+                }
+                guard roots.contains(where: { Self.isInside(request.target, $0) }) else {
+                    return "the folder is not inside a folder the Desktop run shares"
+                }
+                return nil
+            }
             // Shared folder plan, W4: only the agent of a Direct mount run, only for a path
             // the run protects.
             guard let protected = policy.protectedPaths else {
@@ -293,6 +317,11 @@ public final class AccessRequests: Sendable {
         if name.hasSuffix(".") { name.removeLast() }
         let reserved = HostMcpPlanner.loopbackName
         return name == reserved || name.hasSuffix("." + reserved)
+    }
+
+    /// True when `folder` is `root` or lies below it, by whole components.
+    static func isInside(_ folder: String, _ root: String) -> Bool {
+        folder == root || folder.hasPrefix(root.hasSuffix("/") ? root : root + "/")
     }
 
     /// `path` as `/a/b`, or nil when it is not absolute or holds an empty, `.` or `..` part or a

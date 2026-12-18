@@ -43,10 +43,34 @@ public enum AccessRequestPanelText {
         return "\(request.target):\(port)"
     }
 
-    /// The title line of the notification: run, kind and target.
+    /// True for the Desktop run's request to change files in a folder (desktop SSH plan, 9.4):
+    /// a `path` request whose target is an absolute folder. Other path requests name a relative
+    /// protected path.
+    public static func isDesktopFolder(_ request: AccessRequest) -> Bool {
+        request.kind == .path && request.target.hasPrefix("/")
+    }
+
+    /// The sentence of a Desktop folder request.
+    public static func desktopFolderLine(_ request: AccessRequest) -> String {
+        "Claude Desktop wants to change files in \(request.target)."
+    }
+
+    /// What stays true when the person allows it.
+    public static let desktopFolderNote = "Other folders stay read-only."
+
+    /// The title line of the notification: run, kind and target. A Desktop folder request says
+    /// its sentence instead.
     public static func notificationTitle(_ request: AccessRequest, run: RunSummary?) -> String {
+        if isDesktopFolder(request) { return desktopFolderLine(request) }
         let name = runName(run, runId: request.runId)
         return "\(name): \(kindWords(request.kind).lowercased()) \(target(request))"
+    }
+
+    /// The button text of an answer to `request`: the third button of a Desktop folder request is
+    /// Always, not "This project" (the folder is kept for every Desktop run).
+    public static func answerTitle(_ answer: AccessAnswer, for request: AccessRequest) -> String {
+        if isDesktopFolder(request), answer == .project { return "Always" }
+        return answerTitle(answer)
     }
 
     /// The button text of an answer.
@@ -86,13 +110,17 @@ public enum AccessNotificationCategories {
         request.kind == .root ? [.deny] : request.answers
     }
 
+    /// The category of a Desktop folder request: its third action is titled Always.
+    public static let desktopFolderID = prefix + "desktop-folder"
+
     /// The category id for a set of answers, for example `aviary.access.deny-once-session`.
     public static func id(for answers: [AccessAnswer]) -> String {
         prefix + answers.map(\.rawValue).joined(separator: "-")
     }
 
     public static func id(for request: AccessRequest) -> String {
-        id(for: answers(for: request))
+        if AccessRequestPanelText.isDesktopFolder(request) { return desktopFolderID }
+        return id(for: answers(for: request))
     }
 
     /// Every answer set a request can produce, in a stable order, for registering the categories.

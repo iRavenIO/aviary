@@ -478,6 +478,11 @@ struct ServeServices: Sendable {
         _ in
         throw AviaryError(.invalidState, message: "This build has no Desktop run.")
     }
+    /// Takes one folder out of the Desktop run's always-writable list (desktop SSH plan, 9.4).
+    var removeDesktopWritable: @Sendable (String) async throws(AviaryError) -> DesktopRootsReply = {
+        _ in
+        throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+    }
     /// `effectiveConfig(projectId, agentId)` as the JSON of the effective configuration.
     var effectiveConfig:
         @Sendable (_ projectId: String, _ agentId: String) async throws(AviaryError)

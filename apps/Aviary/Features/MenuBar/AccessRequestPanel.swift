@@ -39,11 +39,24 @@ struct AccessRequestPanel: View {
                         .foregroundStyle(Color.av.textSecondary)
                 }
             }
-            line("Agent", AccessRequestPanelText.agentName(run))
-            line("Project", AccessRequestPanelText.projectPath(run), mono: true)
-            line("Asks for", AccessRequestPanelText.kindWords(request.kind))
-            line("Target", AccessRequestPanelText.target(request), mono: true, lines: 3)
-            if request.kind != .root {
+            if AccessRequestPanelText.isDesktopFolder(request) {
+                // Desktop SSH plan, 9.4: one sentence, the folder shown whole.
+                Text(verbatim: AccessRequestPanelText.desktopFolderLine(request))
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(4)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: AccessRequestPanelText.desktopFolderNote)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+            } else {
+                line("Agent", AccessRequestPanelText.agentName(run))
+                line("Project", AccessRequestPanelText.projectPath(run), mono: true)
+                line("Asks for", AccessRequestPanelText.kindWords(request.kind))
+                line("Target", AccessRequestPanelText.target(request), mono: true, lines: 3)
+            }
+            if request.kind != .root, !AccessRequestPanelText.isDesktopFolder(request) {
                 Text(verbatim: Self.reasonText(request))
                     .avStyle("body")
                     .foregroundStyle(Color.av.textPrimary)
@@ -52,7 +65,7 @@ struct AccessRequestPanel: View {
             }
             HStack(spacing: Tokens.Spacing.s) {
                 ForEach(Self.answers(request), id: \.self) { answer in
-                    let button = Button(AccessRequestPanelText.answerTitle(answer)) {
+                    let button = Button(AccessRequestPanelText.answerTitle(answer, for: request)) {
                         onAnswer(answer)
                     }
                     if answer == .session {

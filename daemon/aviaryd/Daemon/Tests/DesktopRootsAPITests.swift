@@ -101,4 +101,50 @@ import Testing
         let error = try XPCEnvelope.decode(AviaryError.self, from: try #require(reply.1))
         #expect(error.code == .invalidState)
     }
+
+    // MARK: The always-writable folders (desktop SSH plan, 9.4)
+
+    @Test func theWritableFoldersAreAnsweredAndOneIsRemoved() async throws {
+        let removed = Shared<[String]>([])
+        let (api, fixture) = try api {
+            $0.desktopRoots = { () throws(AviaryError) -> DesktopRootsReply in
+                DesktopRootsReply(roots: ["/a"], custom: true, writable: ["/a/x", "/a/y"])
+            }
+            $0.removeDesktopWritable = { (path: String) throws(AviaryError) -> DesktopRootsReply in
+                removed.withLock { $0.append(path) }
+                return DesktopRootsReply(roots: ["/a"], custom: true, writable: ["/a/y"])
+            }
+        }
+        defer { fixture.remove() }
+        let listed = await read(api)
+        let first = try XPCEnvelope.decode(DesktopRootsReply.self, from: try #require(listed.0))
+        #expect(first.writable == ["/a/x", "/a/y"])
+        let reply: (Data?, Data?) = await withCheckedContinuation { continuation in
+            api.removeDesktopWritable(path: "/a/x") { payload, error in
+                continuation.resume(returning: (payload, error))
+            }
+        }
+        #expect(reply.1 == nil)
+        let after = try XPCEnvelope.decode(DesktopRootsReply.self, from: try #require(reply.0))
+        #expect(after.writable == ["/a/y"])
+        #expect(removed.withLock { $0 } == ["/a/x"])
+    }
+
+    @Test func aBuildWithNoDesktopRunRefusesTheRemoval() async throws {
+        let (api, fixture) = try api()
+        defer { fixture.remove() }
+        let reply: (Data?, Data?) = await withCheckedContinuation { continuation in
+            api.removeDesktopWritable(path: "/a/x") { payload, error in
+                continuation.resume(returning: (payload, error))
+            }
+        }
+        #expect(reply.0 == nil)
+        #expect(reply.1 != nil)
+    }
+
+    @Test func anOlderReplyWithoutWritableDecodes() throws {
+        let old = Data(#"{"roots":["/a"],"custom":false}"#.utf8)
+        let decoded = try JSONDecoder().decode(DesktopRootsReply.self, from: old)
+        #expect(decoded.writable.isEmpty)
+    }
 }

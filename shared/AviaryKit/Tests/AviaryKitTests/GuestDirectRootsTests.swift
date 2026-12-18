@@ -108,6 +108,69 @@ import Testing
         }
     }
 
+    private static let writableRoots = [
+        DirectRootMount(
+            subpath: "root0", mountPath: "/Users/dev/code",
+            writable: ["/Users/dev/code", "/Users/dev/code/app"]),
+        DirectRootMount(subpath: "root1", mountPath: "/Users/dev/notes"),
+    ]
+
+    @Test func writableFoldersRoundTripAndAreWrittenOnlyWhenSet() throws {
+        let with = try run(Self.writableRoots).asMessage.payload()
+        let text = String(decoding: with, as: UTF8.self)
+        #expect(text.contains("\"writable\":[\"/Users/dev/code\",\"/Users/dev/code/app\"]"))
+        #expect(try HostControlMessage.decode(payload: with) == run(Self.writableRoots).asMessage)
+        var empty = Self.roots
+        empty[0].writable = []
+        let none = String(decoding: try run(empty).asMessage.payload(), as: UTF8.self)
+        #expect(!none.contains("writable"))
+        let sixtyFour = (0..<64).map { "/Users/dev/code/d\($0)" }
+        var many = Self.roots
+        many[0].writable = sixtyFour
+        _ = try run(many).asMessage.payload()
+    }
+
+    /// Negative: a writable folder outside its root, unclean, or too many, by the writer and
+    /// by the reader.
+    @Test func writableRefusals() throws {
+        func refusedWith(_ folders: [String], _ why: String) {
+            var list = Self.roots
+            list[0].writable = folders
+            refused(run(list), why)
+        }
+        for (folder, why) in [
+            ("/Users/dev/other", "outside the root"), ("/Users/dev/codex", "a name prefix only"),
+            ("/Users/dev", "above the root"), ("/Users/dev/notes", "in another root"),
+            ("/Users/dev/code/../notes", "a .. part"), ("relative", "relative"),
+            ("/Users/dev/code/", "a trailing slash"), ("/Users/dev/code/a\nb", "a line break"),
+        ] {
+            refusedWith([folder], why)
+        }
+        refusedWith((0..<65).map { "/Users/dev/code/d\($0)" }, "65 folders")
+        let text = String(
+            decoding: try run(Self.writableRoots).asMessage.payload(), as: UTF8.self)
+        for (from, to, why) in [
+            (
+                "\"writable\":[\"/Users/dev/code\",\"/Users/dev/code/app\"]", "\"writable\":[]",
+                "empty"
+            ),
+            (
+                "\"writable\":[\"/Users/dev/code\",\"/Users/dev/code/app\"]",
+                "\"writable\":[\"/etc\"]", "outside"
+            ),
+            (
+                "\"writable\":[\"/Users/dev/code\",\"/Users/dev/code/app\"]",
+                "\"writable\":\"/Users/dev/code\"", "a string"
+            ),
+        ] {
+            let changed = text.replacingOccurrences(of: from, with: to)
+            #expect(changed != text)
+            #expect(throws: AviaryError.self, "\(why)") {
+                try HostControlMessage.decode(payload: Array(changed.utf8))
+            }
+        }
+    }
+
     /// Negative: the reader refuses an empty list, a bad entry and extra names.
     @Test func readerRefusals() throws {
         let text = String(decoding: try run(Self.roots).asMessage.payload(), as: UTF8.self)

@@ -200,14 +200,30 @@ final class AccessNotificationResponder: NSObject, UNUserNotificationCenterDeleg
                 },
                 intentIdentifiers: [], options: [])
         }
-        UNUserNotificationCenter.current().setNotificationCategories(Set(categories))
+        // Desktop SSH plan, 9.4: a Desktop folder request has its own category, whose third
+        // action is Always.
+        let folder = AccessRequest(
+            id: "", runId: "", kind: .path, target: "/", source: .agent, raisedAt: 0)
+        let desktop = UNNotificationCategory(
+            identifier: AccessNotificationCategories.desktopFolderID,
+            actions: folder.answers.map {
+                UNNotificationAction(
+                    identifier: $0.rawValue,
+                    title: AccessRequestPanelText.answerTitle($0, for: folder),
+                    options: $0 == .deny ? [.destructive] : [])
+            },
+            intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories(
+            Set(categories + [desktop]))
     }
 
     private func post(_ request: AccessRequest) {
         let run = model.runs.first { $0.id == request.runId }
         let content = UNMutableNotificationContent()
         content.title = AccessRequestPanelText.notificationTitle(request, run: run)
-        if request.kind != .root, let reason = request.reason, !reason.isEmpty {
+        if AccessRequestPanelText.isDesktopFolder(request) {
+            content.body = AccessRequestPanelText.desktopFolderNote
+        } else if request.kind != .root, let reason = request.reason, !reason.isEmpty {
             content.body = reason
         }
         content.categoryIdentifier = AccessNotificationCategories.id(for: request)

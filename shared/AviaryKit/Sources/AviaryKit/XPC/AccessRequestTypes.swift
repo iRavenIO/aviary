@@ -68,6 +68,15 @@ public struct AccessRequest: Codable, Sendable, Equatable {
             && WireCheck.allowed(target, .cleanRelativePath)
     }
 
+    /// True when `target` is a valid folder target of a Desktop run's `path` request (desktop SSH
+    /// plan, 9.4): an absolute clean path of at most `maxPathTargetBytes` bytes. Only the daemon
+    /// decides whether the run may use it.
+    public static func isValidDesktopFolderTarget(_ target: String) -> Bool {
+        let length = target.utf8.count
+        return length > 1 && length <= maxPathTargetBytes
+            && WireCheck.allowed(target, .cleanAbsolutePath)
+    }
+
     /// A UUID string.
     public var id: String
     public var runId: String

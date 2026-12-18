@@ -363,6 +363,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// Desktop SSH plan, 9.4: takes one folder out of the always-writable list.
+    func removeDesktopWritable(
+        path: String, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> DesktopRootsReply in
+            try await services.removeDesktopWritable(path)
+        }
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in

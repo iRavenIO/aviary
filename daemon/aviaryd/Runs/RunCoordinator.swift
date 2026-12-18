@@ -2527,7 +2527,12 @@ public actor RunCoordinator {
             for url in urls { ProtectedRoots.shared.protect(url.path) }
             protectedMultiRoots[s.id] = urls.map(\.path)
         }
-        setDirectRoots(s.id, urls)
+        // Desktop SSH plan, 9.4: the folders the person chose "Always" for start writable.
+        var writable: [String] = []
+        if s.isDesktop, let setup = parts.desktop {
+            writable = try DesktopRun.writableList(setup: setup)
+        }
+        setDirectRoots(s.id, urls, writable: writable)
         return share
     }
 
@@ -2675,17 +2680,22 @@ public actor RunCoordinator {
     // MARK: Direct mount of several folders (desktop SSH plan, D5a)
 
     /// The guest's entries for the verified roots, in order: `root<N>` and the Mac path.
-    static func directRootMounts(_ roots: [URL]) -> [DirectRootMount] {
-        roots.enumerated().map {
+    /// `writable` are the Desktop run's always-writable folders (desktop SSH plan, 9.4); each
+    /// goes to the root it lies in.
+    static func directRootMounts(_ roots: [URL], writable: [String] = []) -> [DirectRootMount] {
+        let byRoot = DesktopRun.writable(for: roots.map(\.path), listed: writable)
+        return roots.enumerated().map {
             DirectRootMount(
-                subpath: ConfigureRun.directRootSubpath($0.offset), mountPath: $0.element.path)
+                subpath: ConfigureRun.directRootSubpath($0.offset), mountPath: $0.element.path,
+                writable: byRoot[$0.offset].isEmpty ? nil : byRoot[$0.offset])
         }
     }
 
     /// Sets the roots the run's `configureRun` carries (task D3c calls this once the roots are
     /// opened).
-    func setDirectRoots(_ id: RunID, _ roots: [URL]) {
-        directRootMounts[id] = roots.isEmpty ? nil : Self.directRootMounts(roots)
+    func setDirectRoots(_ id: RunID, _ roots: [URL], writable: [String] = []) {
+        directRootMounts[id] =
+            roots.isEmpty ? nil : Self.directRootMounts(roots, writable: writable)
     }
 
     /// The refusal for a run of several roots whose guest is older than protocol 12, or nil.
@@ -4106,6 +4116,39 @@ extension RunCoordinator {
 
     /// The folders the last Desktop run start left out, with the reason for each.
     public func desktopSkippedRoots() -> [DesktopSkippedRoot] { desktopSkipped }
+
+    /// The roots of the Desktop run `id`, or nil when `id` is not the Desktop run. The request
+    /// book uses it to judge a Desktop folder request (desktop SSH plan, 9.4).
+    public func desktopRunRoots(_ id: RunID) -> [String]? {
+        guard sessions[id]?.isDesktop == true else { return nil }
+        return directRootMounts[id]?.map(\.mountPath)
+    }
+
+    /// The answer Always to a Desktop folder request: the folder is kept in `desktop.json` and
+    /// is writable from the start of every later Desktop run. Refused unless `id` is the
+    /// Desktop run and the folder is a real folder inside one of its roots.
+    public func addDesktopWritable(run id: RunID, folder: String) throws(AviaryError) {
+        guard let setup = parts.desktop, let roots = desktopRunRoots(id) else {
+            throw AviaryError(.invalidState, message: "Run \(id.rawValue) is not the Desktop run.")
+        }
+        try DesktopRun.addWritable(folder, within: roots, setup: setup)
+    }
+
+    /// The folders Claude Desktop can always change (desktop SSH plan, 9.4).
+    public func desktopWritable() throws(AviaryError) -> [String] {
+        guard let setup = parts.desktop else {
+            throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+        }
+        return try DesktopRun.writableList(setup: setup)
+    }
+
+    /// Takes one folder out of the always-writable list. It counts from the next start.
+    public func removeDesktopWritable(_ folder: String) throws(AviaryError) {
+        guard let setup = parts.desktop else {
+            throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+        }
+        try DesktopRun.removeWritable(folder, setup: setup)
+    }
 
     /// Saves the person's list (desktop SSH plan, D8). Each folder must pass the share rules, as
     /// at a start; the first one that fails refuses the whole list and nothing is written.

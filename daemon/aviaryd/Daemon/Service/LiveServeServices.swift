@@ -446,6 +446,7 @@ enum LiveServeServices {
                 ($0 as NSString).deletingLastPathComponent + "/allowed-paths.json"
             }
         })
+        let desktopHooks = DesktopAccessHooks()
         let access = LiveAccessRequests(
             rules: allow,
             facts: { id in
@@ -469,7 +470,8 @@ enum LiveServeServices {
                 return (
                     run,
                     AccessRule.facts(
-                        run: run, mode: mode, forbidden: accessForbidden, paths: allowedPaths)
+                        run: run, mode: mode, forbidden: accessForbidden, paths: allowedPaths,
+                        desktopRoots: await desktopHooks.roots(of: id))
                 )
             },
             events: AccessEvents(
@@ -482,7 +484,8 @@ enum LiveServeServices {
                     }
                 },
                 line: AccessEvents.systemLine),
-            waker: AppWaker(appContents: setup.appContents), paths: allowedPaths)
+            waker: AppWaker(appContents: setup.appContents), paths: allowedPaths,
+            desktopHooks: desktopHooks)
         live.sink.setRefusedHost { run, host, port, _ in
             // The port holds the scheme (`AccessRule.rule`); the plain mark adds nothing. The
             // gate decides in memory before any task or database read (review S3).
@@ -722,14 +725,25 @@ enum LiveServeServices {
             try sshKeys.privateKeyPathMakingPair()
         }
         // Task D8: the app shows and edits the Desktop run's folders.
+        desktopHooks.set(
+            roots: { await coordinator.desktopRunRoots($0) },
+            always: { (run, folder) async throws(AviaryError) in
+                try await coordinator.addDesktopWritable(run: run, folder: folder)
+            })
         services.desktopRoots = { () async throws(AviaryError) -> DesktopRootsReply in
             let now = try await coordinator.desktopRoots()
-            return Self.desktopReply(now)
+            return Self.desktopReply(now, writable: try await coordinator.desktopWritable())
         }
         services.setDesktopRoots = {
             (list: [String]) async throws(AviaryError) -> DesktopRootsReply in
             let now = try await coordinator.setDesktopRoots(list)
-            return Self.desktopReply(now)
+            return Self.desktopReply(now, writable: try await coordinator.desktopWritable())
+        }
+        services.removeDesktopWritable = {
+            (folder: String) async throws(AviaryError) -> DesktopRootsReply in
+            try await coordinator.removeDesktopWritable(folder)
+            let now = try await coordinator.desktopRoots()
+            return Self.desktopReply(now, writable: try await coordinator.desktopWritable())
         }
         // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
         services.accessRequests = access
@@ -757,12 +771,13 @@ enum LiveServeServices {
 extension LiveServeServices {
     /// The XPC reply for the coordinator's Desktop folders.
     static func desktopReply(
-        _ now: (roots: [String], custom: Bool, skipped: [DesktopSkippedRoot], running: Bool)
+        _ now: (roots: [String], custom: Bool, skipped: [DesktopSkippedRoot], running: Bool),
+        writable: [String] = []
     ) -> DesktopRootsReply {
         DesktopRootsReply(
             roots: now.roots, custom: now.custom,
             skipped: now.skipped.map { DesktopSkippedFolder(path: $0.path, reason: $0.reason) },
-            running: now.running)
+            running: now.running, writable: writable)
     }
 
     /// The reader of the sign-in other programs keep on this Mac: the Keychain only when the

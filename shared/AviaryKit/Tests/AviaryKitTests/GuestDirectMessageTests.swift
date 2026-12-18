@@ -201,7 +201,20 @@ extension GuestFixtures {
                     GuestAccessRequest(
                         id: "req-1", kind: .path, target: ".git/hooks/pre-commit", port: 0,
                         reason: "hook")))
-        for bad in ["/etc/passwd", "..", "a/../b", "a//b", "a/", "./a"] {
+        // An absolute folder is a Desktop run's request: the wire accepts the shape, and the
+        // daemon accepts it only from a Desktop run and only inside its roots.
+        #expect(AccessRequest.isValidDesktopFolderTarget("/Users/dev/code/app"))
+        _ = try GuestControlMessage.decode(payload: Array(frame("/Users/dev/code/app").utf8))
+        for bad in [
+            "/", "//", "/a/../b", "/a/./b", "/a//b", "/a/", "/a\u{0}b", "/a\nb", "/a\u{7F}b",
+            String(repeating: "/a", count: 600),
+        ] {
+            #expect(!AccessRequest.isValidDesktopFolderTarget(bad), "\(bad.prefix(30))")
+            #expect(throws: AviaryError.self, "\(bad.prefix(30))") {
+                try GuestControlMessage.decode(payload: Array(frame(bad).utf8))
+            }
+        }
+        for bad in ["..", "a/../b", "a//b", "a/", "./a"] {
             #expect(throws: AviaryError.self, "\(bad)") {
                 try GuestControlMessage.decode(payload: Array(frame(bad).utf8))
             }

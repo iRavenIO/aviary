@@ -25,6 +25,7 @@ struct ClaudeDesktopSection: View {
                 SectionCard("Next step") { stepRows }
             }
             SectionCard("Folders the agent can use") { folderRows }
+            SectionCard("Folders Claude Desktop can always change") { writableRows }
             SectionCard("Desktop run") { runRows }
             Text(ClaudeDesktopModel.limits)
                 .avStyle("caption")
@@ -170,6 +171,39 @@ struct ClaudeDesktopSection: View {
                     editing = true
                 }
                 .buttonStyle(.secondaryPill)
+            }
+        }
+    }
+
+    // MARK: Folders Claude Desktop can always change (desktop SSH plan, 9.4)
+
+    private var writableRows: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            if model.writableFolders.isEmpty {
+                Text(
+                    "None yet. Every folder is read-only until you allow Claude Desktop to change "
+                        + "files in it."
+                )
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(model.writableFolders, id: \.self) { path in
+                    HStack(spacing: Tokens.Spacing.m) {
+                        Text(path)
+                            .avStyle("mono")
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: Tokens.Spacing.m)
+                        Button("Remove") { Task { await model.removeWritable(path) } }
+                            .buttonStyle(.secondaryPill)
+                    }
+                }
+                Text("A removed folder is read-only again when the Desktop run starts next.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

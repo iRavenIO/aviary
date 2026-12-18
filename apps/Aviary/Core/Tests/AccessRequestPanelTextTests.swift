@@ -80,6 +80,37 @@ struct AccessRequestPanelTextTests {
         }
     }
 
+    /// Desktop SSH plan, 9.4: a Desktop folder request has its own words, buttons and category.
+    @Test func aDesktopFolderRequestSaysItsSentenceAndOffersAlways() {
+        let folder = AccessRequest(
+            id: "d", runId: "r-1", kind: .path, target: "/Users/me/Sites/app",
+            reason: "Claude Desktop wants to change files in /Users/me/Sites/app",
+            source: .agent, raisedAt: 1)
+        let relative = AccessRequest(
+            id: "p", runId: "r-1", kind: .path, target: ".envrc", source: .agent, raisedAt: 1)
+        #expect(AccessRequestPanelText.isDesktopFolder(folder))
+        #expect(!AccessRequestPanelText.isDesktopFolder(relative))
+        #expect(
+            AccessRequestPanelText.desktopFolderLine(folder)
+                == "Claude Desktop wants to change files in /Users/me/Sites/app.")
+        #expect(AccessRequestPanelText.desktopFolderNote == "Other folders stay read-only.")
+        #expect(
+            AccessRequestPanelText.notificationTitle(folder, run: Self.run)
+                == "Claude Desktop wants to change files in /Users/me/Sites/app.")
+        #expect(
+            folder.answers.map { AccessRequestPanelText.answerTitle($0, for: folder) }
+                == ["Deny", "This session", "Always"])
+        // The relative path request of a Direct mount run keeps its words.
+        #expect(
+            relative.answers.map { AccessRequestPanelText.answerTitle($0, for: relative) }
+                == ["Deny", "This session", "This project"])
+        #expect(
+            AccessNotificationCategories.id(for: folder)
+                == AccessNotificationCategories.desktopFolderID)
+        #expect(
+            AccessNotificationCategories.id(for: relative) != "aviary.access.desktop-folder")
+    }
+
     @Test func textsForTheRunAndTheRequest() {
         let host = Self.request("h", raised: 1)
         #expect(

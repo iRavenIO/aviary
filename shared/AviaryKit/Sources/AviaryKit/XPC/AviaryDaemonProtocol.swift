@@ -139,6 +139,14 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ roots: Data?, _ error: Data?) -> Void
     )
 
+    /// `removeDesktopWritable(path) -> DesktopRootsReply` (desktop SSH plan, 9.4, protocol 45):
+    /// takes one folder out of the list Claude Desktop can always change. The folder counts
+    /// from the next start of the Desktop run.
+    func removeDesktopWritable(
+        path: String,
+        reply: @escaping @Sendable (_ roots: Data?, _ error: Data?) -> Void
+    )
+
     /// `stopRun(runId) -> RunSummary`.
     func stopRun(
         runId: String,

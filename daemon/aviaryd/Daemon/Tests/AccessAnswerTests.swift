@@ -150,13 +150,23 @@ private struct World {
     /// Where a project answer to a path request is kept, for a test to read.
     let pathsFolder = NSTemporaryDirectory() + "aviary-w4-" + UUID().uuidString
     let paths: ProjectAllowedPaths
+    /// The folders a Desktop run's Always answer kept (desktop SSH plan, 9.4).
+    let always = Collected<String>()
 
     init(
         deny: [String] = [], mode: NetworkMode = .allowlist, running: Bool = true,
-        direct: Bool = false
+        direct: Bool = false, desktopRoots: [String]? = nil, alwaysFails: Bool = false
     ) {
+        let kept = always
+        let hooks = DesktopAccessHooks()
+        hooks.set(
+            roots: { _ in desktopRoots },
+            always: { (_, folder) async throws(AviaryError) in
+                if alwaysFails { throw AviaryError(.shareRefused, message: "list is full") }
+                kept.append(folder)
+            })
         var built = liveRun(deny: deny)
-        if direct { built.filesystemMode = .direct }
+        if direct || desktopRoots != nil { built.filesystemMode = .direct }
         let run = built
         let folder = pathsFolder
         let paths = ProjectAllowedPaths(fileFor: { folder + "/" + $0 + "/allowed-paths.json" })
@@ -170,12 +180,13 @@ private struct World {
                 return (
                     run,
                     AccessRule.facts(
-                        run: run, mode: mode, forbidden: forbidden, paths: paths)
+                        run: run, mode: mode, forbidden: forbidden, paths: paths,
+                        desktopRoots: await hooks.roots(of: id))
                 )
             },
             events: AccessEvents(
                 store: { events.append($0) }, line: { lines.append($0) }),
-            clock: clock, paths: paths)
+            clock: clock, paths: paths, desktopHooks: hooks)
     }
 
     var steps: [String] {
@@ -1005,5 +1016,112 @@ private struct World {
             }
         }
         #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
+    }
+}
+
+/// Desktop SSH plan, 9.4: the Desktop run asks to change files in an absolute folder.
+@Suite struct DesktopFolderAccessTests {
+    static let roots = ["/Users/test/Sites", "/Users/test/Notes"]
+    static let folder = "/Users/test/Sites/app"
+    static let ask = GuestAccessRequest(
+        id: "guest-d", kind: .path, target: folder, port: 0,
+        reason: "Claude Desktop wants to change files in \(folder)")
+
+    private func open(_ world: World, _ asked: GuestAccessRequest = ask) async throws
+        -> (Task<AccessAnswer, Never>, AccessRequest)
+    {
+        let access = world.access
+        let task = Task { await access.answerForAgent(run: runID, asked) }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        return (task, request)
+    }
+
+    @Test func theRequestOffersDenySessionAndAlways() async throws {
+        let world = World(desktopRoots: Self.roots)
+        let (task, request) = try await open(world)
+        #expect(request.kind == .path && request.target == Self.folder)
+        #expect(request.answers == [.deny, .session, .project])
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
+    @Test func denyKeepsNothing() async throws {
+        let world = World(desktopRoots: Self.roots)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+        #expect(world.always.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:deny"])
+        // Asked again in the same run: remembered as denied.
+        #expect(await world.access.answerForAgent(run: runID, Self.ask) == .deny)
+    }
+
+    @Test func thisSessionKeepsNothing() async throws {
+        let world = World(desktopRoots: Self.roots)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        #expect(await task.value == .session)
+        #expect(world.always.all.isEmpty)
+        #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
+        #expect(world.rules.all.isEmpty)
+    }
+
+    /// The third button stores the folder for Desktop, not in the per-project list of W.
+    @Test func alwaysKeepsTheFolderForTheDesktopRun() async throws {
+        let world = World(desktopRoots: Self.roots)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .project)
+        #expect(await task.value == .project)
+        #expect(world.always.all == [Self.folder])
+        #expect(world.paths.allowed(project: "web-app-91c2e0").isEmpty)
+        #expect(world.rules.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:project"])
+    }
+
+    @Test func onceIsNotOffered() async throws {
+        let world = World(desktopRoots: Self.roots)
+        let (task, request) = try await open(world)
+        await #expect(throws: AviaryError.self) {
+            _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        }
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
+    /// Negative: a folder outside the roots never reaches the person.
+    @Test(arguments: [
+        "/etc", "/Users/test", "/Users/test/Sitesx/a", "/Users/test/Sites/../Other", "/",
+    ])
+    func aFolderOutsideTheRootsIsDeniedUnasked(_ target: String) async {
+        let world = World(desktopRoots: Self.roots)
+        var asked = Self.ask
+        asked.target = target
+        #expect(await world.access.answerForAgent(run: runID, asked) == .deny)
+        #expect(await world.access.open(run: runID).isEmpty)
+        #expect(world.always.all.isEmpty)
+        #expect(world.lines.all.contains { $0.contains("access refused: path from agent") })
+    }
+
+    /// Negative: a run that is not the Desktop run may not ask for an absolute folder, even a
+    /// Direct mount run.
+    @Test func aRunThatIsNotTheDesktopRunIsDeniedUnasked() async {
+        for world in [World(direct: true), World()] {
+            #expect(await world.access.answerForAgent(run: runID, Self.ask) == .deny)
+            #expect(await world.access.open(run: runID).isEmpty)
+            #expect(world.always.all.isEmpty)
+        }
+    }
+
+    /// A failed Always (the list is full, the folder is gone) is an error to the person and a
+    /// deny to the guest; nothing is kept.
+    @Test func aFailedAlwaysDeniesTheGuest() async throws {
+        let world = World(desktopRoots: Self.roots, alwaysFails: true)
+        let (task, request) = try await open(world)
+        await #expect(throws: AviaryError.self) {
+            _ = try await world.access.answer(run: runID, id: request.id, answer: .project)
+        }
+        #expect(await task.value == .deny)
+        #expect(world.always.all.isEmpty)
     }
 }

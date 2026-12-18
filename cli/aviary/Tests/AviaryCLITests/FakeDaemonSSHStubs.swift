@@ -46,6 +46,10 @@ extension FakeDaemon {
         reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
     }
 
+    func removeDesktopWritable(path: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
+    }
+
     func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         openSSH(runId: "desktop", reply: reply)
     }

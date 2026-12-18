@@ -216,6 +216,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Takes one folder out of the list Claude Desktop can always change (desktop SSH plan, 9.4).
+    public func removeDesktopWritable(_ path: String) async throws -> DesktopRootsReply {
+        try await call { proxy, call in
+            proxy.removeDesktopWritable(path: path) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

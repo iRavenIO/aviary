@@ -58,6 +58,8 @@ public final class ClaudeDesktopModel {
     public private(set) var skippedRoots: [DesktopSkippedFolder] = []
     /// True when the lists are those of the running Desktop run, false for a quick check.
     public private(set) var rootsFromRunningRun = false
+    /// The folders Claude Desktop can always change (desktop SSH plan, 9.4).
+    public private(set) var writableFolders: [String] = []
     /// The text of a failed load of the folders, or nil.
     public private(set) var rootsLoadError: String?
     public private(set) var isWorking = false
@@ -121,6 +123,7 @@ public final class ClaudeDesktopModel {
             customRoots = reply.custom
             skippedRoots = reply.skipped
             rootsFromRunningRun = reply.running
+            writableFolders = reply.writable
             rootsLoadError = nil
         } catch {
             rootsLoadError = Self.describe(error)
@@ -217,11 +220,30 @@ public final class ClaudeDesktopModel {
             customRoots = reply.custom
             skippedRoots = reply.skipped
             rootsFromRunningRun = reply.running
+            writableFolders = reply.writable
             rootsLoadError = nil
             say("Saved. The folders count when the Desktop run starts next.", .success)
             return nil
         } catch {
             return Self.describe(error)
+        }
+    }
+
+    /// Remove on a row of "Folders Claude Desktop can always change". The folder is read-only
+    /// again from the next start of the Desktop run; a running one keeps what it was given.
+    public func removeWritable(_ path: String) async {
+        guard let client else {
+            fail(Self.noDaemon)
+            return
+        }
+        do {
+            let reply = try await client.removeDesktopWritable(path)
+            writableFolders = reply.writable
+            say(
+                "Removed. The folder is read-only again when the Desktop run starts next.",
+                .success)
+        } catch {
+            fail(Self.describe(error))
         }
     }
 

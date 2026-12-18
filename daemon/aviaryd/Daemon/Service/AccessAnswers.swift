@@ -99,7 +99,7 @@ enum AccessRule {
     /// an address after any answer, so an answer never lifts that block.
     static func facts(
         run: Run, mode: NetworkMode, forbidden: ForbiddenFolders,
-        paths: ProjectAllowedPaths? = nil
+        paths: ProjectAllowedPaths? = nil, desktopRoots: [String]? = nil
     ) -> RunPolicyFacts {
         let deny = denyList(of: run.effectiveConfig)
         return RunPolicyFacts(
@@ -110,6 +110,7 @@ enum AccessRule {
                     all: RunCoordinator.directProtectedPaths,
                     allowed: paths?.allowed(project: run.projectId) ?? [])
                 : nil,
+            desktopRoots: desktopRoots,
             isDenied: { host, _ in
                 let name = host.lowercased()
                 if (try? AllowRules.gatewayRule(ConfigRule(host: name, id: "probe"))) == nil {
@@ -169,12 +170,15 @@ final class AccessAnswers: Sendable {
 
     /// Where a `project` answer to a path request is kept (shared folder plan, W4).
     private let paths: ProjectAllowedPaths?
+    /// Where the Always answer to a Desktop folder request is kept (desktop SSH plan, 9.4).
+    private let desktopHooks: DesktopAccessHooks?
 
     init(
         rules: any AccessRuleActing, clock: any TelemetryClock, events: AccessEvents,
-        paths: ProjectAllowedPaths? = nil
+        paths: ProjectAllowedPaths? = nil, desktopHooks: DesktopAccessHooks? = nil
     ) {
         self.paths = paths
+        self.desktopHooks = desktopHooks
         self.rules = rules
         self.clock = clock
         self.events = events
@@ -221,7 +225,14 @@ final class AccessAnswers: Sendable {
             guard request.answers.contains(answer) else {
                 throw AccessRule.notOffered(answer, for: request)
             }
-            if answer == .project {
+            if answer == .project, request.target.hasPrefix("/") {
+                // Desktop SSH plan, 9.4: the third answer of a Desktop folder is Always; the
+                // per-project list of W is not used.
+                guard let desktopHooks else {
+                    throw AviaryError(.invalidState, message: "No place keeps Desktop folders.")
+                }
+                try await desktopHooks.always(run: run.id, folder: request.target)
+            } else if answer == .project {
                 guard let paths else {
                     throw AviaryError(.invalidState, message: "No place keeps allowed paths.")
                 }
@@ -389,13 +400,15 @@ final class LiveAccessRequests: AccessRequestServing {
     init(
         rules: any AccessRuleActing, facts: @escaping Facts, events: AccessEvents,
         clock: any TelemetryClock = SuspendingTelemetryClock(),
-        waker: AppWaker = AppWaker(appContents: nil), paths: ProjectAllowedPaths? = nil
+        waker: AppWaker = AppWaker(appContents: nil), paths: ProjectAllowedPaths? = nil,
+        desktopHooks: DesktopAccessHooks? = nil
     ) {
         self.facts = facts
         self.events = events
         self.clock = clock
         self.waker = waker
-        self.answers = AccessAnswers(rules: rules, clock: clock, events: events, paths: paths)
+        self.answers = AccessAnswers(
+            rules: rules, clock: clock, events: events, paths: paths, desktopHooks: desktopHooks)
         self.book = AccessRequests(
             clock: clock,
             onExpire: { ended in

@@ -19,10 +19,14 @@ import Testing
                 skipped: [
                     DesktopSkippedFolder(
                         path: "/Users/preview/Work", reason: "held by another running run")
-                ])
+                ],
+                writable: ["/Users/preview/Sites/aviary", "/Users/preview/Documents/notes"])
         }
         func setDesktopRoots(_ roots: [String]) async throws -> DesktopRootsReply {
             DesktopRootsReply(roots: roots, custom: true)
+        }
+        func removeDesktopWritable(_ path: String) async throws -> DesktopRootsReply {
+            DesktopRootsReply(roots: [], custom: false)
         }
     }
 
@@ -72,10 +76,10 @@ import Testing
     func desktopOn(scheme: ColorScheme) async throws {
         let (page, home, _) = try await page(on: true)
         defer { try? FileManager.default.removeItem(atPath: home) }
-        try render(page, name: "settings-desktop-on", scheme: scheme)
+        try render(page, name: "settings-desktop-on", scheme: scheme, height: 1300)
         try render(
             page, name: "settings-desktop-on-narrow", scheme: scheme,
-            width: PageFixture.narrowWidth)
+            width: PageFixture.narrowWidth, height: 1800)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
@@ -83,6 +87,23 @@ import Testing
         let (page, home, _) = try await page(on: false)
         defer { try? FileManager.default.removeItem(atPath: home) }
         try render(page, name: "settings-desktop-off", scheme: scheme)
+    }
+
+    /// Desktop SSH plan, 9.4: the section itself (the page's scroll view does not render in an
+    /// image), with the list of folders Claude Desktop can always change and its Remove buttons.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sectionWithWritableFolders(scheme: ColorScheme) async throws {
+        let home = NSTemporaryDirectory() + "av-d8-section-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let desktop = ClaudeDesktopModel(
+            setup: DesktopSSHSetup(home: home), client: FakeDesktop(), executable: "/bin/sh")
+        await desktop.refresh()
+        #expect(desktop.writableFolders.count == 2)
+        let section = ClaudeDesktopSection(model: desktop, runs: [], stop: { _ in })
+        try render(
+            section.padding(16).background(Color.av.bgWindow), name: "settings-desktop-section",
+            scheme: scheme, width: 700, height: 900)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

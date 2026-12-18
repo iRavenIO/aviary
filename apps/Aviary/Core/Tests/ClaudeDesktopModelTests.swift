@@ -14,6 +14,8 @@ import Testing
         var loadFailure: AviaryError?
         var saveFailure: AviaryError?
         var saved: [[String]] = []
+        var removed: [String] = []
+        var removeFailure: AviaryError?
 
         func sshKeyPath() async throws -> String {
             if let keyFailure { throw keyFailure }
@@ -29,6 +31,13 @@ import Testing
             saved.append(roots)
             if let saveFailure { throw saveFailure }
             reply = DesktopRootsReply(roots: roots, custom: !roots.isEmpty)
+            return reply
+        }
+
+        func removeDesktopWritable(_ path: String) async throws -> DesktopRootsReply {
+            removed.append(path)
+            if let removeFailure { throw removeFailure }
+            reply.writable.removeAll { $0 == path }
             return reply
         }
     }
@@ -68,6 +77,37 @@ import Testing
                 DesktopSkippedFolder(path: "/h/Work", reason: "held by another run")
             ])
         #expect(model.rootsFromRunningRun)
+    }
+
+    /// Desktop SSH plan, 9.4: the always-writable folders load, and Remove takes one out.
+    @Test func writableFoldersLoadAndOneIsRemoved() async throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let client = FakeClient()
+        client.reply = DesktopRootsReply(
+            roots: ["/h/Sites"], custom: false, writable: ["/h/Sites/a", "/h/Sites/b"])
+        let model = Self.model(home: home, client: client)
+        await model.refresh()
+        #expect(model.writableFolders == ["/h/Sites/a", "/h/Sites/b"])
+        await model.removeWritable("/h/Sites/a")
+        #expect(client.removed == ["/h/Sites/a"])
+        #expect(model.writableFolders == ["/h/Sites/b"])
+        #expect(model.messageTone == .success)
+    }
+
+    /// Negative: a refused removal keeps the list and says why.
+    @Test func aFailedRemoveKeepsTheList() async throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let client = FakeClient()
+        client.reply = DesktopRootsReply(roots: ["/h"], custom: false, writable: ["/h/a"])
+        let model = Self.model(home: home, client: client)
+        await model.refresh()
+        client.removeFailure = AviaryError(.internal, message: "could not write")
+        await model.removeWritable("/h/a")
+        #expect(model.writableFolders == ["/h/a"])
+        #expect(model.message == "could not write")
+        #expect(model.messageTone == .failure)
     }
 
     @Test func aFreshHomeIsOff() async throws {

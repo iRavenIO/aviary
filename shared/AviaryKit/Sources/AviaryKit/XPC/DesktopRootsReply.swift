@@ -24,24 +24,29 @@ public struct DesktopRootsReply: Codable, Sendable, Equatable {
     public var skipped: [DesktopSkippedFolder]
     /// True when `roots` and `skipped` are those the running Desktop run opened.
     public var running: Bool
+    /// The folders Claude Desktop can always change (desktop SSH plan, 9.4), from `desktop.json`.
+    public var writable: [String]
 
     public init(
-        roots: [String], custom: Bool, skipped: [DesktopSkippedFolder] = [], running: Bool = false
+        roots: [String], custom: Bool, skipped: [DesktopSkippedFolder] = [], running: Bool = false,
+        writable: [String] = []
     ) {
         self.roots = roots
         self.custom = custom
         self.skipped = skipped
         self.running = running
+        self.writable = writable
     }
 
-    private enum CodingKeys: String, CodingKey { case roots, custom, skipped, running }
+    private enum CodingKeys: String, CodingKey { case roots, custom, skipped, running, writable }
 
-    /// `skipped` and `running` may be missing (an older daemon): the protocol stays 45.
+    /// `skipped`, `running` and `writable` may be missing (an older daemon): the protocol stays 45.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         roots = try values.decode([String].self, forKey: .roots)
         custom = try values.decode(Bool.self, forKey: .custom)
         skipped = try values.decodeIfPresent([DesktopSkippedFolder].self, forKey: .skipped) ?? []
         running = try values.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        writable = try values.decodeIfPresent([String].self, forKey: .writable) ?? []
     }
 }

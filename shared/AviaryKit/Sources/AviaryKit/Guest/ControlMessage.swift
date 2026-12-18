@@ -1059,13 +1059,20 @@ public struct RunVolume: Sendable, Equatable, Hashable {
 /// entry that holds it and the guest path it is bound onto, read-write. The path equals the
 /// Mac's path.
 public struct DirectRootMount: Sendable, Equatable, Hashable {
+    /// The most `writable` folders of one root.
+    public static let maxWritable = 64
+
     /// `root<N>`, N from 0 in the order of the list.
     public var subpath: String
     public var mountPath: String
+    /// Desktop run (desktop SSH plan, 9.4): absolute guest folders at or under `mountPath` that
+    /// start read-write while the rest of the root is read-only. Nil or empty: none.
+    public var writable: [String]?
 
-    public init(subpath: String, mountPath: String) {
+    public init(subpath: String, mountPath: String, writable: [String]? = nil) {
         self.subpath = subpath
         self.mountPath = mountPath
+        self.writable = writable
     }
 }
 
@@ -1619,11 +1626,17 @@ extension GuestControlMessage: GuestWireMessage {
                 throw GuestWireError.message(
                     check.context, "\"fullRoot\" is set on a \(request.kind.rawValue) request")
             }
-            // Protocol 11: a path request names a clean relative path and no port (W1).
+            // Protocol 11: a path request names a clean relative path and no port (W1). A Desktop
+            // run's request names an absolute folder (desktop SSH plan, 9.4); the daemon accepts
+            // that shape only from a Desktop run and only inside its roots.
             if request.kind == .path {
-                guard AccessRequest.isValidPathTarget(request.target) else {
+                guard
+                    AccessRequest.isValidPathTarget(request.target)
+                        || AccessRequest.isValidDesktopFolderTarget(request.target)
+                else {
                     throw GuestWireError.message(
-                        check.context, "a path request's \"target\" is not a clean relative path")
+                        check.context,
+                        "a path request's \"target\" is not a clean relative or absolute path")
                 }
                 guard request.port == 0 else {
                     throw GuestWireError.message(check.context, "a path request has no port")
@@ -1910,10 +1923,14 @@ extension HostControlMessage: GuestWireMessage {
             if !run.directRoots.isEmpty {
                 members["directRoots"] = .array(
                     run.directRoots.map {
-                        .object([
+                        var object: [String: JSONValue] = [
                             "subpath": .string($0.subpath),
                             "mountPath": .string($0.mountPath),
-                        ])
+                        ]
+                        if let writable = $0.writable, !writable.isEmpty {
+                            object["writable"] = .array(writable.map { .string($0) })
+                        }
+                        return .object(object)
                     })
             }
             if !run.protectedPaths.isEmpty {
@@ -2524,10 +2541,24 @@ struct WireFields {
 
     func directRoots(_ key: String, limit: Int) throws(AviaryError) -> [DirectRootMount] {
         var result: [DirectRootMount] = []
-        for f in try objects(key, limit: limit, keys: ["subpath", "mountPath"]) {
+        for element in try array(key, limit: limit) {
+            guard case .object(let members) = element else {
+                throw wrongKind(key, element, "a list of objects")
+            }
+            // `writable` is present only when not empty.
+            var keys: Set<String> = ["subpath", "mountPath"]
+            if members["writable"] != nil { keys.insert("writable") }
+            let f = try WireFields(members, "\(context) \(key)", keys: keys)
+            let writable =
+                members["writable"] != nil
+                ? try f.strings("writable", limit: DirectRootMount.maxWritable) : nil
+            if let writable, writable.isEmpty {
+                throw GuestWireError.message(context, "\"writable\" is present but empty")
+            }
             result.append(
                 DirectRootMount(
-                    subpath: try f.string("subpath"), mountPath: try f.string("mountPath")))
+                    subpath: try f.string("subpath"), mountPath: try f.string("mountPath"),
+                    writable: writable))
         }
         return result
     }
@@ -2863,6 +2894,19 @@ struct WireCheck {
             else {
                 throw GuestWireError.message(
                     context, "a \"directRoots\" mount path is not below \"/Users/\"")
+            }
+            let writable = root.writable ?? []
+            try count(writable.count, "writable", DirectRootMount.maxWritable)
+            let rootParts = Self.components(root.mountPath)
+            for folder in writable {
+                try string(folder, "writable", .cleanAbsolutePath, GuestLimits.pathBytes)
+                let parts = Self.components(folder)
+                guard parts.count >= rootParts.count,
+                    Array(parts.prefix(rootParts.count)) == rootParts
+                else {
+                    throw GuestWireError.message(
+                        context, "a \"writable\" folder is not in its root")
+                }
             }
             for other in roots[..<index]
             where ConfigureRun.overlaps(root.mountPath, other.mountPath) {
