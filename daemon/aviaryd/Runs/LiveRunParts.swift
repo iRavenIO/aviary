@@ -1379,6 +1379,25 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         func section(_ key: String, _ pairs: [(String, ConfigNode?)]) -> (String, ConfigNode?) {
             (key, mapping(pairs.compactMap { pair in pair.1.map { (pair.0, $0) } }))
         }
+        // `run.network.allow` takes a mapping per rule (`id`, `host`, optionally `port`), not a
+        // string. A request's entry is `host` or `host:port`; its rule gets the id `request-N`.
+        func allowEntries(_ items: [String]) -> [ConfigNode] {
+            items.enumerated().map { index, item in
+                var host = item
+                var port: Int?
+                if let colon = item.lastIndex(of: ":"),
+                    let number = Int(item[item.index(after: colon)...])
+                {
+                    host = String(item[..<colon])
+                    port = number
+                }
+                var pairs = [
+                    ("id", node(.string("request-\(index + 1)"))), ("host", node(.string(host))),
+                ]
+                if let port { pairs.append(("port", node(.int(port)))) }
+                return mapping(pairs) ?? node(.null)
+            }
+        }
         func list(_ items: [String]?) -> ConfigNode? {
             items.map { node(.sequence($0.map { node(.string($0)) })) }
         }
@@ -1417,7 +1436,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                         ("mode", request.networkMode.map { node(.string($0.rawValue)) }),
                         (
                             "allow",
-                            request.allow.map { node(.sequence($0.map { node(.string($0)) })) }
+                            request.allow.map { node(.sequence(allowEntries($0))) }
                         ),
                         // Wave 13 rulings M2 to M4, M7: the firewall and the bypass list of
                         // this run. An empty list is kept: it lifts `blockCountries`' default.

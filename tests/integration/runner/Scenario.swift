@@ -74,6 +74,7 @@ enum Catalog {
         DesktopSshSpikeScenario(),
         ContainersScenario(),
         DirectScenario(),
+        DesktopSshScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.
