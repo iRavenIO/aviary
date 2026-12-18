@@ -406,7 +406,7 @@ final class GuestShellConnections: Sendable {
 }
 
 /// A guest connection that gives its slot back when it closes.
-final class TrackedShellConnection: GuestConnection {
+final class TrackedShellConnection: HalfClosableConnection {
     private let inner: any GuestConnection
     private let onClose: @Sendable () -> Void
     private let closed = Mutex(false)
@@ -422,6 +422,11 @@ final class TrackedShellConnection: GuestConnection {
 
     func write(_ bytes: [UInt8]) async throws(AviaryError) {
         try await inner.write(bytes)
+    }
+
+    /// Passes a half-close on when the connection underneath can do one.
+    func closeWrite() async {
+        if let half = inner as? any HalfClosableConnection { await half.closeWrite() }
     }
 
     func close() {

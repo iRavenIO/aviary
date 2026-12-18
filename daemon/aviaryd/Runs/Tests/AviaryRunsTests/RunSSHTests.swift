@@ -108,6 +108,30 @@ import Testing
         #expect(!w.log.has("channels.openSSH"))
     }
 
+    /// A half-close passes through the slot wrapper to the guest and keeps the slot; the guest's
+    /// answer still arrives; the guest's end then reads as the end of the stream, and a close
+    /// frees the slot.
+    @Test func aHalfCloseReachesTheGuestAndKeepsTheSlotUntilClose() async throws {
+        let w = Self.world()
+        let started = try await w.startRunning(ssh: true)
+        let connection = try await w.coordinator.openSSH(started.runId)
+        let half = try #require(connection as? any HalfClosableConnection)
+        let first = w.vms.firstChannels?.sshGuests.withLock({ $0.first })
+        let guest = try #require(first)
+        await half.closeWrite()
+        var buffer = [UInt8](repeating: 0, count: 8)
+        #expect(Darwin.read(guest, &buffer, 8) == 0)  // the guest reads the end of its input
+        _ = "ok".withCString { Darwin.write(guest, $0, 2) }
+        #expect(try await connection.read(maxLength: 8) == Array("ok".utf8))
+        #expect(await w.coordinator.sshCount(started.runId) == 1)
+        Darwin.close(guest)
+        #expect(try await connection.read(maxLength: 8) == [])
+        connection.close()
+        #expect(await w.coordinator.sshCount(started.runId) == 0)
+        w.agentExits()
+        _ = await w.coordinator.end(of: started.runId)
+    }
+
     @Test func anUnknownRunIsNotFound() async throws {
         let w = Self.world()
         #expect(await refused(w, RunID(generator: ULIDGenerator())) == .notFound)

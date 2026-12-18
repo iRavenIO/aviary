@@ -27,24 +27,46 @@ enum SSHRelay {
                 descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         }
         let host = FileDescriptorConnection(adopting: pair[0])
-        Task { await pump(from: guest, to: host, ending: [guest, host]) }
-        Task { await pump(from: host, to: guest, ending: [guest, host]) }
+        Task { await pumpDown(guest: guest, host: host) }
+        Task { await pumpUp(host: host, guest: guest) }
         return FileHandle(fileDescriptor: pair[1], closeOnDealloc: true)
     }
 
-    /// Copies until the source ends or a write fails, then closes both sides.
-    static func pump(
-        from source: any GuestConnection, to sink: any GuestConnection,
-        ending: [any GuestConnection]
-    ) async {
+    /// Guest to client. When the guest ends (or a write to the client fails) nothing more can
+    /// come, so the client's end is shut down first (the client reads the end of the stream),
+    /// then both connections are closed, which also ends the other direction and gives the
+    /// run's SSH slot back.
+    static func pumpDown(guest: any GuestConnection, host: any GuestConnection) async {
+        await copy(from: guest, to: host)
+        host.close()
+        guest.close()
+    }
+
+    /// Client to guest. When the client ends its writing side, the guest connection is
+    /// half-closed and the other direction goes on until the guest ends. A guest connection that
+    /// cannot half-close is closed whole. A failed write closes both.
+    static func pumpUp(host: any GuestConnection, guest: any GuestConnection) async {
+        let clean = await copy(from: host, to: guest)
+        if clean, let half = guest as? any HalfClosableConnection {
+            await half.closeWrite()
+            return
+        }
+        host.close()
+        guest.close()
+    }
+
+    /// Copies until the source ends or fails. True when the source ended and every byte was
+    /// written; false after an error.
+    @discardableResult
+    static func copy(from source: any GuestConnection, to sink: any GuestConnection) async -> Bool {
         do {
             while true {
                 let bytes = try await source.read(maxLength: chunk)
-                if bytes.isEmpty { break }
+                if bytes.isEmpty { return true }
                 try await sink.write(bytes)
             }
         } catch {
+            return false
         }
-        for connection in ending { connection.close() }
     }
 }
