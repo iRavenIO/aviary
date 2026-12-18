@@ -251,4 +251,17 @@ Working method, all work (owner, 18 December 2026). This replaces the working me
 - Every command, by any session or subagent, writes its output to a file (under
   `scripts/timed.sh` for builds and tests). Haiku (or grep) reads the file and reports only
   what is needed.
+- Nothing stuck: the managing session watches every subagent and every long command (a progress
+  check at least every 10 minutes, as "No silent hangs" says). A builder or a command that
+  makes no progress is stopped, the cause found, and the step started again.
+- Reports to the owner are in Farsi, after each phase.
+- End of a phase, in this order: compile, build and install the new version on the Mac, report
+  to the owner, then run the full test suite. The full suite runs only at the end of a phase;
+  a task runs only its package's tests.
+- While the owner tests the feature by hand, the full suite runs. The managing session waits
+  for both: his approval or rejection of the phase, and every test passing.
+- A failed test is run again alone. If it fails again, it is a real fault: fix it. If it
+  passes, it is flaky: find the cause with Haiku, fix the test or replace it, then run that test
+  again until it passes. The full suite is long, so it is not run again for this; a test that
+  fails in a later phase's full run goes through the same steps.
 
