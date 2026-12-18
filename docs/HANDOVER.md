@@ -998,3 +998,8 @@ Open at this point:
   theRealStreamSeesAFileMade (ledger `~/.claude/ledgers/aviary/d.md`).
 - Known limit kept: a cut-short protect pass is logged only in the guest.
 - Disk: 18 GB free; `make-dmg` needs 40 GB (ADR 0007), so the installer step needs space.
+- Update (18 December 2026, late): the check fixes and D9-15 to D9-21 are committed (0c1efcd,
+  c55cf46). The owner chose plan section 9.4: roots read-only, the chosen folder writable after
+  Allow in the panel. G1 (guest) is with a Sonnet builder; then G2 (host: answers, `desktop.json`
+  `writable`, panel text, Settings) and G3 (scenario), then the scenario run, install, report,
+  full suite. `Package.resolved` has a SwiftTerm pin from another session: not ours, left alone.
