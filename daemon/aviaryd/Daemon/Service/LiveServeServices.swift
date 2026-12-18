@@ -721,6 +721,16 @@ enum LiveServeServices {
         services.sshKeyPath = { () throws(AviaryError) -> String in
             try sshKeys.privateKeyPathMakingPair()
         }
+        // Task D8: the app shows and edits the Desktop run's folders.
+        services.desktopRoots = { () async throws(AviaryError) -> DesktopRootsReply in
+            let now = try await coordinator.desktopRoots()
+            return DesktopRootsReply(roots: now.roots, custom: now.custom)
+        }
+        services.setDesktopRoots = {
+            (list: [String]) async throws(AviaryError) -> DesktopRootsReply in
+            let now = try await coordinator.setDesktopRoots(list)
+            return DesktopRootsReply(roots: now.roots, custom: now.custom)
+        }
         // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
         services.accessRequests = access
         // Next version plan, E6: "Take the Mac's" on the run's live Mac sync.

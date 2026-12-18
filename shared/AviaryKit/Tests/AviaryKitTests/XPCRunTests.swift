@@ -90,6 +90,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             try! XPCEnvelope.encode(SSHKeyPathReply(path: "/tmp/aviary-test/ssh/id_ed25519")), nil)
     }
 
+    func desktopRoots(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
+    }
+
+    func setDesktopRoots(roots: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
+    }
+
     func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         openSSH(runId: "run-1", reply: reply)
     }

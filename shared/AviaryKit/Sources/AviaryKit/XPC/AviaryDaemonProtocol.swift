@@ -126,6 +126,19 @@ public protocol AviaryDaemonProtocol {
     /// `aviary ssh-config` prints the path; no key byte crosses this call.
     func sshKeyPath(reply: @escaping @Sendable (_ path: Data?, _ error: Data?) -> Void)
 
+    /// `desktopRoots() -> DesktopRootsReply` (desktop SSH plan, D8, protocol 45): the folders
+    /// the Desktop run shares at its next start, and whether the person's own list is in force.
+    func desktopRoots(reply: @escaping @Sendable (_ roots: Data?, _ error: Data?) -> Void)
+
+    /// `setDesktopRoots(roots) -> DesktopRootsReply` (desktop SSH plan, D8, protocol 45):
+    /// `roots` is the JSON of a list of absolute paths. The daemon checks each as the Desktop run
+    /// does and refuses with its message, writing nothing. An empty list removes the person's
+    /// list, so the default applies again. The folders count at the next start of the run.
+    func setDesktopRoots(
+        roots: Data,
+        reply: @escaping @Sendable (_ roots: Data?, _ error: Data?) -> Void
+    )
+
     /// `stopRun(runId) -> RunSummary`.
     func stopRun(
         runId: String,

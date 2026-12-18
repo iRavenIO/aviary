@@ -38,6 +38,14 @@ extension FakeDaemon {
     }
 
     /// The Desktop run's gate: recorded as `desktop` in `opened`, answered as `openSSH` is.
+    func desktopRoots(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
+    }
+
+    func setDesktopRoots(roots: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode(DesktopRootsReply(roots: [], custom: false)), nil)
+    }
+
     func openDesktopSSH(reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         openSSH(runId: "desktop", reply: reply)
     }

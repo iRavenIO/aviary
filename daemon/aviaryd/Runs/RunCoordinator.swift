@@ -4005,6 +4005,40 @@ extension RunCoordinator {
         }
     }
 
+    /// The folders the Desktop run shares at its next start, and whether the person's own list
+    /// is in force (desktop SSH plan, D8). A list that cannot be read is an error, as at a start.
+    public func desktopRoots() async throws(AviaryError) -> (roots: [String], custom: Bool) {
+        guard let setup = parts.desktop else {
+            throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+        }
+        let workspaces = parts.workspaces
+        let custom = try DesktopRun.settingsRoots(file: setup.settingsFile) != nil
+        let roots = try DesktopRun.roots(
+            setup: setup,
+            accept: { (path: String) throws(AviaryError) in
+                try workspaces.openDirectRoots(paths: [path]).close()
+            },
+            log: { _ in })
+        return (roots, custom)
+    }
+
+    /// Saves the person's list (desktop SSH plan, D8). Each folder must pass the share rules, as
+    /// at a start; the first one that fails refuses the whole list and nothing is written.
+    public func setDesktopRoots(
+        _ roots: [String]
+    ) async throws(AviaryError) -> (roots: [String], custom: Bool) {
+        guard let setup = parts.desktop else {
+            throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+        }
+        let workspaces = parts.workspaces
+        try DesktopRun.save(
+            roots: roots, setup: setup,
+            accept: { (path: String) throws(AviaryError) in
+                try workspaces.openDirectRoots(paths: [path]).close()
+            })
+        return try await desktopRoots()
+    }
+
     private func startDesktopRun(_ setup: DesktopRunSetup) async throws -> RunID {
         let workspaces = parts.workspaces
         let log = parts.log

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import aviary
+@testable import AviaryKit
 
 /// Desktop SSH plan, D7. Every test uses a temporary home folder; none touches the real one.
 @Suite struct DesktopSSHSetupTests {
@@ -114,7 +114,8 @@ import Testing
         try FileManager.default.removeItem(atPath: home + "/.ssh/config")
         try put(Data("x".utf8), home + "/.aviary/ssh/config")  // file without marker
         #expect(try setup.status() == .damaged)
-        try put(Data("# BEGIN Aviary (added by aviary desktop enable)\nHost a\n".utf8),
+        try put(
+            Data("# BEGIN Aviary (added by aviary desktop enable)\nHost a\n".utf8),
             home + "/.ssh/config")  // a marker that is not a block
         #expect(try setup.status() == .damaged)
     }

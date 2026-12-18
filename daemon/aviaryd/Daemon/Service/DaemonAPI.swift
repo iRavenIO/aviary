@@ -342,6 +342,27 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// Desktop SSH plan, D8: the folders the Desktop run shares, and whether the person's list
+    /// is in force.
+    func desktopRoots(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> DesktopRootsReply in
+            try await services.desktopRoots()
+        }
+    }
+
+    /// Desktop SSH plan, D8: saves the person's list; a folder the share rules refuse refuses
+    /// the whole list.
+    func setDesktopRoots(
+        roots: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> DesktopRootsReply in
+            let list = try XPCEnvelope.decode([String].self, from: roots)
+            return try await services.setDesktopRoots(list)
+        }
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in

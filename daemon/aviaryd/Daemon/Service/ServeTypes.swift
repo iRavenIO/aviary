@@ -468,6 +468,16 @@ struct ServeServices: Sendable {
     var sshKeyPath: @Sendable () throws(AviaryError) -> String = {
         throw AviaryError(.internal, message: "The SSH key is not available.")
     }
+    /// The Desktop run's folders and the person's own list (desktop SSH plan, D8). The default
+    /// answers "not available".
+    var desktopRoots: @Sendable () async throws(AviaryError) -> DesktopRootsReply = {
+        throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+    }
+    /// Saves the person's list of folders for the Desktop run (desktop SSH plan, D8).
+    var setDesktopRoots: @Sendable ([String]) async throws(AviaryError) -> DesktopRootsReply = {
+        _ in
+        throw AviaryError(.invalidState, message: "This build has no Desktop run.")
+    }
     /// `effectiveConfig(projectId, agentId)` as the JSON of the effective configuration.
     var effectiveConfig:
         @Sendable (_ projectId: String, _ agentId: String) async throws(AviaryError)

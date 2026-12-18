@@ -35,18 +35,9 @@ struct SSHConfigCommand: ContextCommand {
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
     }
 
-    /// `text` as one word of an SSH configuration line, or nil when it cannot be made safe:
-    /// a control character or one of `"` `\` `$` and the backtick would change what the line
-    /// means. `%` is doubled, as `ssh` expands `%` in these options. The word is in double
-    /// quotes when `quoted` or when it holds a space.
+    /// `text` as one word of an SSH configuration line, or nil (see `SSHHostBlock.word`).
     static func word(_ text: String, quoted: Bool) -> String? {
-        let refused: Set<Character> = ["\"", "\\", "$", "`"]
-        for scalar in text.unicodeScalars where scalar.value < 0x20 || scalar.value == 0x7F {
-            return nil
-        }
-        guard !text.isEmpty, !text.contains(where: { refused.contains($0) }) else { return nil }
-        let escaped = text.replacingOccurrences(of: "%", with: "%%")
-        return quoted || text.contains(" ") ? "\"" + escaped + "\"" : escaped
+        SSHHostBlock.word(text, quoted: quoted)
     }
 
     func perform(in context: CLIContext, services: RunServices, executable: String?) async -> Int32
@@ -71,7 +62,7 @@ struct SSHConfigCommand: ContextCommand {
             return .failure(ExitCode(ExitStatus.usage))
         }
         guard let executable, executable.hasPrefix("/"),
-            let program = Self.word(executable, quoted: true)
+            Self.word(executable, quoted: true) != nil
         else {
             context.printError(
                 prefix + "the path of this program cannot be put in an SSH configuration.")
@@ -97,29 +88,14 @@ struct SSHConfigCommand: ContextCommand {
             context.printError(prefix + "the key of this Mac could not be found.")
             return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
-        guard keyPath.hasPrefix("/"), let identity = Self.word(keyPath, quoted: false) else {
+        guard
+            let block = SSHHostBlock.make(
+                runId: runId, isDesktop: runId == SSHProxyCommand.desktopTarget,
+                executable: executable, keyPath: keyPath)
+        else {
             context.printError(prefix + "the key path cannot be put in an SSH configuration.")
             return .failure(ExitCode(SSHProxyCommand.unavailable))
         }
-        let isDesktop = runId == SSHProxyCommand.desktopTarget
-        let host = isDesktop ? "aviary" : "aviary-" + runId
-        let lines = [
-            isDesktop
-                ? "# Aviary Desktop run. Host keys are not checked on purpose: the connection runs"
-                : "# Aviary run \(runId). Host keys are not checked on purpose: the connection runs",
-            "# over a private channel to Aviary's own virtual machine, and each run makes a new",
-            "# host key.",
-            "Host \(host)",
-            "    HostName \(host)",
-            "    User agent",
-            "    IdentityFile \(identity)",
-            "    IdentitiesOnly yes",
-            "    StrictHostKeyChecking no",
-            "    UserKnownHostsFile /dev/null",
-            "    LogLevel ERROR",
-            "    ConnectTimeout 120",
-            "    ProxyCommand \(program) ssh-proxy \(runId)",
-        ]
-        return .success(lines.joined(separator: "\n"))
+        return .success(block)
     }
 }

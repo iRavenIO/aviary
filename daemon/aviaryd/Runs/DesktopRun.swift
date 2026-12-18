@@ -93,6 +93,50 @@ enum DesktopRun {
         return chosen
     }
 
+    /// Writes the person's list as `settingsFile` (desktop SSH plan, D8). Every path must be
+    /// absolute and pass `accept` (the share rules); at most `maxRoots`; no repeats. The first
+    /// fault refuses the whole list and writes nothing. An empty list removes the file, so the
+    /// default applies again.
+    static func save(
+        roots: [String], setup: DesktopRunSetup, accept: (String) throws(AviaryError) -> Void
+    ) throws(AviaryError) {
+        if roots.isEmpty {
+            do {
+                if FileManager.default.fileExists(atPath: setup.settingsFile) {
+                    try FileManager.default.removeItem(atPath: setup.settingsFile)
+                }
+            } catch {
+                throw AviaryError(
+                    .internal, message: "Could not remove \(setup.settingsFile): \(error)")
+            }
+            return
+        }
+        guard roots.count <= maxRoots else {
+            throw AviaryError(
+                .shareRefused,
+                message: "At most \(maxRoots) folders can be shared; you listed "
+                    + "\(roots.count).")
+        }
+        var seen = Set<String>()
+        for path in roots {
+            guard path.hasPrefix("/") else {
+                throw AviaryError(
+                    .shareRefused, message: "\(path) is not an absolute folder path.")
+            }
+            guard seen.insert(path).inserted else {
+                throw AviaryError(.shareRefused, message: "\(path) is listed twice.")
+            }
+            try accept(path)
+        }
+        do {
+            let data = try JSONSerialization.data(
+                withJSONObject: ["roots": roots], options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: setup.settingsFile), options: .atomic)
+        } catch {
+            throw AviaryError(.internal, message: "Could not write \(setup.settingsFile): \(error)")
+        }
+    }
+
     /// The visible top-level real folders of `home`, by name, with the full path.
     static func homeFolders(_ home: String) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home)) ?? []

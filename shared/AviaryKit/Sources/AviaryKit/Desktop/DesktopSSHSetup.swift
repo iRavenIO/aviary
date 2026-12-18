@@ -7,36 +7,38 @@ import Foundation
 /// `~/.aviary/ssh/config` (ours, 0600, in a 0700 folder) holds the `Host aviary` block, and
 /// `~/.ssh/config` gets three marked lines at its top that include it. Nothing else in
 /// `~/.ssh/config` is read for meaning or changed, byte for byte.
-struct DesktopSSHSetup {
-    enum State: Equatable {
+public struct DesktopSSHSetup: Sendable {
+    public enum State: Equatable, Sendable {
         case enabled, notEnabled, damaged
     }
 
-    enum Failure: Error, CustomStringConvertible {
+    public enum Failure: Error, CustomStringConvertible, Sendable {
         case refused(String)
         case io(String)
 
-        var description: String {
+        public var description: String {
             switch self {
             case .refused(let text), .io(let text): return text
             }
         }
     }
 
-    static let beginMarker = "# BEGIN Aviary (added by aviary desktop enable)"
-    static let includeLine = "Include ~/.aviary/ssh/config"
-    static let endMarker = "# END Aviary"
+    public static let beginMarker = "# BEGIN Aviary (added by aviary desktop enable)"
+    public static let includeLine = "Include ~/.aviary/ssh/config"
+    public static let endMarker = "# END Aviary"
 
-    let home: String
+    public let home: String
 
-    var ourConfig: String { home + "/.aviary/ssh/config" }
-    var sshConfig: String { home + "/.ssh/config" }
+    public init(home: String) { self.home = home }
+
+    public var ourConfig: String { home + "/.aviary/ssh/config" }
+    public var sshConfig: String { home + "/.ssh/config" }
 
     // MARK: - Public
 
     /// Writes `block` as `~/.aviary/ssh/config` and puts the marked include at the top of
     /// `~/.ssh/config`. Twice is the same as once.
-    func enable(block: String) throws {
+    public func enable(block: String) throws {
         // Check the file we do not own first, so a refusal leaves everything as it was.
         let target = try resolveSSHConfig()
         let existing = try readTarget(target)
@@ -58,7 +60,7 @@ struct DesktopSSHSetup {
     }
 
     /// Removes the marked block, and only it, and `~/.aviary/ssh/config`.
-    func disable() throws {
+    public func disable() throws {
         let target = try resolveSSHConfig()
         if let existing = try readTarget(target) {
             let lines = Self.split(existing)
@@ -80,7 +82,7 @@ struct DesktopSSHSetup {
 
     /// Enabled: block and file. Not enabled: neither. Damaged: one without the other, or a
     /// marker that is not a whole block.
-    func status() throws -> State {
+    public func status() throws -> State {
         let target = try resolveSSHConfig()
         var marked = false
         if let existing = try readTarget(target) {

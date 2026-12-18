@@ -1,4 +1,5 @@
 import ArgumentParser
+import AviaryKit
 import Foundation
 
 /// `aviary shims install, check, remove` (spec 12.8, amendments B8 and B19, ruling R16).

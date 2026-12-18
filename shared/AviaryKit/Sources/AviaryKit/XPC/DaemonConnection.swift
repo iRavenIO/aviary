@@ -196,6 +196,26 @@ public final class DaemonConnection: @unchecked Sendable {
         return reply.path
     }
 
+    /// The folders the Desktop run shares (desktop SSH plan, D8).
+    public func desktopRoots() async throws -> DesktopRootsReply {
+        try await call { proxy, call in
+            proxy.desktopRoots { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Saves the person's list of folders for the Desktop run; an empty list returns to the
+    /// default. The daemon refuses a folder the share rules refuse (desktop SSH plan, D8).
+    public func setDesktopRoots(_ roots: [String]) async throws -> DesktopRootsReply {
+        let data = try XPCEnvelope.encode(roots)
+        return try await call { proxy, call in
+            proxy.setDesktopRoots(roots: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

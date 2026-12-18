@@ -1,5 +1,6 @@
 import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import SwiftUI
 
 #if canImport(AppKit)
@@ -8,13 +9,14 @@ import SwiftUI
 
 /// The tabs of Settings (C64, point 9).
 enum SettingsTab: String, Hashable, Sendable, CaseIterable {
-    case general, credentials, network, data
+    case general, credentials, network, desktop, data
 
     var title: String {
         switch self {
         case .general: "General"
         case .credentials: "Credentials"
         case .network: "Network"
+        case .desktop: "Claude Desktop"
         case .data: "Data"
         }
     }
@@ -24,6 +26,7 @@ enum SettingsTab: String, Hashable, Sendable, CaseIterable {
         case .general: "gearshape"
         case .credentials: "key"
         case .network: "network"
+        case .desktop: "desktopcomputer"
         case .data: "internaldrive"
         }
     }
@@ -43,12 +46,14 @@ struct SettingsPage: View {
     @State private var loginError: String?
     @State private var needsApproval: Bool
     @State private var clearRuns: ClearRunsModel
+    @State private var desktop: ClaudeDesktopModel
 
     /// The login item and the defaults are parameters so that tests use a fake and a private
     /// suite; the app uses the live control and the standard defaults.
     init(
         model: AppModel, loginItem: any LoginItemControl = LiveLoginItemControl(),
-        defaults: UserDefaults = .standard, tab: SettingsTab = .general
+        defaults: UserDefaults = .standard, tab: SettingsTab = .general,
+        desktop: ClaudeDesktopModel? = nil
     ) {
         self.model = model
         _tab = State(initialValue: tab)
@@ -60,6 +65,15 @@ struct SettingsPage: View {
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
             initialValue: CredentialsGroups(client: model.changesClient as? any CredentialsClient))
+
+        // Desktop SSH plan, D8: the program the connection runs is the one in this app.
+        _desktop = State(
+            initialValue: desktop
+                ?? ClaudeDesktopModel(
+                    setup: DesktopSSHSetup(home: NSHomeDirectory()),
+                    client: model.changesClient as? any DesktopClient,
+                    executable: Bundle.main.bundleURL
+                        .appendingPathComponent("Contents/Helpers/aviary").path))
         // Ruling H6: the same delete the Runs page uses, one run at a time. The app model's
         // delete reports a refusal in `actionError`; it becomes the failure's text.
         _clearRuns = State(
@@ -97,6 +111,10 @@ struct SettingsPage: View {
                 Text("Network settings arrive with a later step.")
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
+            case .desktop:
+                ClaudeDesktopSection(
+                    model: desktop, runs: model.runs,
+                    stop: { [model] id in await model.stop(run: id) })
             case .data: dataTab
             }
         }
