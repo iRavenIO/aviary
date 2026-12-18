@@ -77,6 +77,11 @@ const (
 	// in a loop cannot flood the console, which is part of the build log
 	// (review finding R22-6).
 	RefusedPeerLog = 5
+
+	// MaxSSHConnections is the most SSH connections the guest serves at once,
+	// a second line behind the host's limit of four per run (Claude Desktop
+	// opens several in parallel, and an old one may still be closing).
+	MaxSSHConnections = 8
 )
 
 // Config is what an Agent needs. Every function must be set, except
@@ -92,6 +97,9 @@ type Config struct {
 	IsHost func(net.Addr) bool
 	// Steps runs provisionStep. Nil means a Runner with its defaults.
 	Steps *provision.Runner
+	// ServeSSH serves one SSH connection; nil means sshgate.Serve. Tests
+	// replace it.
+	ServeSSH func(ctx context.Context, c net.Conn) error
 	// InstallCA installs the build's CA certificate on configureBuild.
 	InstallCA func(ctx context.Context, certificate string) error
 	// WaitNetwork waits, with its own bound, for the VM's network on
@@ -164,6 +172,7 @@ type Agent struct {
 	closing     bool
 	conns       map[net.Conn]struct{}
 	slots       map[uint32]bool
+	sshOpen     int // SSH connections being served, at most MaxSSHConnections
 
 	jobs  chan proto.HostControl
 	power chan struct{}
@@ -419,6 +428,13 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 				_ = c.Close()
 				continue
 			}
+		} else if port == proto.PortSSH {
+			// The ssh port takes many too, up to MaxSSHConnections.
+			if !a.trackSSH(c) {
+				a.logf("ssh channel: refused a host connection: %d are open", MaxSSHConnections)
+				_ = c.Close()
+				continue
+			}
 		} else if !a.take(port, c) {
 			a.logf("%s channel: refused a second host connection", channelName(port))
 			_ = c.Close()
@@ -429,6 +445,8 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 			defer conns.Done()
 			if port == proto.PortShell || port == proto.PortForward {
 				defer a.untrack(c)
+			} else if port == proto.PortSSH {
+				defer a.untrackSSH(c)
 			} else {
 				defer a.release(port, c)
 			}
@@ -482,6 +500,30 @@ func (a *Agent) track(c net.Conn) bool {
 	}
 	a.conns[c] = struct{}{}
 	return true
+}
+
+// trackSSH records a connection of the ssh port. False once Serve is closing
+// or MaxSSHConnections are open.
+func (a *Agent) trackSSH(c net.Conn) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closing || a.sshOpen >= MaxSSHConnections {
+		return false
+	}
+	a.sshOpen++
+	a.conns[c] = struct{}{}
+	return true
+}
+
+// untrackSSH closes a connection of the ssh port and forgets it.
+func (a *Agent) untrackSSH(c net.Conn) {
+	_ = c.Close()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, ok := a.conns[c]; ok {
+		delete(a.conns, c)
+		a.sshOpen--
+	}
 }
 
 // untrack closes a connection of the shell port and forgets it.
@@ -539,7 +581,11 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 			a.logf("ssh channel: this VM has no run; connection closed")
 			return
 		}
-		_ = sshgate.Serve(ctx, c)
+		serve := a.cfg.ServeSSH
+		if serve == nil {
+			serve = sshgate.Serve
+		}
+		_ = serve(ctx, c)
 	case proto.PortBulk:
 		if a.cfg.Run == nil || a.currentKind() != kindRun {
 			a.logf("bulk channel: this VM has no run; connection closed")

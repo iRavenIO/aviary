@@ -32,9 +32,13 @@ struct DesktopSshScenario: HostScenario {
         let env = session.cliEnvironment()
         let cli = host.repo.cli.path
 
+        /// The last lines of the log of the latest `ssh()` call. It is only added to the
+        /// measurement text of a failed check, never to the output a check reads.
+        var lastSshLog = ""
         func check(_ id: String, _ name: String, _ ok: Bool, _ detail: String = "") {
-            print(ok ? "\(id) \(name) ok" : "\(id) \(name) FAILED: \(detail)")
-            checks.expect(ok, id, name, measured: detail)
+            let shown = ok || lastSshLog.isEmpty ? detail : detail + " [ssh: " + lastSshLog + "]"
+            print(ok ? "\(id) \(name) ok" : "\(id) \(name) FAILED: \(shown)")
+            checks.expect(ok, id, name, measured: shown)
         }
         func poll(_ seconds: Int, _ condition: () throws -> Bool) async throws -> Bool {
             for _ in 0..<(seconds * 2) {
@@ -83,8 +87,7 @@ struct DesktopSshScenario: HostScenario {
         let knownHosts = base.appendingPathComponent("known_hosts").path
 
         func ssh(_ command: String, extra: [String] = []) throws -> CommandResult {
-            // ssh's own messages go to a log (-E, with -v); on a failure its last lines are
-            // added to the output, so a failed check says why.
+            // ssh's own messages go to a log (-E, with -v). It is kept apart from the output.
             let log = base.appendingPathComponent("ssh-last.log")
             try? manager.removeItem(at: log)
             let result = try runCommand(
@@ -94,11 +97,9 @@ struct DesktopSshScenario: HostScenario {
                     "-o", "UserKnownHostsFile=\(knownHosts)", "-v", "-E", log.path,
                 ] + extra + ["aviary", command],
                 environment: env)
-            guard result.status != 0 else { return result }
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            let tail = lines(text).suffix(25).joined(separator: " | ")
-            return CommandResult(
-                status: result.status, output: result.output + " [ssh: " + tail + "]")
+            lastSshLog = lines(text).suffix(25).joined(separator: " | ")
+            return result
         }
         func listeners() -> Set<String> {
             guard
@@ -136,7 +137,7 @@ struct DesktopSshScenario: HostScenario {
         let wrote = try ssh("echo CONNECTED; printf 'x\\n' > '\(fromVm.path)'")
         check(
             "D9-4", "a write in rootB from the VM is refused at first (roots are read-only)",
-            wrote.status != 0 && wrote.output.contains("CONNECTED")
+            wrote.status != 0 && lines(wrote.output).contains("CONNECTED")
                 && !manager.fileExists(atPath: fromVm.path),
             "\(wrote.status) \(wrote.output)")
 
@@ -156,7 +157,7 @@ struct DesktopSshScenario: HostScenario {
             let refused = try await poll(40) {
                 let attempt = try ssh("echo CONNECTED; sh -c ': >> \"$0\"' '\(path)'")
                 last = "\(attempt.status) \(attempt.output)"
-                return attempt.status != 0 && attempt.output.contains("CONNECTED")
+                return attempt.status != 0 && lines(attempt.output).contains("CONNECTED")
             }
             check(
                 id, "\((path as NSString).lastPathComponent) cannot be written in the VM",
@@ -194,7 +195,8 @@ struct DesktopSshScenario: HostScenario {
             extra: ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password"])
         check(
             "D9-10", "a password login is refused (Permission denied (publickey)",
-            password.status != 0 && password.output.contains("Permission denied (publickey"),
+            password.status != 0
+                && (password.output + lastSshLog).contains("Permission denied (publickey"),
             "\(password.status) \(password.output)")
 
         // Forwarding requests are refused; the session itself connects.
@@ -212,11 +214,13 @@ struct DesktopSshScenario: HostScenario {
             "/bin/sh",
             [
                 "-c",
-                "P=$1; shift; /usr/bin/ssh \"$@\" & S=$!; sleep 4; "
-                    + "/usr/bin/nc -z -w3 127.0.0.1 $P </dev/null; wait $S",
+                "P=$1; shift; /usr/bin/ssh \"$@\" & S=$!; i=0; "
+                    + "until /usr/bin/nc -z -w1 127.0.0.1 $P </dev/null || [ $i -ge 10 ]; "
+                    + "do sleep 0.5; i=$((i+1)); done; wait $S",
                 "sh", "\(portL)",
             ] + sshOptions + [
-                "-o", "ClearAllForwardings=no", "-L", "\(portL):127.0.0.1:22", "aviary",
+                "-v", "-E", forwardLog.path, "-o", "ClearAllForwardings=no", "-L",
+                "\(portL):127.0.0.1:22", "aviary",
                 "echo CONNECTED; sleep 8",
             ],
             environment: env)
@@ -231,7 +235,7 @@ struct DesktopSshScenario: HostScenario {
         }
         check(
             "D9-15", "ssh -L is refused by the server",
-            forwardL.output.contains("CONNECTED") && !refusal.isEmpty,
+            lines(forwardL.output).contains("CONNECTED") && !refusal.isEmpty,
             "line: \(refusal) output: \(forwardL.output)")
         // -R: with ExitOnForwardFailure ssh ends non-zero when the server refuses.
         let forwardR = try runCommand(
@@ -255,7 +259,7 @@ struct DesktopSshScenario: HostScenario {
             environment: env)
         check(
             "D9-27", "with the plain host block ssh -R sends no forward request",
-            plainR.status == 0 && plainR.output.contains("CONNECTED")
+            plainR.status == 0 && lines(plainR.output).contains("CONNECTED")
                 && !plainR.output.lowercased().contains("remote forward"),
             "\(plainR.status) \(plainR.output)")
         // -A: a real local agent on a short socket path, so the request is sent. The VM must
@@ -275,7 +279,7 @@ struct DesktopSshScenario: HostScenario {
             environment: env)
         check(
             "D9-17", "ssh -A gives the VM no agent socket",
-            agent.output.contains("CONNECTED") && lines(agent.output).contains("SOCK=none"),
+            lines(agent.output).contains("CONNECTED") && lines(agent.output).contains("SOCK=none"),
             agent.output)
 
         // The VM listens on no TCP port, and the Mac's dot folder is not in the roots' view.
@@ -288,7 +292,7 @@ struct DesktopSshScenario: HostScenario {
             }
         check(
             "D9-18", "nothing in the VM listens on port 22 or any port but the resolver's",
-            listenNow.status == 0 && listenNow.output.contains("CONNECTED")
+            listenNow.status == 0 && lines(listenNow.output).contains("CONNECTED")
                 && !listenLocals.contains { $0.hasSuffix(":22") }
                 && Set(listenLocals).isSubset(of: resolver),
             "\(listenNow.status) \(listenNow.output)")
@@ -316,7 +320,7 @@ struct DesktopSshScenario: HostScenario {
             let attempt = try ssh(
                 "echo CONNECTED; sh -c ': >> \"$0\"' '\(late.path)/.git/config'")
             lateLast = "\(attempt.status) \(attempt.output)"
-            return attempt.status != 0 && attempt.output.contains("CONNECTED")
+            return attempt.status != 0 && lines(attempt.output).contains("CONNECTED")
         }
         check(
             "D9-20", "a repository made on the Mac later is protected within 70 s",
@@ -333,8 +337,8 @@ struct DesktopSshScenario: HostScenario {
         let scrubbed = try await poll(40) {
             let attempt = try ssh(
                 "echo CONNECTED; grep -c 'FAKE-d9' \"\(credentials)\" >/dev/null")
-            scrubLast = "\(attempt.status) connected=\(attempt.output.contains("CONNECTED"))"
-            return attempt.status == 1 && attempt.output.contains("CONNECTED")
+            scrubLast = "\(attempt.status) connected=\(lines(attempt.output).contains("CONNECTED"))"
+            return attempt.status == 1 && lines(attempt.output).contains("CONNECTED")
         }
         _ = try? ssh("rm -f \"\(credentials)\"")
         check(
@@ -399,8 +403,8 @@ struct DesktopSshScenario: HostScenario {
             let attempt = try ssh(
                 "echo CONNECTED; touch '\(folder)/g3-probe' && rm -f '\(folder)/g3-probe' "
                     + "&& echo WROTE")
-            if !attempt.output.contains("CONNECTED") { return "no connection" }
-            return attempt.output.contains("WROTE") ? "writable" : "refused"
+            if !lines(attempt.output).contains("CONNECTED") { return "no connection" }
+            return lines(attempt.output).contains("WROTE") ? "writable" : "refused"
         }
         /// Mounts and identity in the VM, only when a folder that should be read-only was
         /// writable (the guest console is deleted at the end of the run).
@@ -446,7 +450,7 @@ struct DesktopSshScenario: HostScenario {
         let repoCount = try pathRequests().filter { $0.target == repo.path }.count
         check(
             "D9-22", "a Desktop process in a root folder raises one path request",
-            started.output.contains("STARTED") && repoRequest != nil && repoCount == 1,
+            lines(started.output).contains("STARTED") && repoRequest != nil && repoCount == 1,
             "\(started.output) requests: \(repoCount)")
 
         // (c) answered `session`: that folder is writable, rootB and the repository's .git not.
@@ -461,7 +465,7 @@ struct DesktopSshScenario: HostScenario {
             check(
                 "D9-23", "answer session: the folder is writable, rootB and .git/config are not",
                 said.status == 0 && open && others == "refused"
-                    && gitConfig.status != 0 && gitConfig.output.contains("CONNECTED"),
+                    && gitConfig.status != 0 && lines(gitConfig.output).contains("CONNECTED"),
                 "answer \(said.status) \(said.output); rootB \(others); \(gitLast)"
                     + evidence(others, rootB.path))
         } else {

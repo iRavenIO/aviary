@@ -2,12 +2,14 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"io/fs"
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -416,4 +418,58 @@ func TestGuestWithoutRunSupportAnswersContextNotFound(t *testing.T) {
 	if m, ok := h.next().(proto.ContextListed); !ok || m.Status != proto.ContextStatusNotFound {
 		t.Fatalf("got %#v", m)
 	}
+}
+
+// The ssh port takes many connections at once, up to MaxSSHConnections: a
+// second connection opened while the first is closing, or Claude Desktop's
+// parallel ones, are served; the ninth is refused.
+func TestSSHPortTakesManyConnectionsUpToTheCap(t *testing.T) {
+	var mu sync.Mutex
+	served := 0
+	release := make(chan struct{})
+	f := newFixture(t, func(c *Config) {
+		withRun(nil)(c)
+		c.ServeSSH = func(ctx context.Context, conn net.Conn) error {
+			mu.Lock()
+			served++
+			mu.Unlock()
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
+		}
+	})
+	h := f.connect(true)
+	h.hello()
+	h.send(runMessage(t, "/bin/true"))
+	if _, ok := h.next().(proto.Ready); !ok {
+		t.Fatal("no ready")
+	}
+	var conns []net.Conn
+	for range MaxSSHConnections {
+		conns = append(conns, f.dial(proto.PortSSH, agenttest.HostCID))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		n := served
+		mu.Unlock()
+		if n == MaxSSHConnections {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d connections served", n, MaxSSHConnections)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Negative: the one above the cap is closed at once and never served.
+	endedBeforeAnyByte(t, f.dial(proto.PortSSH, agenttest.HostCID))
+	mu.Lock()
+	if served != MaxSSHConnections {
+		t.Fatalf("%d served", served)
+	}
+	mu.Unlock()
+	_ = conns
+	close(release)
 }
