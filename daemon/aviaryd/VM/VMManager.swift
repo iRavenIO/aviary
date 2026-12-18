@@ -76,6 +76,11 @@ public struct VMStartRequest: Sendable {
     /// `vms/<vm-id>/share/` alone, as for an Isolated workspace run. Only with `share`, whose
     /// `verify()` checks this same folder just before the configuration is built.
     public var directRoot: URL?
+    /// A Direct mount of several folders (desktop SSH plan, D5a): the verified roots, shared as
+    /// the entries `root0`, `root1`, ... of the `share` device beside the VM's own `inbox`.
+    /// Empty: none. Not together with `directRoot`. Only with `share`, whose `verify()` checks
+    /// all of these folders just before the configuration is built.
+    public var directRoots: [URL]
 
     public init(
         role: LinuxVMRole,
@@ -91,8 +96,10 @@ public struct VMStartRequest: Sendable {
         runId: RunID? = nil,
         profile: RecordJSON? = nil,
         share: (any VerifiedShareFolder)? = nil,
-        directRoot: URL? = nil
+        directRoot: URL? = nil,
+        directRoots: [URL] = []
     ) {
+        self.directRoots = directRoots
         self.directRoot = directRoot
         self.role = role
         self.imageId = imageId
@@ -945,7 +952,7 @@ public actor VMManager {
         if let share = request.share, role.mayShare {
             shareFolder = vmFolder.appendingPathComponent(Self.shareFolderName, isDirectory: true)
             try Self.makeFolder(shareFolder!)
-            if request.directRoot != nil {
+            if request.directRoot != nil || !request.directRoots.isEmpty {
                 // Spec 9.12: the project is its own entry; the VM's inbox stays in its folder.
                 for name in LinuxConfig.directOwnEntries {
                     try Self.makeFolder(
@@ -962,6 +969,7 @@ public actor VMManager {
                 efiVariableStore: vmFolder.appendingPathComponent(Self.efiVariablesFileName),
                 seedDisk: request.seedDisk, rosetta: request.rosetta, sharedFolder: shareFolder,
                 directWorkspace: shareFolder == nil ? nil : request.directRoot,
+                directRoots: shareFolder == nil ? [] : request.directRoots,
                 consoleOutput: console.writeHandle, network: try pair.vmFileHandle(),
                 macAddress: mac))
         console.note("aviaryd: \(id.rawValue) \(role.displayName): \(configuration.summary)")
@@ -1020,9 +1028,21 @@ public actor VMManager {
     }
 
     private func checkRequest(_ request: VMStartRequest) throws(AviaryError) {
-        if request.directRoot != nil, request.share == nil || request.role != .run {
+        if request.directRoot != nil || !request.directRoots.isEmpty,
+            request.share == nil || request.role != .run
+        {
             throw AviaryError(
                 .shareRefused, message: "Only a run VM with a verified share gets a Direct mount.")
+        }
+        if request.directRoot != nil, !request.directRoots.isEmpty {
+            throw AviaryError(
+                .shareRefused,
+                message: "A Direct mount has one project root or several folders, not both.")
+        }
+        if request.directRoots.count > ConfigureRun.maxDirectRoots {
+            throw AviaryError(
+                .shareRefused,
+                message: "A Direct mount shares at most \(ConfigureRun.maxDirectRoots) folders.")
         }
         if request.share != nil, !request.role.mayShare {
             throw AviaryError(

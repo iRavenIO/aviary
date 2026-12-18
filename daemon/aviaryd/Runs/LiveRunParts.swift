@@ -205,6 +205,28 @@ extension ProjectCreation: RunProjectResolving {}
 // MARK: Workspace
 
 /// A project root held open by `ShareRoot`.
+/// The folders of a Direct mount run of several roots (desktop SSH plan, D5a), opened by
+/// `DirectRoots.open`. `verify()` checks every one again just before the VM's share is made.
+struct LiveDirectRootsShare: VerifiedShareFolder {
+    let roots: [ShareRoot]
+
+    func verify() throws(AviaryError) {
+        for root in roots {
+            do {
+                try root.verify()
+            } catch let error as AviaryError {
+                throw error
+            } catch {
+                throw AviaryError(.shareRefused, message: "\(error)")
+            }
+        }
+    }
+
+    func close() { for root in roots { root.close() } }
+
+    var urls: [URL] { roots.map(\.url) }
+}
+
 struct LiveProjectShare: RunProjectShare {
     let root: ShareRoot
 
@@ -633,7 +655,8 @@ public struct LiveRunVMHost: RunVMHost {
             VMStartRequest(
                 role: .run, imageId: request.image.id, sourceDisk: request.image.disk,
                 cpuCount: request.cpus, memorySize: request.memoryBytes, keepVM: true,
-                runId: request.runId, share: request.share, directRoot: request.directRoot),
+                runId: request.runId, share: request.share, directRoot: request.directRoot,
+                directRoots: request.directRoots),
             sinks: sinks)
         return RunVMHandle(id: started.id, channels: started.channels)
     }

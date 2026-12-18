@@ -85,6 +85,14 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// public key to a guest that has the gate. Nil and false: no gate, and a request of an
     /// older client. Protocol 45.
     public var ssh: Bool?
+    /// Several Mac folders shared with Direct mount, each shown in the VM at its own Mac path
+    /// (desktop SSH plan, D5a). A separate field from the single-root Direct run: a run with
+    /// `directRoots` is a Direct run of several roots (so `filesystemMode` `direct` is implied)
+    /// and has no single project copy and no volumes. The single-root path
+    /// (`filesystemMode` `direct` with `projectRoot`) is unchanged. Absolute Mac paths, at most
+    /// 32; the daemon checks each before the VM boots. Nil: not a multi-root run, and a request
+    /// of an older client.
+    public var directRoots: [String]?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -100,8 +108,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
         blockCountries: [String]? = nil, bypass: [String]? = nil,
         mcpAllow: [String]? = nil, signIn: String? = nil,
-        imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil, ssh: Bool? = nil
+        imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil, ssh: Bool? = nil,
+        directRoots: [String]? = nil
     ) {
+        self.directRoots = directRoots
         self.ssh = ssh
         self.imageTag = imageTag
         self.prompt = prompt

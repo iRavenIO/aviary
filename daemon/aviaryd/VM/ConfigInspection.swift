@@ -60,10 +60,15 @@ public enum ConfigInspection {
         /// Direct mount (spec 9.12): the project root that must be the `workspace` entry of a
         /// `VZMultipleDirectoryShare`. Nil: the share is the one folder `shareFolder`.
         public var directWorkspace: URL?
+        /// Direct mount of several folders (desktop SSH plan, D5a): the roots that must be the
+        /// entries `root0`, `root1`, ... of a `VZMultipleDirectoryShare`. Empty: none.
+        public var directRoots: [URL]
 
         public init(
-            role: LinuxVMRole, rosetta: Bool, shareFolder: URL? = nil, directWorkspace: URL? = nil
+            role: LinuxVMRole, rosetta: Bool, shareFolder: URL? = nil, directWorkspace: URL? = nil,
+            directRoots: [URL] = []
         ) {
+            self.directRoots = directRoots
             self.role = role
             self.rosetta = rosetta
             self.shareFolder = shareFolder
@@ -73,10 +78,21 @@ public enum ConfigInspection {
         /// The exact entries of a Direct mount share: `workspace`, the project root, and each
         /// of `LinuxConfig.directOwnEntries` in `shareFolder`. Nil for any other VM.
         public var directEntries: [String: URL]? {
-            guard let direct = directWorkspace, let folder = shareFolder, role == .run else {
+            guard let folder = shareFolder, role == .run else { return nil }
+            var entries: [String: URL]
+            if !directRoots.isEmpty {
+                // A project root and several folders together are not a layout: the strict
+                // check then expects the project entry alone and so refuses the roots.
+                guard directWorkspace == nil else { return nil }
+                entries = [:]
+                for (index, root) in directRoots.enumerated() {
+                    entries[LinuxConfig.directRootEntry(index)] = root
+                }
+            } else if let direct = directWorkspace {
+                entries = [LinuxConfig.directWorkspaceEntry: direct]
+            } else {
                 return nil
             }
-            var entries = [LinuxConfig.directWorkspaceEntry: direct]
             for name in LinuxConfig.directOwnEntries {
                 entries[name] = folder.appendingPathComponent(name, isDirectory: true)
             }

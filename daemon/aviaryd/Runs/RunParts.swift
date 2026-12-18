@@ -1331,14 +1331,18 @@ public struct RunVMStart: Sendable {
     /// Direct mount (spec 9.12): the project root `share` verified, shared as `workspace`. Nil
     /// for an Isolated workspace run.
     public var directRoot: URL?
+    /// Direct mount of several folders (desktop SSH plan, D5a): the roots `share` verified,
+    /// shared as `root0`, `root1`, ... Empty for any other run; never with `directRoot`.
+    public var directRoots: [URL]
     /// Told once when the start waits for memory (W6-D8 review M3). Must return at once.
     public var waitingForMemory: (@Sendable () -> Void)?
 
     public init(
         runId: RunID, image: RunImage, cpus: Int, memoryBytes: UInt64,
-        share: any VerifiedShareFolder, directRoot: URL? = nil,
+        share: any VerifiedShareFolder, directRoot: URL? = nil, directRoots: [URL] = [],
         waitingForMemory: (@Sendable () -> Void)? = nil
     ) {
+        self.directRoots = directRoots
         self.directRoot = directRoot
         self.runId = runId
         self.image = image

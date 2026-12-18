@@ -299,6 +299,9 @@ public actor RunCoordinator {
     /// The runs whose `configureRun` carried the SSH gate (desktop SSH plan, D3b), and the open
     /// connections to each run's gate.
     private var sshKeys: [RunID: String] = [:]
+    /// The Direct mount roots of a run of several folders (desktop SSH plan, D5a), set before
+    /// the guest is configured; none for any other run.
+    private var directRootMounts: [RunID: [DirectRootMount]] = [:]
     private var sshSlotsByRun: [RunID: ShellSlots<any GuestConnection>] = [:]
     /// Rulings S6, S7: the context request of each run and the call that waits for it.
     private struct ContextReads {
@@ -1520,6 +1523,12 @@ public actor RunCoordinator {
         if isDirect, (guestProtocols[s.id] ?? 0) < GuestProtocol.firstDirectProtocol {
             throw AviaryError(.invalidState, message: Self.noDirectMountMessage)
         }
+        // Desktop SSH plan, D5a: several roots need the guest of protocol 12.
+        if let refusal = Self.directRootsGate(
+            count: directRootMounts[s.id]?.count ?? 0, guestProtocol: guestProtocols[s.id] ?? 0)
+        {
+            throw refusal
+        }
         // Ruling L5: a guest older than further folders can't bind them (protocol 4).
         if !workspace.volumes.isEmpty,
             (guestProtocols[s.id] ?? 0) < GuestProtocol.firstVolumesProtocol
@@ -1862,6 +1871,7 @@ public actor RunCoordinator {
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
         sshKeys[s.id] = nil
+        directRootMounts[s.id] = nil
         s.containerTicker?.cancel()
         s.containerTicker = nil
         accessInFlight[s.id] = nil
@@ -2512,7 +2522,33 @@ public actor RunCoordinator {
                     allowed: parts.allowedPaths(s.project.id))
                 : [],
             // Desktop SSH plan, D3b: set in `prepareSSH`, only for a guest that has the gate.
-            ssh: sshKeys[s.id].map { ConfigureRunSSH(authorizedKey: $0) })
+            ssh: sshKeys[s.id].map { ConfigureRunSSH(authorizedKey: $0) },
+            directRoots: directRootMounts[s.id] ?? [])
+    }
+
+    // MARK: Direct mount of several folders (desktop SSH plan, D5a)
+
+    /// The guest's entries for the verified roots, in order: `root<N>` and the Mac path.
+    static func directRootMounts(_ roots: [URL]) -> [DirectRootMount] {
+        roots.enumerated().map {
+            DirectRootMount(
+                subpath: ConfigureRun.directRootSubpath($0.offset), mountPath: $0.element.path)
+        }
+    }
+
+    /// Sets the roots the run's `configureRun` carries (task D3c calls this once the roots are
+    /// opened).
+    func setDirectRoots(_ id: RunID, _ roots: [URL]) {
+        directRootMounts[id] = roots.isEmpty ? nil : Self.directRootMounts(roots)
+    }
+
+    /// The refusal for a run of several roots whose guest is older than protocol 12, or nil.
+    static func directRootsGate(count: Int, guestProtocol: Int) -> AviaryError? {
+        guard count > 0, guestProtocol < GuestProtocol.firstSSHProtocol else { return nil }
+        return AviaryError(
+            .invalidState,
+            message: "The run's guest does not take several Direct mount folders; update "
+                + "Aviary's base image.")
     }
 
     /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the

@@ -49,7 +49,9 @@ public enum GuestProtocol {
     /// (shared folder plan, W1), and the access kind `path`; a `direct` run is sent only to a
     /// guest of protocol 11 or newer, and `protectedPaths` only when the list is not empty.
     /// Protocol 12 adds the SSH gate: vsock port 1017 and `ssh` in `configureRun` (desktop SSH
-    /// plan, D1); `ssh` is sent only to a guest of protocol 12 or newer.
+    /// plan, D1); `ssh` is sent only to a guest of protocol 12 or newer. It also adds
+    /// `directRoots` in `configureRun` (desktop SSH plan, D5a): several Mac folders shared
+    /// with Direct mount, sent only to a guest of protocol 12 or newer.
     /// Guests of protocol 6 to 12 are accepted (`oldestAccepted`).
     public static let current = 12
 
@@ -926,6 +928,17 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The SSH gate of the run (desktop SSH plan, D3a). On the wire only when set (guest
     /// protocol 12).
     public var ssh: ConfigureRunSSH?
+    /// The Mac folders of a Direct mount run of several roots (desktop SSH plan, D5a), each
+    /// bound at its own Mac path. Only with `filesystemMode` `direct`, and then `mountPath` is
+    /// the first root's. On the wire only when not empty (guest protocol 12).
+    public var directRoots: [DirectRootMount]
+
+    /// At most this many Direct mount roots (desktop SSH plan, D5a).
+    public static let maxDirectRoots = 32
+    /// The folder every Direct mount root of several lies below.
+    public static let directRootsBase = "/Users/"
+    /// The sub-folder of the share of the Direct mount root at `index` (from 0).
+    public static func directRootSubpath(_ index: Int) -> String { "root\(index)" }
 
     /// At most this many protected paths (shared folder plan, W1).
     public static let maxProtectedPaths = 64
@@ -1004,8 +1017,9 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = [],
         forwardPorts: [Int] = [], systemFiles: [RunSystemFile] = [],
         contextFiles: [RunContextFile] = [], protectedPaths: [String] = [],
-        ssh: ConfigureRunSSH? = nil
+        ssh: ConfigureRunSSH? = nil, directRoots: [DirectRootMount] = []
     ) {
+        self.directRoots = directRoots
         self.ssh = ssh
         self.protectedPaths = protectedPaths
         self.forwardPorts = forwardPorts
@@ -1032,6 +1046,20 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
 /// copy and the guest path it is bound onto, read-only. The path equals the Mac's path.
 public struct RunVolume: Sendable, Equatable, Hashable {
     /// `volumes/<n>`, n from 1 in the order of the list.
+    public var subpath: String
+    public var mountPath: String
+
+    public init(subpath: String, mountPath: String) {
+        self.subpath = subpath
+        self.mountPath = mountPath
+    }
+}
+
+/// One Mac folder of a Direct mount run of several roots (desktop SSH plan, D5a): the share's
+/// entry that holds it and the guest path it is bound onto, read-write. The path equals the
+/// Mac's path.
+public struct DirectRootMount: Sendable, Equatable, Hashable {
+    /// `root<N>`, N from 0 in the order of the list.
     public var subpath: String
     public var mountPath: String
 
@@ -1696,7 +1724,14 @@ extension HostControlMessage: GuestWireMessage {
             if hasSSH { keys.insert("ssh") }
             let hasProtected = members["protectedPaths"] != nil
             if hasProtected { keys.insert("protectedPaths") }
+            let hasRoots = members["directRoots"] != nil
+            if hasRoots { keys.insert("directRoots") }
             let f = try WireFields(members, type, keys: keys)
+            let directRoots =
+                hasRoots ? try f.directRoots("directRoots", limit: ConfigureRun.maxDirectRoots) : []
+            if hasRoots && directRoots.isEmpty {
+                throw GuestWireError.message(type, "\"directRoots\" is present but empty")
+            }
             let protectedPaths =
                 hasProtected
                 ? try f.strings("protectedPaths", limit: ConfigureRun.maxProtectedPaths) : []
@@ -1750,7 +1785,8 @@ extension HostControlMessage: GuestWireMessage {
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
                     persist: try f.strings("persist", limit: BulkLimits.persistEntries),
                     volumes: volumes, forwardPorts: forwardPorts, systemFiles: systemFiles,
-                    contextFiles: contextFiles, protectedPaths: protectedPaths, ssh: ssh))
+                    contextFiles: contextFiles, protectedPaths: protectedPaths, ssh: ssh,
+                    directRoots: directRoots))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -1870,6 +1906,15 @@ extension HostControlMessage: GuestWireMessage {
             }
             if let ssh = run.ssh {
                 members["ssh"] = .object(["authorizedKey": .string(ssh.authorizedKey)])
+            }
+            if !run.directRoots.isEmpty {
+                members["directRoots"] = .array(
+                    run.directRoots.map {
+                        .object([
+                            "subpath": .string($0.subpath),
+                            "mountPath": .string($0.mountPath),
+                        ])
+                    })
             }
             if !run.protectedPaths.isEmpty {
                 members["protectedPaths"] = .array(run.protectedPaths.map { .string($0) })
@@ -2477,6 +2522,16 @@ struct WireFields {
         return result
     }
 
+    func directRoots(_ key: String, limit: Int) throws(AviaryError) -> [DirectRootMount] {
+        var result: [DirectRootMount] = []
+        for f in try objects(key, limit: limit, keys: ["subpath", "mountPath"]) {
+            result.append(
+                DirectRootMount(
+                    subpath: try f.string("subpath"), mountPath: try f.string("mountPath")))
+        }
+        return result
+    }
+
     func volumes(_ key: String, limit: Int) throws(AviaryError) -> [RunVolume] {
         var result: [RunVolume] = []
         for f in try objects(key, limit: limit, keys: ["subpath", "mountPath"]) {
@@ -2709,7 +2764,11 @@ struct WireCheck {
         // A prefix by whole components: `/a/bc` is not below `/a/b`.
         let root = Self.components(run.mountPath)
         let working = Self.components(run.workingFolder)
-        guard working.count >= root.count, Array(working.prefix(root.count)) == root else {
+        // With several Direct mount roots the working folder is checked in `directRoots`.
+        guard
+            !run.directRoots.isEmpty
+                || (working.count >= root.count && Array(working.prefix(root.count)) == root)
+        else {
             throw GuestWireError.message(
                 context, "\"workingFolder\" is not the mount path or below it")
         }
@@ -2772,6 +2831,58 @@ struct WireCheck {
         try contextFiles(run.contextFiles)
         try protectedPaths(run)
         try ssh(run.ssh)
+        try directRoots(run)
+    }
+
+    /// The `directRoots` of `configureRun` (desktop SSH plan, D5a): only with `filesystemMode`
+    /// `direct` and no `volumes`; at most `ConfigureRun.maxDirectRoots`; entry N has the
+    /// sub-folder `root<N>` and a clean absolute path below `/Users/`; none overlaps another;
+    /// the first is the run's `mountPath`; the working folder is in one of them.
+    func directRoots(_ run: ConfigureRun) throws(AviaryError) {
+        let roots = run.directRoots
+        guard !roots.isEmpty else { return }
+        guard run.filesystemMode == .direct else {
+            throw GuestWireError.message(
+                context, "\"directRoots\" is set for a run that is not direct")
+        }
+        guard run.volumes.isEmpty else {
+            throw GuestWireError.message(context, "\"directRoots\" and \"volumes\" are both set")
+        }
+        try count(roots.count, "directRoots", ConfigureRun.maxDirectRoots)
+        for (index, root) in roots.enumerated() {
+            guard root.subpath == ConfigureRun.directRootSubpath(index) else {
+                throw GuestWireError.message(
+                    context,
+                    "\"directRoots\" entry \(index + 1) has the sub-folder "
+                        + "\(WireJSON.quoted(root.subpath)), not "
+                        + "\"\(ConfigureRun.directRootSubpath(index))\"")
+            }
+            try string(root.mountPath, "directRoots", .cleanAbsolutePath, GuestLimits.pathBytes)
+            guard root.mountPath.hasPrefix(ConfigureRun.directRootsBase),
+                root.mountPath.utf8.count > ConfigureRun.directRootsBase.utf8.count
+            else {
+                throw GuestWireError.message(
+                    context, "a \"directRoots\" mount path is not below \"/Users/\"")
+            }
+            for other in roots[..<index]
+            where ConfigureRun.overlaps(root.mountPath, other.mountPath) {
+                throw GuestWireError.message(context, "two \"directRoots\" mount paths overlap")
+            }
+        }
+        guard roots[0].mountPath == run.mountPath else {
+            throw GuestWireError.message(
+                context, "\"mountPath\" is not the first of \"directRoots\"")
+        }
+        let working = Self.components(run.workingFolder)
+        guard
+            roots.contains(where: {
+                let root = Self.components($0.mountPath)
+                return working.count >= root.count && Array(working.prefix(root.count)) == root
+            })
+        else {
+            throw GuestWireError.message(
+                context, "\"workingFolder\" is not in any of \"directRoots\"")
+        }
     }
 
     /// The `ssh` of `configureRun` (desktop SSH plan, D1): one line, an `ssh-ed25519` key, at

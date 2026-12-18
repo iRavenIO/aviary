@@ -54,6 +54,10 @@ public struct LinuxVMRequest {
     /// Direct mount (spec 9.12): the project root, the `workspace` entry of the `share` device.
     /// The other entries are `LinuxConfig.directOwnEntries` of `sharedFolder`. Run VMs only.
     public var directWorkspace: URL?
+    /// Direct mount of several folders (desktop SSH plan, D5a): the roots, the entries `root0`,
+    /// `root1`, ... of the `share` device, besides `LinuxConfig.directOwnEntries` of
+    /// `sharedFolder`. Empty: none. Not together with `directWorkspace`. Run VMs only.
+    public var directRoots: [URL]
     /// The write end of the console pipe, read into the guest log or the build log.
     public var consoleOutput: FileHandle
     /// Spec is silent: the console needs no input, since no getty runs on hvc0 (B15).
@@ -73,6 +77,7 @@ public struct LinuxVMRequest {
         rosetta: Bool = false,
         sharedFolder: URL? = nil,
         directWorkspace: URL? = nil,
+        directRoots: [URL] = [],
         consoleOutput: FileHandle,
         consoleInput: FileHandle? = nil,
         network: FileHandle,
@@ -87,6 +92,7 @@ public struct LinuxVMRequest {
         self.rosetta = rosetta
         self.sharedFolder = sharedFolder
         self.directWorkspace = directWorkspace
+        self.directRoots = directRoots
         self.consoleOutput = consoleOutput
         self.consoleInput = consoleInput
         self.network = network
@@ -121,6 +127,8 @@ public struct LinuxConfig: Sendable {
     public static let directOwnEntries = ["inbox"]
     /// The entry of a Direct mount share that is the project root.
     public static let directWorkspaceEntry = "workspace"
+    /// The entry of a Direct mount share of several folders for the root at `index` (from 0).
+    public static func directRootEntry(_ index: Int) -> String { "root\(index)" }
 
     public typealias RosettaAvailability = @Sendable () -> VZLinuxRosettaAvailability
     public typealias Validator = @Sendable (VZVirtualMachineConfiguration) throws -> Void
@@ -148,7 +156,7 @@ public struct LinuxConfig: Sendable {
         try checkSeed(request)
         let expectation = ConfigInspection.Expectation(
             role: request.role, rosetta: request.rosetta, shareFolder: request.sharedFolder,
-            directWorkspace: request.directWorkspace)
+            directWorkspace: request.directWorkspace, directRoots: request.directRoots)
         if expectation.wantsRosettaShare {
             try checkRosettaInstalled()
         }
@@ -199,6 +207,21 @@ public struct LinuxConfig: Sendable {
     // MARK: Refusals before anything is created
 
     private func refuseShare(_ request: LinuxVMRequest) throws(AviaryError) {
+        if !request.directRoots.isEmpty {
+            guard request.directWorkspace == nil, request.sharedFolder != nil,
+                request.role == .run, request.directRoots.count <= ConfigureRun.maxDirectRoots
+            else {
+                throw AviaryError(
+                    .shareRefused,
+                    message: "Only a run VM with its own share folder gets a Direct mount of "
+                        + "at most \(ConfigureRun.maxDirectRoots) folders, and not with a project root."
+                )
+            }
+            for root in request.directRoots { try refuseNonFolder(root) }
+            for name in Self.directOwnEntries {
+                try refuseNonFolder(request.sharedFolder!.appendingPathComponent(name))
+            }
+        }
         if let direct = request.directWorkspace {
             guard request.sharedFolder != nil, request.role == .run else {
                 throw AviaryError(
