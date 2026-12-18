@@ -1003,3 +1003,9 @@ Open at this point:
   Allow in the panel. G1 (guest) is with a Sonnet builder; then G2 (host: answers, `desktop.json`
   `writable`, panel text, Settings) and G3 (scenario), then the scenario run, install, report,
   full suite. `Package.resolved` has a SwiftTerm pin from another session: not ours, left alone.
+- Update (18 December 2026, night): plan 9.4 built (G1 9d38819, G2 0759201, G3 ea9b5c2) plus
+  fixes found in the VM: SSH port takes up to 8 connections (3bfc87e), private mounts and a
+  read-only guard (b9f20da, f2c64b2), scenario check fixes. `d-desktop-ssh` passed 27 of 27
+  (run 9). Next: the signed release 0.4.0 and its install need 40 GB free (ADR 0007); 16 GB free,
+  our caches hold about 13 GB (.build 7 GB, scenario cache 3.2 GB, DerivedData 2.7 GB), so the
+  owner must free space. Then the report, the full suite while he tests, the flaky tests.

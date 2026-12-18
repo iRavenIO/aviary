@@ -2414,8 +2414,13 @@ images only); the daemon opening the app in the background.
    folder under one of those roots (for example a project in ~/Sites) and start a session.
    Expected: the first connection takes up to a minute (the VM starts); Aviary's run list shows
    "Claude Desktop".
-4. Ask it to create a file and run `git status`. Expected: the file is in the real folder on the
-   Mac; git sees it.
+4. Ask it to create a file. Expected: the Aviary panel asks "Claude Desktop wants to change files
+   in <folder>" with Deny, This session and Always. Answer This session: the file is in the real
+   folder on the Mac and `git status` sees it. Ask it to write in another home folder: refused
+   (read-only).
+4a. Start a new session in another folder and answer Always. Expected: the folder is listed in
+   Settings under "Folders Claude Desktop can always change"; after the Desktop run ends and
+   starts again, no question is asked for it. Remove it there: read-only again at the next run.
 5. Ask it to write `.git/config` or `.claude/settings.json` of that repo. Expected: refused
    (read-only).
 6. Leave it idle for two minutes, then send a new message. Expected: it answers (the run wakes).
