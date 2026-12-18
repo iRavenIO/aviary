@@ -94,6 +94,10 @@ func Configure(cfg *proto.SSHConfig) error { return Default.Configure(cfg) }
 // Serve serves one SSH connection on Default.
 func Serve(ctx context.Context, conn net.Conn) error { return Default.Serve(ctx, conn) }
 
+// AuthorizedKeyOptions precede the key in authorized_keys: no forwarding of
+// any kind, no agent, no X11, no user rc; a terminal is allowed.
+const AuthorizedKeyOptions = "restrict,pty "
+
 // SSHDConfig is the text of sshd_config for a config directory.
 func SSHDConfig(dir string) string {
 	lines := []string{
@@ -110,6 +114,12 @@ func SSHDConfig(dir string) string {
 		"X11Forwarding no",
 		"PermitTunnel no",
 		"PermitUserEnvironment no",
+		"DisableForwarding yes",
+		"PermitListen none",
+		"PermitOpen none",
+		"AuthenticationMethods publickey",
+		"ClientAliveInterval 60",
+		"ClientAliveCountMax 3",
 		"UsePAM yes",
 		"Subsystem sftp internal-sftp",
 	}
@@ -138,7 +148,7 @@ func (g *Gate) Configure(cfg *proto.SSHConfig) error {
 	if err := os.Chmod(g.RunDir, 0o755); err != nil {
 		return fmt.Errorf("sshgate: %w", err)
 	}
-	if err := writeAtomic(filepath.Join(g.ConfigDir, authKeysName), []byte(cfg.AuthorizedKey+"\n"), 0o644); err != nil {
+	if err := writeAtomic(filepath.Join(g.ConfigDir, authKeysName), []byte(AuthorizedKeyOptions+cfg.AuthorizedKey+"\n"), 0o644); err != nil {
 		return err
 	}
 	hostKey := filepath.Join(g.ConfigDir, hostKeyName)

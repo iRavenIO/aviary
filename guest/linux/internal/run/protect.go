@@ -301,6 +301,53 @@ func (pr *protection) extend(h Host, entries []string) error {
 	return nil
 }
 
+// forget drops every protected object and every folder bound onto itself for
+// which gone says its mount is not there any more, and everything below a
+// folder that is gone, and returns the entries that reached a dropped object.
+// An object whose protection was lifted on purpose is not touched.
+func (pr *protection) forget(gone func(rel string) bool) []string {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+	drop := map[string]bool{}
+	for a := range pr.bound {
+		if gone(a) {
+			drop[a] = true
+		}
+	}
+	for o, on := range pr.active {
+		if on && gone(o) {
+			drop[o] = true
+		}
+	}
+	// What lies below a dropped folder went with it.
+	for a := range drop {
+		for b := range pr.bound {
+			if strings.HasPrefix(b, a+"/") {
+				drop[b] = true
+			}
+		}
+		for o, on := range pr.active {
+			if on && strings.HasPrefix(o, a+"/") {
+				drop[o] = true
+			}
+		}
+	}
+	var entries []string
+	for e, o := range pr.entries {
+		if drop[o] {
+			entries = append(entries, e)
+			delete(pr.entries, e)
+		}
+	}
+	for d := range drop {
+		delete(pr.bound, d)
+		if pr.active[d] {
+			delete(pr.active, d)
+		}
+	}
+	return entries
+}
+
 // coversActive reports whether a protected object lies below obj: a bind onto
 // obj would hide it.
 func (pr *protection) coversActive(obj string) bool {

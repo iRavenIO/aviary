@@ -291,7 +291,7 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 		}
 	}
 	var bgStop context.CancelFunc
-	if len(m.DirectRoots) > 0 {
+	if len(m.DirectRoots) > 0 || m.SSH != nil {
 		bgStop = r.startRootWatchers(m, protect)
 	}
 	// Input that arrives before startAgent waits for the agent.

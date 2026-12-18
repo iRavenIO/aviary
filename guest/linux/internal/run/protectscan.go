@@ -27,14 +27,31 @@ const (
 	// MaxScanEntries is the most protected entries over all roots; past it
 	// nothing more is added.
 	MaxScanEntries = 2000
-	// maxScanDirs bounds the folders one pass reads, so a huge tree cannot
-	// keep a pass running for long.
+	// maxScanDirs bounds the folders one pass reads in one root, so a huge
+	// tree cannot keep a pass running for long. Each root has its own
+	// budget: the first roots cannot use up the later ones'.
 	maxScanDirs = 20000
 )
 
 // scanSkipNames are folders a pass never enters. A `.git` folder is entered
 // by no one: its objects hold no repository.
-var scanSkipNames = map[string]bool{"node_modules": true, ".git": true}
+var scanSkipNames = map[string]bool{"node_modules": true, ".git": true, ".Trash": true}
+
+// scanSkipSuffixes are package folders of the Mac: huge, and holding no
+// project.
+var scanSkipSuffixes = []string{".app", ".photoslibrary", ".bundle", ".framework", ".xcarchive"}
+
+func scanSkipped(name string) bool {
+	if scanSkipNames[name] {
+		return true
+	}
+	for _, s := range scanSkipSuffixes {
+		if strings.HasSuffix(name, s) {
+			return true
+		}
+	}
+	return false
+}
 
 // MountLister is the part of a Host that tells the mount points: a folder that
 // is a mount point of something else (not a bind of the scan's own) is not
@@ -69,14 +86,19 @@ type rootScan struct {
 	lastAdded int
 	// capped is set once the cap was reached and logged.
 	capped bool
-	log    func(string, ...any)
+	// incomplete is the roots whose last pass stopped at the folder budget,
+	// by mount path.
+	incomplete map[string]bool
+	// dirBudget is the folders one pass reads in one root.
+	dirBudget int
+	log       func(string, ...any)
 }
 
 // newRootScan makes the scan of the roots of m. The protected entries are
 // m.ProtectedPaths.
 func newRootScan(h Host, p Protector, m proto.ConfigureRun, log func(string, ...any)) (*rootScan, error) {
 	s := &rootScan{h: h, p: p, entries: m.ProtectedPaths, first: map[string]bool{},
-		seen: map[string]bool{}, log: log}
+		seen: map[string]bool{}, incomplete: map[string]bool{}, dirBudget: maxScanDirs, log: log}
 	for _, e := range m.ProtectedPaths {
 		c, _, _ := strings.Cut(e, "/")
 		if c != ".git" {
@@ -97,7 +119,18 @@ func newRootScan(h Host, p Protector, m proto.ConfigureRun, log func(string, ...
 // passCounts are what one pass saw, for its one log line.
 type passCounts struct {
 	dirs, repos, settings, added int
-	truncated                    bool
+}
+
+// Incomplete returns the mount paths of the roots whose last pass stopped at
+// the folder budget: what lies deeper in them is not protected.
+func (s *rootScan) Incomplete() []string {
+	var out []string
+	for _, r := range s.roots {
+		if s.incomplete[r.mountPath] {
+			out = append(out, r.mountPath)
+		}
+	}
+	return out
 }
 
 // pass walks every root once and protects what is new. An error is a failed
@@ -116,8 +149,9 @@ func (s *rootScan) pass() error {
 	}
 	s.log("protect scan: %d roots, %d folders read, %d repositories, %d settings folders, %d entries added, %d protected",
 		len(s.roots), c.dirs, c.repos, c.settings, c.added, s.total)
-	if c.truncated {
-		s.log("protect scan: stopped at %d folders in one pass", maxScanDirs)
+	if inc := s.Incomplete(); len(inc) > 0 {
+		s.log("protect scan: INCOMPLETE, stopped at %d folders in %d roots (%s): folders further down are not protected",
+			s.dirBudget, len(inc), strings.Join(inc, ", "))
 	}
 	return nil
 }
@@ -125,6 +159,9 @@ func (s *rootScan) pass() error {
 // scanRoot walks root i breadth first to ScanDepth.
 func (s *rootScan) scanRoot(i int, mounts map[string]bool, c *passCounts) error {
 	root := s.roots[i]
+	s.dropGone(i, mounts)
+	delete(s.incomplete, root.mountPath)
+	budget := 0
 	type item struct {
 		rel   string
 		depth int
@@ -133,10 +170,11 @@ func (s *rootScan) scanRoot(i int, mounts map[string]bool, c *passCounts) error 
 	for len(queue) > 0 {
 		it := queue[0]
 		queue = queue[1:]
-		if c.dirs >= maxScanDirs {
-			c.truncated = true
+		if budget >= s.dirBudget {
+			s.incomplete[root.mountPath] = true
 			return nil
 		}
+		budget++
 		dir := path.Join(root.mountPath, it.rel)
 		list, err := s.h.ReadDir(dir)
 		c.dirs++
@@ -173,7 +211,7 @@ func (s *rootScan) scanRoot(i int, mounts map[string]bool, c *passCounts) error 
 		}
 		for _, e := range list {
 			n := e.Name()
-			if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 || scanSkipNames[n] {
+			if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 || scanSkipped(n) {
 				continue
 			}
 			child := path.Join(it.rel, n)
@@ -184,6 +222,24 @@ func (s *rootScan) scanRoot(i int, mounts map[string]bool, c *passCounts) error 
 		}
 	}
 	return nil
+}
+
+// dropGone forgets what is no longer a mount point (the Mac renamed a folder
+// on the path, and the kernel detached the binds below it), so the paths are
+// protected again when they come back. Only with a mount table.
+func (s *rootScan) dropGone(i int, mounts map[string]bool) {
+	if mounts == nil {
+		return
+	}
+	root := s.roots[i]
+	gone := root.pr.forget(func(rel string) bool { return !mounts[path.Join(root.mountPath, rel)] })
+	for _, e := range gone {
+		key := fmt.Sprintf("%d\x00%s", i, e)
+		if s.seen[key] {
+			delete(s.seen, key)
+			s.total--
+		}
+	}
 }
 
 // ownMount reports whether the folder rel of root i is a bind of the scan's

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,9 +48,16 @@ func (h *scanHost) Mount(s, t, ft string, f MountFlags) error {
 func (h *scanHost) Bind(s, t string) error {
 	h.record("bind %s %s", s, t)
 	h.mu.Lock()
+	h.addMount(t)
 	delete(h.hidden, t)
 	h.mu.Unlock()
 	return nil
+}
+func (h *scanHost) addMount(t string) {
+	if h.mounts == nil {
+		h.mounts = map[string]bool{}
+	}
+	h.mounts[t] = true
 }
 func (h *scanHost) isHidden(p string) bool {
 	h.mu.Lock()
@@ -92,12 +100,22 @@ func (h *scanHost) Lookup(p string) (pathKind, error) {
 	}
 	return pathOther, nil
 }
-func (h *scanHost) LinkNames(string) ([]string, error)    { return nil, nil }
-func (h *scanHost) Readlink(p string) (string, error)     { return os.Readlink(h.real(p)) }
-func (h *scanHost) MakePrivate(p string) error            { h.record("private %s", p); return nil }
-func (h *scanHost) BindReadOnly(s, t string) error        { h.record("ro %s", t); return nil }
-func (h *scanHost) Unmount(t string) error                { h.record("unmount %s", t); return nil }
-func (h *scanHost) MountPoints() (map[string]bool, error) { return h.mounts, nil }
+func (h *scanHost) LinkNames(string) ([]string, error) { return nil, nil }
+func (h *scanHost) Readlink(p string) (string, error)  { return os.Readlink(h.real(p)) }
+func (h *scanHost) MakePrivate(p string) error         { h.record("private %s", p); return nil }
+func (h *scanHost) BindReadOnly(s, t string) error {
+	h.record("ro %s", t)
+	h.mu.Lock()
+	h.addMount(t)
+	h.mu.Unlock()
+	return nil
+}
+func (h *scanHost) Unmount(t string) error { h.record("unmount %s", t); return nil }
+func (h *scanHost) MountPoints() (map[string]bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return maps.Clone(h.mounts), nil
+}
 
 func (h *scanHost) mk(t *testing.T, paths ...string) {
 	t.Helper()
@@ -537,5 +555,148 @@ func TestScrubMCPOAuthLeavesOtherFilesAlone(t *testing.T) {
 	}
 	if changed, err := scrubMCPOAuth(t.TempDir(), os.Getuid(), os.Getgid()); changed || err != nil {
 		t.Fatalf("no file: %v %v", changed, err)
+	}
+}
+
+// Negative (review finding 2): the first root holds more folders than the
+// budget; the second root is scanned all the same, and the first is reported
+// as incomplete, not as done.
+func TestScanBudgetIsPerRootAndTruncationIsReported(t *testing.T) {
+	h := newScanHost(t)
+	a, b := scanRoot0, "/Users/dev/b"
+	for i := range 12 {
+		h.mk(t, fmt.Sprintf("%s/d%02d/", a, i))
+	}
+	h.mk(t, b+"/proj/.git/hooks/h")
+	m := rootsConfigure(t, a, b)
+	h.hide(m)
+	lines, log := collect()
+	sc, err := newRootScan(h, h, m, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.dirBudget = 5
+	delete(h.hidden, a)
+	delete(h.hidden, b)
+	if err := sc.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(h.ro(), b+"/proj/.git/hooks") {
+		t.Fatalf("the second root was not scanned: %q", h.ro())
+	}
+	if inc := sc.Incomplete(); !slices.Equal(inc, []string{a}) {
+		t.Fatalf("incomplete %q", inc)
+	}
+	if !slices.ContainsFunc(*lines, func(l string) bool { return strings.Contains(l, "INCOMPLETE") && strings.Contains(l, a) }) {
+		t.Fatalf("log %q", *lines)
+	}
+	// With room enough, the root is complete.
+	sc.dirBudget = 100
+	if err := sc.pass(); err != nil || len(sc.Incomplete()) != 0 {
+		t.Fatalf("%v %q", err, sc.Incomplete())
+	}
+}
+
+func TestScanSkipsPackageFolders(t *testing.T) {
+	h := newScanHost(t)
+	r := scanRoot0
+	h.mk(t, r+"/Photos.photoslibrary/x/.git/hooks/h", r+"/Tool.app/y/.git/hooks/h", r+"/ok/.git/hooks/h")
+	m := rootsConfigure(t, r)
+	h.hide(m)
+	_, log := collect()
+	sc, _ := newRootScan(h, h, m, log)
+	delete(h.hidden, r)
+	if err := sc.pass(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range h.ro() {
+		if strings.Contains(c, ".photoslibrary") || strings.Contains(c, ".app/") {
+			t.Fatalf("a package folder was scanned: %s", c)
+		}
+	}
+	if !slices.Contains(h.ro(), r+"/ok/.git/hooks") {
+		t.Fatalf("%q", h.ro())
+	}
+}
+
+// Review finding 7: a bind that went away (the Mac renamed a folder on the
+// path) is made again when the name is back.
+func TestScanProtectsAgainWhenABindIsGone(t *testing.T) {
+	h := newScanHost(t)
+	r := scanRoot0
+	h.mk(t, r+"/repo/.git/hooks/h", r+"/repo/.git/config")
+	m := rootsConfigure(t, r)
+	h.hide(m)
+	_, log := collect()
+	pr, err := setUpFiles(h, m, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		n := 0
+		for _, c := range h.ro() {
+			if c == r+"/repo/.git/hooks" {
+				n++
+			}
+		}
+		return n
+	}
+	if count() != 1 {
+		t.Fatalf("%q", h.ro())
+	}
+	if err := pr.scan.pass(); err != nil || count() != 1 {
+		t.Fatalf("a bind that is still there was made again: %d %v", count(), err)
+	}
+	// The kernel detached the binds below repo/.git.
+	h.mu.Lock()
+	delete(h.mounts, r+"/repo/.git")
+	delete(h.mounts, r+"/repo/.git/hooks")
+	delete(h.mounts, r+"/repo/.git/config")
+	h.mu.Unlock()
+	if err := pr.scan.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if count() != 2 {
+		t.Fatalf("not protected again: %q", h.ro())
+	}
+	if !slices.Contains(h.ro(), r+"/repo/.git/config") {
+		t.Fatalf("%q", h.ro())
+	}
+}
+
+// Review finding 6: the scrub runs for a run with SSH and no shared folder,
+// and a token written later is emptied without waiting for a long interval.
+func TestSSHRunScrubsPluginTokensWithoutRoots(t *testing.T) {
+	home := t.TempDir()
+	r := New(Config{ScanInterval: 20 * time.Millisecond})
+	m := proto.ConfigureRun{GuestUser: proto.GuestUser{Home: home, UID: int64(os.Getuid()), GID: int64(os.Getgid())},
+		SSH: &proto.SSHConfig{AuthorizedKey: "ssh-ed25519 AAAA"}}
+	stop := r.startRootWatchers(m, nil)
+	defer stop()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, CredentialsFile)
+	if err := os.WriteFile(file, []byte(`{"mcpOAuth":{"s":{"accessToken":"SECRET"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, _ := os.ReadFile(file); !strings.Contains(string(data), "SECRET") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the token was not emptied")
+}
+
+func TestScrubRefusesAHugeFile(t *testing.T) {
+	home := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	big := strings.Repeat("a", maxCredentialsBytes+10)
+	file := filepath.Join(home, CredentialsFile)
+	_ = os.WriteFile(file, []byte(`{"mcpOAuth":{"s":{"accessToken":"`+big+`"}}}`), 0o600)
+	if changed, err := scrubMCPOAuth(home, os.Getuid(), os.Getgid()); changed || err == nil {
+		t.Fatalf("%v %v", changed, err)
 	}
 }

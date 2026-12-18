@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -18,6 +20,10 @@ import (
 
 // CredentialsFile is the agent's credentials file, relative to its home.
 const CredentialsFile = ".claude/.credentials.json"
+
+// maxCredentialsBytes bounds what the root process reads from a file the agent
+// controls.
+const maxCredentialsBytes = 1 << 20
 
 // scrubMCPOAuth rewrites the credentials file below home when it holds a
 // token under mcpOAuth. The file is reached through os.Root, so a link cannot
@@ -40,9 +46,20 @@ func scrubMCPOAuth(home string, uid, gid int) (bool, error) {
 	if !st.Mode().IsRegular() {
 		return false, errors.New("the credentials file is not a regular file")
 	}
-	data, err := root.ReadFile(CredentialsFile)
+	if st.Size() > maxCredentialsBytes {
+		return false, errors.New("the credentials file is too large")
+	}
+	rf, err := root.Open(CredentialsFile)
 	if err != nil {
 		return false, err
+	}
+	data, err := io.ReadAll(io.LimitReader(rf, maxCredentialsBytes+1))
+	_ = rf.Close()
+	if err != nil {
+		return false, err
+	}
+	if len(data) > maxCredentialsBytes {
+		return false, errors.New("the credentials file is too large")
 	}
 	out, changed, err := emptyMCPTokens(data)
 	if err != nil || !changed {
@@ -131,8 +148,11 @@ func emptyMCPTokens(data []byte) ([]byte, bool, error) {
 	return out, true, nil
 }
 
-// watchMCPOAuth scrubs the file every interval until ctx ends, and once at
-// the start. It logs one line when it rewrote the file, never a value.
+// watchMCPOAuth scrubs the file at once, on every change of its folder where
+// the system tells (inotify, mcpwatch_linux.go), and every interval as a
+// fallback, until ctx ends. A token Desktop writes is emptied within moments,
+// not at the next pass. It logs one line when it rewrote the file, never a
+// value.
 func watchMCPOAuth(ctx context.Context, home string, uid, gid int, interval time.Duration, log func(string, ...any)) {
 	if interval <= 0 {
 		interval = DefaultScanInterval
@@ -146,15 +166,35 @@ func watchMCPOAuth(ctx context.Context, home string, uid, gid int, interval time
 			log("mcpOAuth scrub: emptied the MCP tokens in %s", CredentialsFile)
 		}
 	}
+	events := make(chan struct{}, 1)
+	watching := false
+	attach := func() {
+		if !watching {
+			watching = watchCredentialsFolder(ctx, filepath.Join(home, filepath.Dir(CredentialsFile)), events)
+		}
+	}
+	attach()
 	once()
-	t := time.NewTicker(interval)
+	retry := time.Second
+	if retry > interval {
+		retry = interval
+	}
+	t := time.NewTicker(retry)
 	defer t.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-events:
 			once()
+			last = time.Now()
+		case <-t.C:
+			attach()
+			if !watching || time.Since(last) >= interval {
+				once()
+				last = time.Now()
+			}
 		}
 	}
 }

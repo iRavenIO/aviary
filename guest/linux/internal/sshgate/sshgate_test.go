@@ -29,6 +29,12 @@ AllowStreamLocalForwarding no
 X11Forwarding no
 PermitTunnel no
 PermitUserEnvironment no
+DisableForwarding yes
+PermitListen none
+PermitOpen none
+AuthenticationMethods publickey
+ClientAliveInterval 60
+ClientAliveCountMax 3
 UsePAM yes
 Subsystem sftp internal-sftp
 `
@@ -93,7 +99,7 @@ func TestConfigureWritesTheFiles(t *testing.T) {
 		}
 	}
 	keys, _ := os.ReadFile(filepath.Join(g.ConfigDir, "authorized_keys"))
-	if string(keys) != goodKey+"\n" {
+	if string(keys) != "restrict,pty "+goodKey+"\n" {
 		t.Fatalf("authorized_keys is %q", keys)
 	}
 	for _, d := range []string{g.ConfigDir, g.RunDir} {
