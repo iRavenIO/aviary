@@ -12,6 +12,8 @@ public struct SSHKeyPair: Sendable {
     /// Makes the pair: gets the private key's path; it must leave `<path>` and `<path>.pub`.
     public typealias Generator = @Sendable (_ privateKeyPath: String) throws(AviaryError) -> Void
 
+    private static let lock = NSLock()
+
     public let folder: String
     private let generate: Generator
     private let owner: uid_t
@@ -33,6 +35,10 @@ public struct SSHKeyPair: Sendable {
 
     /// The public key line, `ssh-ed25519 <key> aviary`. Makes the pair when it is missing.
     public func publicKey() throws(AviaryError) -> String {
+        // One check-and-make at a time in this process, whatever copy of the value asks: the
+        // coordinator and the XPC side must not both run ssh-keygen (review finding 10).
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         try prepareFolder()
         let hasPrivate = try exists(privateKeyPath)
         let hasPublic = try exists(publicKeyPath)

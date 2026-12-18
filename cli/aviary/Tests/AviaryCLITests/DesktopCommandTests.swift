@@ -17,7 +17,7 @@ import Testing
             try AviaryCommand.parseAsRoot(["desktop", "enable"] + arguments)
                 as? DesktopCommand.Enable)
         return await command.perform(
-            in: context, services: world.services(), executable: "/Applications/Aviary.app/bin/aviary")
+            in: context, services: world.services(), executable: "/bin/sh")
     }
 
     private func world() throws -> RunWorld {
@@ -77,7 +77,9 @@ import Testing
     @Test func statusAndDisableThroughTheCommandLine() async throws {
         let world = try world()
         _ = try await enable(world, arguments: ["--yes"], interactive: false)
-        for (word, expected) in [("status", "enabled"), ("disable", "Disabled."), ("status", "not enabled")] {
+        for (word, expected) in [
+            ("status", "enabled"), ("disable", "Disabled."), ("status", "not enabled"),
+        ] {
             let command = try #require(
                 try AviaryCommand.parseAsRoot(["desktop", word]) as? any ContextCommand)
             let before = world.stdout

@@ -51,7 +51,7 @@ import Testing
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         let desktop = ClaudeDesktopModel(
             setup: DesktopSSHSetup(home: home), client: FakeDesktop(),
-            executable: "/Applications/Aviary.app/Contents/Helpers/aviary")
+            executable: "/bin/sh")
         if on { await desktop.confirmEnable() }
         await desktop.refresh()
         let model = try await ModelFixture.model(configFileExists: true)
@@ -79,5 +79,18 @@ import Testing
         let (page, home, _) = try await page(on: false)
         defer { try? FileManager.default.removeItem(atPath: home) }
         try render(page, name: "settings-desktop-off", scheme: scheme)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func confirmSheet(scheme: ColorScheme) async throws {
+        let home = NSTemporaryDirectory() + "av-d8-sheet-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let desktop = ClaudeDesktopModel(
+            setup: DesktopSSHSetup(home: home), client: FakeDesktop(), executable: "/bin/sh")
+        let section = ClaudeDesktopSection(model: desktop, runs: [], stop: { _ in })
+        try render(
+            section.confirmSheet.background(Color.av.bgWindow), name: "settings-desktop-confirm",
+            scheme: scheme, width: 520, height: 520)
     }
 }

@@ -122,6 +122,44 @@ import Testing
 
     // MARK: - Security negatives
 
+    /// Review finding 8: the app moved, so the ProxyCommand program is gone. Not "enabled".
+    @Test func statusSaysDamagedWhenTheProxyProgramIsGone() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let program = home + "/App/aviary"
+        try put(Data("#!/bin/sh\n".utf8), program, mode: 0o755)
+        let withProgram = block + "\n    ProxyCommand \"\(program)\" ssh-proxy desktop"
+        let setup = DesktopSSHSetup(home: home)
+        try setup.enable(block: withProgram)
+        #expect(try setup.status() == .enabled)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644], ofItemAtPath: program)
+        #expect(try setup.status() == .damaged)  // not executable
+        try FileManager.default.removeItem(atPath: program)
+        #expect(try setup.status() == .damaged)  // moved away
+        // Repair: the block again with the new path.
+        let moved = home + "/Moved/aviary"
+        try put(Data("#!/bin/sh\n".utf8), moved, mode: 0o755)
+        try setup.enable(block: block + "\n    ProxyCommand \"\(moved)\" ssh-proxy desktop")
+        #expect(try setup.status() == .enabled)
+    }
+
+    /// Review finding 9: the block turns client-side forwarding off whatever `Host *` says.
+    @Test func theHostBlockTurnsForwardingOff() throws {
+        let text = try #require(
+            SSHHostBlock.make(
+                runId: "desktop", isDesktop: true, executable: "/App/aviary",
+                keyPath: "/data/ssh/id_ed25519"))
+        let lines = Set(text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
+        for line in [
+            "ForwardAgent no", "ForwardX11 no", "ClearAllForwardings yes",
+            "PermitLocalCommand no", "IdentityAgent none",
+        ] {
+            #expect(lines.contains(line))
+        }
+        #expect(SSHHostBlock.proxyProgram(inConfig: text) == "/App/aviary")
+    }
+
     /// A symlink to a file of the person is followed and stays a symlink; the target changes.
     @Test func aSymlinkToARegularFileIsFollowed() throws {
         let home = try makeHome()

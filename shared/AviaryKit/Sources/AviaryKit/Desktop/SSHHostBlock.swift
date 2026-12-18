@@ -42,9 +42,34 @@ public enum SSHHostBlock {
             "    StrictHostKeyChecking no",
             "    UserKnownHostsFile /dev/null",
             "    LogLevel ERROR",
+            "    ForwardAgent no",
+            "    ForwardX11 no",
+            "    ClearAllForwardings yes",
+            "    PermitLocalCommand no",
+            "    IdentityAgent none",
             "    ConnectTimeout 120",
             "    ProxyCommand \(program) ssh-proxy \(runId)",
         ]
         return lines.joined(separator: "\n")
+    }
+
+    /// The program of the `ProxyCommand` line in `config` (the text of a block made here), or
+    /// nil when there is no such line. Undoes `word`: the quotes and the doubled `%`.
+    public static func proxyProgram(inConfig config: String) -> String? {
+        for raw in config.split(separator: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("ProxyCommand ") else { continue }
+            let rest = line.dropFirst("ProxyCommand ".count).drop(while: { $0 == " " })
+            let word: Substring
+            if rest.hasPrefix("\"") {
+                let body = rest.dropFirst()
+                guard let end = body.firstIndex(of: "\"") else { return nil }
+                word = body[body.startIndex..<end]
+            } else {
+                word = rest.prefix(while: { $0 != " " })
+            }
+            return word.replacingOccurrences(of: "%%", with: "%")
+        }
+        return nil
     }
 }

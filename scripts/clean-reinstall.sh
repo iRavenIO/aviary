@@ -293,7 +293,7 @@ ssh_config="$HOME/.ssh/config"
 ssh_begin="# BEGIN Aviary (added by aviary desktop enable)"
 ssh_include="Include ~/.aviary/ssh/config"
 ssh_end="# END Aviary"
-if [ -f "$ssh_config" ] && [ -O "$ssh_config" ] \
+if [ -f "$ssh_config" ] && [ ! -L "$ssh_config" ] && [ -O "$ssh_config" ] \
   && [ "$(grep -cxF "$ssh_begin" "$ssh_config")" = 1 ] \
   && [ "$(grep -cxF "$ssh_end" "$ssh_config")" = 1 ]; then
   n=$(grep -nxF "$ssh_begin" "$ssh_config" | cut -d: -f1)
@@ -302,11 +302,18 @@ if [ -f "$ssh_config" ] && [ -O "$ssh_config" ] \
     if [ "$dry" = yes ]; then
       say "  would remove the Aviary lines from $ssh_config"
     else
-      cp -p "$ssh_config" "$ssh_config.aviary-backup-$stamp"
-      sed "${n},$((n + 2))d" "$ssh_config.aviary-backup-$stamp" > "$ssh_config.aviary-tmp-$stamp"
-      cat "$ssh_config.aviary-tmp-$stamp" > "$ssh_config"
-      rm -f "$ssh_config.aviary-tmp-$stamp"
-      say "  removed the Aviary lines from $ssh_config (backup: $ssh_config.aviary-backup-$stamp)"
+      # Atomic: a temp file in the same folder with the same mode, then a rename. Any failure
+      # leaves ~/.ssh/config as it was.
+      ssh_tmp=$(mktemp "$(dirname "$ssh_config")/.config.aviary-XXXXXX") || ssh_tmp=
+      if [ -n "$ssh_tmp" ] \
+        && sed "${n},$((n + 2))d" "$ssh_config" > "$ssh_tmp" \
+        && chmod "$(stat -f %Lp "$ssh_config")" "$ssh_tmp" \
+        && mv -f "$ssh_tmp" "$ssh_config"; then
+        say "  removed the Aviary lines from $ssh_config"
+      else
+        [ -z "$ssh_tmp" ] || rm -f "$ssh_tmp"
+        say "  left $ssh_config: the lines could not be removed safely; remove them by hand"
+      fi
     fi
   else
     say "  left $ssh_config: the Aviary marker is not a whole block; remove it by hand"

@@ -34,6 +34,11 @@ import Testing
                 StrictHostKeyChecking no
                 UserKnownHostsFile /dev/null
                 LogLevel ERROR
+                ForwardAgent no
+                ForwardX11 no
+                ClearAllForwardings yes
+                PermitLocalCommand no
+                IdentityAgent none
                 ConnectTimeout 120
                 ProxyCommand "/Applications/Aviary.app/bin/aviary" ssh-proxy \(runId)
 
@@ -120,6 +125,11 @@ import Testing
                 StrictHostKeyChecking no
                 UserKnownHostsFile /dev/null
                 LogLevel ERROR
+                ForwardAgent no
+                ForwardX11 no
+                ClearAllForwardings yes
+                PermitLocalCommand no
+                IdentityAgent none
                 ConnectTimeout 120
                 ProxyCommand "/Applications/Aviary.app/bin/aviary" ssh-proxy desktop
 

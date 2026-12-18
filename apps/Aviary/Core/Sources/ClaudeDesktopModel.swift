@@ -44,7 +44,11 @@ public final class ClaudeDesktopModel {
     public static let confirmText =
         "Turning this on changes two things on this Mac. One Include line is added at the top of "
         + "~/.ssh/config, between marked comments, and a file with the connection is written in "
-        + "~/.aviary/ssh. Nothing else in ~/.ssh/config changes. Turning it off removes both."
+        + "~/.aviary/ssh. Nothing else in ~/.ssh/config changes. Turning it off removes both.\n\n"
+        + "The agent can change the real files in the shared folders. There is no undo for the "
+        + "Desktop run, only a list of what changed at the end. Protected files are read-only. "
+        + "This stops mistakes, not an agent that tries to get around it: use it only with an "
+        + "agent you trust."
 
     public private(set) var status: Status = .off
     public private(set) var roots: [String] = []

@@ -76,7 +76,7 @@ struct ClaudeDesktopSection: View {
         }
     }
 
-    private var confirmSheet: some View {
+    var confirmSheet: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             Text("Use Aviary from Claude Desktop?").avStyle("title")
                 .foregroundStyle(Color.av.textPrimary)

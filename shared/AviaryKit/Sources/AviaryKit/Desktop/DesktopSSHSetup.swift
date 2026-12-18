@@ -80,8 +80,8 @@ public struct DesktopSSHSetup: Sendable {
         rmdir(home + "/.aviary/ssh")
     }
 
-    /// Enabled: block and file. Not enabled: neither. Damaged: one without the other, or a
-    /// marker that is not a whole block.
+    /// Enabled: block and file. Not enabled: neither. Damaged: one without the other, a marker
+    /// that is not a whole block, or a ProxyCommand program that is missing or not executable.
     public func status() throws -> State {
         let target = try resolveSSHConfig()
         var marked = false
@@ -97,7 +97,16 @@ public struct DesktopSSHSetup: Sendable {
             FileManager.default.fileExists(atPath: ourConfig, isDirectory: &isFile)
             && !isFile.boolValue
         switch (marked, hasFile) {
-        case (true, true): return .enabled
+        case (true, true):
+            // The app may have moved: a ProxyCommand program that is gone or not executable
+            // needs Repair, which writes the block again with the current path.
+            if let text = try? String(contentsOfFile: ourConfig, encoding: .utf8),
+                let program = SSHHostBlock.proxyProgram(inConfig: text),
+                !FileManager.default.isExecutableFile(atPath: program)
+            {
+                return .damaged
+            }
+            return .enabled
         case (false, false): return .notEnabled
         default: return .damaged
         }

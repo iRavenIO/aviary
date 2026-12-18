@@ -161,4 +161,24 @@ import Testing
         let linked = SSHKeyPair(dataRoot: other, generate: fake(Counter()))
         #expect(throws: AviaryError.self) { _ = try linked.privateKeyPathMakingPair() }
     }
+
+    /// Security negative (review finding 10): two copies asking at once make the pair once, and
+    /// both get the same key. Without the lock, both see a missing pair and run the maker.
+    @Test func twoCallsAtOnceMakeThePairOnce() async throws {
+        let root = temp()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let counter = Counter()
+        let slow: SSHKeyPair.Generator = { path throws(AviaryError) in
+            usleep(200_000)
+            try self.fake(counter)(path)
+        }
+        let first = SSHKeyPair(dataRoot: root, generate: slow)
+        let second = SSHKeyPair(dataRoot: root, generate: slow)
+        async let one = Task.detached { try first.publicKey() }.value
+        async let two = Task.detached { try second.privateKeyPathMakingPair() }.value
+        let key = try await one
+        _ = try await two
+        #expect(key == Self.line)
+        #expect(counter.made.withLock { $0 } == 1)
+    }
 }

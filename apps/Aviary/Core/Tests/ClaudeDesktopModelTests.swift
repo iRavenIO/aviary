@@ -40,7 +40,7 @@ import Testing
     }
 
     static func model(
-        home: String, client: FakeClient? = FakeClient(), executable: String? = "/App/aviary"
+        home: String, client: FakeClient? = FakeClient(), executable: String? = "/bin/sh"
     ) -> ClaudeDesktopModel {
         ClaudeDesktopModel(
             setup: DesktopSSHSetup(home: home), client: client, executable: executable)
@@ -74,7 +74,7 @@ import Testing
         #expect(model.messageTone == .success)
         let ours = try String(contentsOfFile: home + "/.aviary/ssh/config", encoding: .utf8)
         #expect(ours.contains("Host aviary"))
-        #expect(ours.contains("ProxyCommand \"/App/aviary\" ssh-proxy desktop"))
+        #expect(ours.contains("ProxyCommand \"/bin/sh\" ssh-proxy desktop"))
         #expect(ours.contains("IdentityFile /data/ssh/id_ed25519"))
         let ssh = try String(contentsOfFile: home + "/.ssh/config", encoding: .utf8)
         #expect(ssh.contains("Include ~/.aviary/ssh/config"))
@@ -119,6 +119,42 @@ import Testing
         // keeps the status and says why.
         #expect(model.status == .needsRepair)
         #expect(model.messageTone == .failure)
+    }
+
+    /// Review finding 8: the app moved, so the program of the ProxyCommand is gone. The section
+    /// offers Repair, and Repair writes the new path. Without the check it stayed "on".
+    @Test func aMovedAppNeedsRepairAndRepairWritesTheNewPath() async throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let old = home + "/Old/aviary"
+        let new = home + "/New/aviary"
+        for path in [old, new] {
+            try FileManager.default.createDirectory(
+                atPath: (path as NSString).deletingLastPathComponent,
+                withIntermediateDirectories: true)
+            FileManager.default.createFile(
+                atPath: path, contents: Data("#!/bin/sh\n".utf8),
+                attributes: [.posixPermissions: 0o755])
+        }
+        await Self.model(home: home, executable: old).confirmEnable()
+        try FileManager.default.removeItem(atPath: old)
+        let moved = Self.model(home: home, executable: new)
+        await moved.refresh()
+        #expect(moved.status == .needsRepair)
+        await moved.repair()
+        #expect(moved.status == .on)
+        let ours = try String(contentsOfFile: home + "/.aviary/ssh/config", encoding: .utf8)
+        #expect(ours.contains("ProxyCommand \"\(new)\" ssh-proxy desktop"))
+    }
+
+    /// Ruling 9.3: the sheet says the agent changes real files, that there is no undo, and
+    /// that protection stops mistakes only.
+    @Test func theConfirmTextSaysTheRealRisks() {
+        let text = ClaudeDesktopModel.confirmText
+        #expect(text.contains("change the real files"))
+        #expect(text.contains("no undo"))
+        #expect(text.contains("This stops mistakes, not an agent that tries to get around it"))
+        #expect(text.contains("use it only with an agent you trust"))
     }
 
     @Test func repairRewritesAMissingConnectionFile() async throws {
