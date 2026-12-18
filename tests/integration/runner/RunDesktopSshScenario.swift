@@ -206,6 +206,8 @@ struct DesktopSshScenario: HostScenario {
         let portR = portL + 1
         // -L: the session stays open, one connection to the local port is tried, and the server
         // refuses the channel (ssh prints it on its standard error, merged here).
+        let forwardLog = base.appendingPathComponent("forward-l.log")
+        try? manager.removeItem(at: forwardLog)
         let forwardL = try runCommand(
             "/bin/sh",
             [
@@ -218,12 +220,19 @@ struct DesktopSshScenario: HostScenario {
                 "echo CONNECTED; sleep 8",
             ],
             environment: env)
+        var refusal = ""
+        _ = try await poll(3) {
+            let text = (try? String(contentsOf: forwardLog, encoding: .utf8)) ?? ""
+            refusal =
+                lines(text).first {
+                    $0.contains("administratively prohibited") || $0.contains("open failed")
+                } ?? ""
+            return !refusal.isEmpty
+        }
         check(
             "D9-15", "ssh -L is refused by the server",
-            forwardL.output.contains("CONNECTED")
-                && (forwardL.output.contains("administratively prohibited")
-                    || forwardL.output.contains("open failed")),
-            forwardL.output)
+            forwardL.output.contains("CONNECTED") && !refusal.isEmpty,
+            "line: \(refusal) output: \(forwardL.output)")
         // -R: with ExitOnForwardFailure ssh ends non-zero when the server refuses.
         let forwardR = try runCommand(
             "/usr/bin/ssh",
@@ -393,6 +402,37 @@ struct DesktopSshScenario: HostScenario {
             if !attempt.output.contains("CONNECTED") { return "no connection" }
             return attempt.output.contains("WROTE") ? "writable" : "refused"
         }
+        /// Mounts and identity in the VM, only when a folder that should be read-only was
+        /// writable (the guest console is deleted at the end of the run).
+        func evidence(_ state: String, _ folder: String) -> String {
+            guard state == "writable" else { return "" }
+            let shown = try? ssh(
+                "grep -E 'rootA|rootB|/mnt/share' /proc/self/mountinfo; findmnt -T '\(folder)'; id")
+            return " [mounts: " + (shown?.output ?? "ssh failed") + "]"
+        }
+        let consoleCopy = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/d9-guest-console.log")
+        try? manager.removeItem(at: consoleCopy)
+        /// Appends the guest lines of the newest VM console log to `.build/d9-guest-console.log`.
+        func saveConsole(_ label: String) {
+            let vms = session.layout.dataRoot.appendingPathComponent("vms")
+            let logs = ((try? manager.contentsOfDirectory(atPath: vms.path)) ?? []).map {
+                vms.appendingPathComponent($0).appendingPathComponent("console.log")
+            }.compactMap { url -> (URL, Date)? in
+                guard
+                    let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                        .contentModificationDate
+                else { return nil }
+                return (url, date)
+            }
+            guard let newest = logs.max(by: { $0.1 < $1.1 }),
+                let text = try? String(contentsOf: newest.0, encoding: .utf8)
+            else { return }
+            let kept = lines(text).filter { $0.contains("aviary-guest") }
+            let block = "== \(label) (\(newest.0.path))\n" + kept.joined(separator: "\n") + "\n"
+            let old = (try? String(contentsOf: consoleCopy, encoding: .utf8)) ?? ""
+            try? Data((old + block).utf8).write(to: consoleCopy)
+        }
         func waitFor(_ state: String, _ folder: String, _ seconds: Int) async throws -> Bool {
             try await poll(seconds) { try probe(folder) == state }
         }
@@ -422,7 +462,8 @@ struct DesktopSshScenario: HostScenario {
                 "D9-23", "answer session: the folder is writable, rootB and .git/config are not",
                 said.status == 0 && open && others == "refused"
                     && gitConfig.status != 0 && gitConfig.output.contains("CONNECTED"),
-                "answer \(said.status) \(said.output); rootB \(others); \(gitLast)")
+                "answer \(said.status) \(said.output); rootB \(others); \(gitLast)"
+                    + evidence(others, rootB.path))
         } else {
             check("D9-23", "answer session: the folder is writable", false, "no request")
         }
@@ -441,7 +482,8 @@ struct DesktopSshScenario: HostScenario {
         check(
             "D9-24", "answer deny: rootB stays read-only and is not asked again in this run",
             denyRequest != nil && denied && again == 0 && stillRefused == "refused",
-            "request \(denyRequest != nil) denied \(denied) again \(again) rootB \(stillRefused)")
+            "request \(denyRequest != nil) denied \(denied) again \(again) rootB \(stillRefused)"
+                + evidence(stillRefused, rootB.path))
 
         // (e) answered `always` (the word `project`): stored as writable and kept for a new run.
         let always = rootA.appendingPathComponent("always-dir", isDirectory: true)
@@ -465,6 +507,7 @@ struct DesktopSshScenario: HostScenario {
             alwaysRequest != nil && alwaysSaid && stored,
             "request \(alwaysRequest != nil) said \(alwaysSaid) writable \(storedWritable())")
 
+        saveConsole("before the first stop")
         // Stop the Desktop run, connect again (a new run): the folder is writable at once.
         if let id = try runList().first?.split(separator: " ").first.map(String.init) {
             _ = try runCommand(cli, ["stop", id], environment: env)
@@ -482,8 +525,10 @@ struct DesktopSshScenario: HostScenario {
             stopped && lines(second.output).contains("agent") && nowWritable == "writable"
                 && rootBAgain == "refused" && newRequests == 0,
             "stopped \(stopped) ssh \(second.status) folder \(nowWritable) "
-                + "rootB \(rootBAgain) requests \(newRequests)")
+                + "rootB \(rootBAgain) requests \(newRequests)"
+                + evidence(rootBAgain, rootB.path))
 
+        saveConsole("before the final stop")
         // End: stop the Desktop run and check it is gone.
         let current = try runList()
         if let id = current.first?.split(separator: " ").first.map(String.init) {

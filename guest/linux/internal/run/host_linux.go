@@ -113,12 +113,11 @@ func (osHost) MountPoints() (map[string]bool, error) {
 	return parseMountPoints(string(data)), nil
 }
 
-// MountReadOnly implements MountFlagReader, from /proc/self/mountinfo.
-func (osHost) MountReadOnly(p string) (ro, found bool, err error) {
+// MountOptions implements MountFlagReader, from /proc/self/mountinfo.
+func (osHost) MountOptions(p string) ([]string, error) {
 	data, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
-		return false, false, err
+		return nil, err
 	}
-	ro, found = parseMountReadOnly(string(data), p)
-	return ro, found, nil
+	return parseMountOptions(string(data), p), nil
 }

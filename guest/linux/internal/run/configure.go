@@ -484,7 +484,11 @@ func setUpDirectRoots(h Host, m proto.ConfigureRun, log func(string, ...any)) (*
 			log("Mac folder %s is writable", w)
 		}
 	}
-	checkRootsReadOnly(h, m.DirectRoots, log)
+	var started []string
+	for _, r := range m.DirectRoots {
+		started = append(started, r.Writable...)
+	}
+	auditRoots(h, m.DirectRoots, started, log, true)
 	if len(m.ProtectedPaths) == 0 {
 		return nil, nil
 	}

@@ -306,41 +306,79 @@ func TestMountsArePrivateBeforeAnyGrant(t *testing.T) {
 	}
 }
 
-type rwRoot struct {
+// leakyHost reports the root rw until it is bound read-only again, as a mount
+// that a grant left writable would be.
+type leakyHost struct {
 	*scanHost
-	rw string
+	mu  sync.Mutex
+	rw  map[string]bool
+	bad string
 }
 
-func (h rwRoot) MountReadOnly(p string) (bool, bool, error) { return p != h.rw, true, nil }
+func (h *leakyHost) MountOptions(p string) ([]string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.rw[p] {
+		return []string{"rw,relatime"}, nil
+	}
+	return []string{"rw,relatime", "ro,nosuid,nodev"}, nil
+}
 
-func TestRootLeftReadWriteIsLogged(t *testing.T) {
-	h := rwRoot{newScanHost(t), "/Users/dev/b/c"}
-	roots := []proto.DirectRoot{{Subpath: "root0", MountPath: scanRoot0}, {Subpath: "root1", MountPath: "/Users/dev/b/c"}}
+func (h *leakyHost) BindReadOnly(s, t string) error {
+	h.mu.Lock()
+	if s != t {
+		delete(h.rw, t)
+	}
+	h.mu.Unlock()
+	return h.scanHost.BindReadOnly(s, t)
+}
+
+func TestRootLeftReadWriteIsLoggedAndBoundReadOnlyAgain(t *testing.T) {
+	f := newDesktopFixture(t, nil)
+	leaky := &leakyHost{scanHost: f.h, rw: map[string]bool{}}
+	f.d.h, f.d.p = leaky, leaky
 	lines, log := collect()
-	checkRootsReadOnly(h, roots, log)
-	if len(*lines) != 1 || !strings.Contains((*lines)[0], "/Users/dev/b/c") {
-		t.Fatalf("log: %q", *lines)
+	f.d.log = log
+	// A grant in root A, after which root B is read-write.
+	f.setProcs(map[int]fakeProcess{1: {f.uid(), f.exe, "/Users/dev/a/other"}})
+	leaky.rw["/Users/dev/b/c"] = true
+	f.look()
+	text := strings.Join(*lines, "\n")
+	if !strings.Contains(text, "root /Users/dev/b/c is not read-only") || !strings.Contains(text, "root /Users/dev/b/c is read-only again") {
+		t.Fatalf("log:\n%s", text)
 	}
-	// A root listed as writable is not reported.
-	roots[1].Writable = []string{"/Users/dev/b/c"}
-	lines2, log2 := collect()
-	checkRootsReadOnly(h, roots, log2)
-	if len(*lines2) != 0 {
-		t.Fatalf("log: %q", *lines2)
+	if !strings.Contains(text, "root /Users/dev/a mounts at its path: [rw,relatime | ro,nosuid,nodev]") {
+		t.Fatalf("no line with the options of root A:\n%s", text)
+	}
+	if f.count("robind "+ShareMount+"/root1 /Users/dev/b/c") != 2 {
+		t.Fatalf("root B was not bound read-only again: %q", f.h.log())
+	}
+	// Root A keeps the folder it was granted.
+	if f.index("bind "+ShareMount+"/root0/other /Users/dev/a/other") < 0 {
+		t.Fatal("the grant was lost")
+	}
+	// A root with no mount at all is at fault too.
+	if topIsReadOnly(nil) {
+		t.Fatal("no mount counted as read-only")
+	}
+	// A root that is writable as a whole is not.
+	if got := auditRoots(leaky, []proto.DirectRoot{{Subpath: "root1", MountPath: "/Users/dev/b/c"}}, []string{"/Users/dev/b/c"}, log, false); len(got) != 0 {
+		t.Fatalf("a writable root was reported: %v", got)
 	}
 }
 
-func TestParseMountReadOnlyReadsTheTopmostMount(t *testing.T) {
+func TestParseMountOptionsReadsEveryMountAtThePath(t *testing.T) {
 	data := "30 20 0:25 /root0 /Users/dev/a rw,relatime shared:1 - virtiofs share rw\n" +
 		"31 30 0:25 /root0 /Users/dev/a ro,nosuid,nodev - virtiofs share rw\n" +
 		"32 20 0:25 /root1 /Users/dev/b rw,relatime - virtiofs share rw\n"
-	if ro, found := parseMountReadOnly(data, "/Users/dev/a"); !ro || !found {
-		t.Fatal("the topmost mount is read-only")
+	a := parseMountOptions(data, "/Users/dev/a")
+	if len(a) != 2 || !topIsReadOnly(a) {
+		t.Fatalf("a: %q", a)
 	}
-	if ro, found := parseMountReadOnly(data, "/Users/dev/b"); ro || !found {
-		t.Fatal("this mount is read-write")
+	if b := parseMountOptions(data, "/Users/dev/b"); len(b) != 1 || topIsReadOnly(b) {
+		t.Fatalf("b: %q", b)
 	}
-	if _, found := parseMountReadOnly(data, "/Users/dev/c"); found {
-		t.Fatal("no mount there")
+	if c := parseMountOptions(data, "/Users/dev/c"); len(c) != 0 {
+		t.Fatalf("c: %q", c)
 	}
 }

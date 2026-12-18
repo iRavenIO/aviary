@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -254,7 +253,7 @@ func writableKey(i int, rel string) string { return fmt.Sprintf("%d\x00%s", i, r
 // mount hides, are forgotten and protected again in the same step, so a
 // protected path stays read-only inside a writable folder. rel is "" for the
 // root itself. A failed bind changes nothing.
-func (s *rootScan) grantWritable(i int, rel string, bind func() error) error {
+func (s *rootScan) grantWritable(i int, rel string, mark bool, bind func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// What is protected now is known first, so a folder inside a protected
@@ -268,7 +267,9 @@ func (s *rootScan) grantWritable(i int, rel string, bind func() error) error {
 	if err := bind(); err != nil {
 		return err
 	}
-	s.writable[writableKey(i, rel)] = true
+	if mark {
+		s.writable[writableKey(i, rel)] = true
+	}
 	gone := s.roots[i].pr.forget(func(r string) bool { return rel == "" || within(r, rel) })
 	for _, e := range gone {
 		key := fmt.Sprintf("%d\x00%s", i, e)
@@ -427,17 +428,17 @@ func (pr *protection) under(rel string) bool {
 	return false
 }
 
-// parseMountReadOnly reads the text of /proc/self/mountinfo: the options (field
-// 6) of the last mount at p, which is the topmost.
-func parseMountReadOnly(data, p string) (ro, found bool) {
+// parseMountOptions reads the text of /proc/self/mountinfo: the options (field
+// 6) of each mount at p, in the order of the table (oldest first).
+func parseMountOptions(data, p string) []string {
 	p = path.Clean(p)
+	var out []string
 	for _, line := range strings.Split(data, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 6 || path.Clean(unescapeMountField(f[4])) != p {
 			continue
 		}
-		found = true
-		ro = slices.Contains(strings.Split(f[5], ","), "ro")
+		out = append(out, f[5])
 	}
-	return ro, found
+	return out
 }

@@ -184,6 +184,7 @@ func (d *desktopWatch) look(ctx context.Context) {
 		}
 		d.ask(ctx, cwd)
 	}
+	d.audit(false)
 }
 
 // desktopCwd returns the working folder of pid when it is a process of the
@@ -243,35 +244,95 @@ func (d *desktopWatch) ask(ctx context.Context, dir string) {
 		return
 	}
 	d.log("desktop folder %s is writable for this run", dir)
-	checkRootsReadOnly(d.h, d.roots, d.log)
+	d.audit(true)
 }
 
-// MountFlagReader is the part of a Host that tells whether the topmost mount
-// at a path is read-only (from /proc/self/mountinfo).
+// MountFlagReader is the part of a Host that reads the mount table.
 type MountFlagReader interface {
-	// MountReadOnly returns whether the topmost mount at p is read-only, and
-	// whether there is a mount at p.
-	MountReadOnly(p string) (ro, found bool, err error)
+	// MountOptions returns the options (such as "ro,nosuid,nodev,relatime") of
+	// each mount at p, oldest first; the last is the one a process sees. No
+	// mount at p is an empty list.
+	MountOptions(p string) ([]string, error)
 }
 
-// checkRootsReadOnly logs one line for each root whose top mount is not
-// read-only although the root was not made writable as a whole. A root that
-// lists itself as writable is expected to be read-write. Without a
+// topIsReadOnly reports whether the topmost mount, the last of opts, is
+// read-only; false with no mount.
+func topIsReadOnly(opts []string) bool {
+	if len(opts) == 0 {
+		return false
+	}
+	return slices.Contains(strings.Split(opts[len(opts)-1], ","), "ro")
+}
+
+// auditRoots reads the mount table for every root that is not writable as a
+// whole and returns the indexes of the roots whose top mount is missing or
+// read-write. verbose logs one line per root with the options as seen at its
+// path (so a VM run shows them); a root at fault is always logged. Without a
 // MountFlagReader nothing is checked.
-func checkRootsReadOnly(h Host, roots []proto.DirectRoot, log func(string, ...any)) {
+func auditRoots(h Host, roots []proto.DirectRoot, writable []string, log func(string, ...any), verbose bool) []int {
 	rd, ok := h.(MountFlagReader)
 	if !ok || log == nil {
-		return
+		return nil
 	}
-	for _, r := range roots {
-		if slices.Contains(r.Writable, r.MountPath) {
+	var bad []int
+	for i, r := range roots {
+		if slices.Contains(writable, r.MountPath) {
 			continue
 		}
-		ro, found, err := rd.MountReadOnly(r.MountPath)
-		if err == nil && found && !ro {
-			log("root %s is read-write but must be read-only", r.MountPath)
+		opts, err := rd.MountOptions(r.MountPath)
+		if err != nil {
+			continue
+		}
+		if verbose {
+			log("root %s mounts at its path: [%s]", r.MountPath, strings.Join(opts, " | "))
+		}
+		if !topIsReadOnly(opts) {
+			log("root %s is not read-only (mounts: [%s]) but must be", r.MountPath, strings.Join(opts, " | "))
+			bad = append(bad, i)
 		}
 	}
+	return bad
+}
+
+// audit checks the roots and binds again, read-only, each one that lost its
+// read-only mount, whatever the cause: no root may stay writable.
+func (d *desktopWatch) audit(verbose bool) {
+	d.mu.Lock()
+	writable := slices.Clone(d.writable)
+	d.mu.Unlock()
+	for _, i := range auditRoots(d.h, d.roots, writable, d.log, verbose) {
+		if err := d.repairRoot(i, writable); err != nil {
+			d.log("root %s could not be made read-only again: %v", d.roots[i].MountPath, err)
+			continue
+		}
+		d.log("root %s is read-only again", d.roots[i].MountPath)
+	}
+}
+
+// repairRoot binds root i read-only again from its share folder, then the
+// folders of it that are writable, and protects again what it holds.
+func (d *desktopWatch) repairRoot(i int, writable []string) error {
+	root := d.roots[i]
+	bind := func() error {
+		if err := d.p.BindReadOnly(path.Join(ShareMount, root.Subpath), root.MountPath); err != nil {
+			return err
+		}
+		if err := d.p.MakePrivate(root.MountPath); err != nil {
+			return err
+		}
+		below := slices.DeleteFunc(slices.Clone(writable), func(w string) bool { return !within(w, root.MountPath) })
+		slices.SortFunc(below, compareDepth)
+		for _, w := range below {
+			if err := bindWritable(d.h, d.p, root, w); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if d.scan != nil {
+		return d.scan.grantWritable(i, "", false, bind)
+	}
+	return bind()
 }
 
 // makeWritable binds the folder read-write over its root's read-only view and
@@ -305,7 +366,7 @@ func (d *desktopWatch) makeWritable(dir string) error {
 		return nil
 	}
 	if d.scan != nil {
-		if err := d.scan.grantWritable(i, rel, bind); err != nil {
+		if err := d.scan.grantWritable(i, rel, true, bind); err != nil {
 			return err
 		}
 	} else if err := bind(); err != nil {
