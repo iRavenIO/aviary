@@ -214,7 +214,19 @@ sshd config), D3 (the XPC call, the keys) and D4. Points to check:
   `idleLimit`); standby closes the forwarded ports, and a forwarded connection is no activity.
   So an idle run refuses Desktop's connection. D3 must wake the run on a connection and count
   SSH traffic as activity.
-- The Desktop part (where its sign-in is written, the hosts it reaches) is not done yet.
+- Desktop part, 18 December 2026 (owner's Desktop, his account, connection `aviary-sd1` added by
+  hand with "Add SSH connection"): it connected through the forward, installed 337 MB under
+  `~/.claude/remote/` (`ccd-cli/2.1.352-...`, `srv/`, `run/`, `plugins/`, `session-folders/`),
+  wrote `~/.claude.json` (account info, no token) and `~/.claude/.credentials.json` (mode 0600).
+  That file held only `mcpOAuth` entries for the person's plugins, every `accessToken` empty.
+  No Claude sign-in token was found on disk (a name search and a grep for token markers). The
+  session ran a command and wrote `~/test.txt` in the VM.
+- So the Claude token seems to stay in the memory of Desktop's remote processes, not on disk
+  (closest to outcome 1 of 4.3). Not proven: those processes run as `agent`, the same user as
+  anything else in the VM, so a process of that user can read their memory. D4 must decide if a
+  second user for Desktop's processes is needed. A connected plugin would write a real
+  `accessToken` into the VM: D4 must keep `mcpOAuth` out (or empty).
+- Desktop's SSH sessions exist only in the Code tab; the Chat tab runs on Anthropic's side.
 
 ## 8. Cost
 
