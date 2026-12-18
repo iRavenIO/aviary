@@ -311,3 +311,27 @@ practical (size, time). Ruling:
   restore. The confirm sheet (D8) says this in plain words, with the C90 sentence ("This stops
   mistakes, not an agent that tries to get around it: use it only with an agent you trust.").
 - The single-root Direct run of W keeps its snapshot and undo unchanged.
+
+### 9.4 Read-only roots, the chosen folder writable on Allow (owner, 18 December 2026)
+
+The owner: when he picks a folder in Claude Desktop, that folder must be the one given to the
+agent; the other folders must not be changed. He agreed to: every root read-only by default,
+and the folder where a Claude Desktop session works becomes writable after he allows it in the
+access request panel ("Ok hamino anjam bede ... porsidan ro ham bepors ... ye allow mizane").
+- Guest: every direct root of the Desktop run is mounted read-only. A watcher (every second)
+  finds processes of user `agent` whose executable is under `/home/agent/.claude/remote/`
+  (Desktop's Claude Code) and reads their working folder. A working folder under a root that is
+  not writable yet raises one access request of kind `path` (target: that folder; reason:
+  "Claude Desktop wants to change files in <folder>"), once per folder per run.
+- Answers: Deny (stays read-only, asked again only in a new run), This session (writable until
+  the run ends), Always (writable now and in later Desktop runs; stored in `desktop.json` as
+  `writable`, sent in `configureRun` so it is writable from the start). On allow the guest binds
+  that folder read-write over the read-only view and applies the protected paths inside it
+  again (they stay read-only).
+- Unmount is not used: a folder a process is in cannot be unmounted cleanly; read-only never
+  breaks a running process.
+- Tasks: G1 guest (read-only roots, watcher, request, grant mount, protect again; proto field
+  `writable` in `directRoots`), G2 host (answers, `desktop.json` `writable`, the panel text,
+  Settings list of always-writable folders with Remove), G3 scenario (read-only by default, the
+  request appears for a fake Desktop process, Allow makes it writable, a sibling stays
+  read-only, protected paths stay read-only, Always survives a new run).
