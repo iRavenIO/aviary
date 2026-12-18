@@ -2403,3 +2403,24 @@ list flags it.
 
 Not verified: the panel, the notification and the confirmation in the running app (render
 images only); the daemon opening the app in the background.
+
+## 61. Claude Desktop in Aviary (group D, 18 December 2026)
+
+1. Settings, Claude Desktop: turn on "Use Aviary from Claude Desktop". Expected: the sheet says
+   what changes and that there is no undo; after Turn on, Status On.
+2. Check the folder list under "Folders the agent can use". Expected: your visible home folders,
+   without Library, bin, Applications and dot folders.
+3. In Claude Desktop: Code tab, New session, Runs on, Add SSH connection, host `aviary`. Pick a
+   folder under one of those roots (for example a project in ~/Sites) and start a session.
+   Expected: the first connection takes up to a minute (the VM starts); Aviary's run list shows
+   "Claude Desktop".
+4. Ask it to create a file and run `git status`. Expected: the file is in the real folder on the
+   Mac; git sees it.
+5. Ask it to write `.git/config` or `.claude/settings.json` of that repo. Expected: refused
+   (read-only).
+6. Leave it idle for two minutes, then send a new message. Expected: it answers (the run wakes).
+7. Stop the Desktop run in Settings. Expected: the run-end list shows what changed, marked "no
+   undo".
+8. Turn the switch off. Expected: the Aviary lines are gone from ~/.ssh/config.
+Not verified by the managing session: steps 1 to 8 with the real Claude Desktop (the scenario
+`d-desktop-ssh` covers the SSH path with `ssh` and `sftp`).

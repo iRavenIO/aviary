@@ -2037,3 +2037,26 @@ keyboard from the terminal, with the run, the agent, the project path, the kind,
 the agent's reason and the answer buttons; a notification carries the same text. When no app
 has read the requests for 5 seconds, the daemon opens the app in the background (at most once
 in 30 seconds). Reason: runs started in a terminal must never wait for an answer nobody sees.
+
+## C92. Claude Desktop sessions in a run over SSH (group D, 18 December 2026)
+
+Claude Desktop's Code tab can run its sessions inside an Aviary VM. Reason: the owner wants the
+Claude desktop app's work to run isolated, on his own folders, without a macOS VM (group M).
+- Transport: `aviary ssh-proxy` (an SSH `ProxyCommand`) joins the connection over XPC and vsock
+  port 1017 to `sshd -i`, started by `aviary-guest` per connection (guest protocol 12, XPC 45).
+  No TCP port is opened on the Mac or in the VM. The base image keeps `openssh-server` with its
+  service masked and no host keys; the gate's config and the authorized key are root-owned,
+  key login only, every forwarding off; the key is one per user in the data folder.
+- The Desktop run: one per user, started by the first connection, ended 30 minutes after the
+  last one; it shares the visible top-level folders of the home (not dot folders, `Library`,
+  `bin`, `Applications` or home toolchains; editable in Settings), each with Direct mount at
+  its Mac path. Protected paths of C90 apply to every repository found under them (a scan at
+  start and every 30 s). Plugin OAuth tokens Desktop writes in the VM are emptied.
+- No undo for the Desktop run: an FSEvents record on the Mac gives the run-end list (protected
+  names, files that can run on the Mac, dot files). The confirm sheet says so, with C90's
+  sentence on trust.
+- `~/.ssh/config` changes only when the person turns it on (`aviary desktop enable` or
+  Settings): one marked `Include` line at the top; uninstall removes it.
+- Known limits: a protect pass cut short by its folder budget is logged in the guest, not shown
+  in the app; Desktop's own processes run as the same user as anything else in the VM; the Chat
+  tab of Claude Desktop runs at Anthropic, not here.
