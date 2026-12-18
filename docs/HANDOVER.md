@@ -980,3 +980,21 @@ a macOS VM. Full plan: `docs/plans/desktop-ssh-plan.md`; research:
 Nothing is built. First step: spike SD-1, which needs the owner at Claude Desktop with his own
 account. Usage mark for group D: 85% of "Weekly, all models" (78% on 15 December 2026).
 
+
+## Group D state (18 December 2026, evening)
+
+Built, reviewed, pushed: D1 to D9, the Opus review (`docs/reviews/d-desktop-review.md`) and its
+fixes, three faults found in the VM (nologin wait, guest exec Wait hang, relay half-close), C92,
+owner test plan 61. Scenario `d-desktop-ssh` passed 14 of 14 in a VM (run 4).
+Open at this point:
+- Uncommitted, in builders' hands: the app/daemon fixes of the check (skipped folders in the
+  app, Settings text, closeWrite on wrappers; logs `.build/fx2-*.log`) and seven new scenario
+  checks D9-15 to D9-21 (built, not yet run). Verify lint yourself (builders' lint claims were
+  wrong three times), commit, run `d-desktop-ssh` again.
+- Then, in the owner's order: build and install the new version on his Mac, report in Farsi,
+  run the full suite while he tests, wait for his verdict and the tests.
+- Flaky tests to fix at the end of the phase: Go `run` TestModeReportsSendOnlyChangesOfKnownValues,
+  Swift PortRelayTests closeLeavesNothingAndOpenListensAgain, DirectLiveRecordTests
+  theRealStreamSeesAFileMade (ledger `~/.claude/ledgers/aviary/d.md`).
+- Known limit kept: a cut-short protect pass is logged only in the guest.
+- Disk: 18 GB free; `make-dmg` needs 40 GB (ADR 0007), so the installer step needs space.
