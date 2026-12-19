@@ -220,6 +220,18 @@ In a VM from the current image, by hand and with notes in this section:
 5. Traffic goes through the run's proxy, the run's CA is trusted, and a new site raises the
    stage C dialog.
 
+Result (19 December 2026): done in scenario `sg1-browser`; details and numbers in
+`docs/plans/agent-browser-tasks.md` section 2. Plan changes it caused:
+- Chromium is Chrome for Testing 161 for linux-arm64 (417 MB unpacked, 259 MB of libraries).
+- Ubuntu 24.04 blocks Chromium's sandbox; an AppArmor profile for the binary keeps the sandbox
+  on (ruling R22).
+- The gateway refuses ECH, and Chromium sends GREASE ECH; a managed policy turns ECH off in the
+  VM's Chromium (ruling R23). The gateway rule is unchanged.
+- The NSS database is made before Chromium first starts (ruling R7).
+- Memory: 2.5 GB of RSS with five real sites in a 5.9 GB VM. The limit of 20 tabs stays.
+- Not exercised: the "Sign in with GitHub" pop-up on a real site (no test account) and the
+  stage C dialog (BR12).
+
 ## 9b. Spike SG-2 (with SG-1)
 
 1. The gateway sees Chromium's HTTPS in clear with the run's CA, HTTP/2 included.
@@ -230,6 +242,11 @@ In a VM from the current image, by hand and with notes in this section:
 4. Note every site behaviour that breaks.
 
 If a step fails, record why and change the plan before building.
+
+Result (19 December 2026): step 1 from the code: the gateway terminates TLS for every host
+except bypass hosts, and offers HTTP/2 to the client. Steps 2 to 4 need a website test
+account; Vault has none, so the swap is proven by BR9's tests and the cookie part by BR12 on
+public sites. A real sign-in stays in the owner's test plan. Details in the tasks file.
 
 ## 10. Tasks
 

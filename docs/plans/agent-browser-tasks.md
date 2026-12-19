@@ -35,12 +35,12 @@ work may have moved them.
 | # | Ruling |
 | --- | --- |
 | R1 | New vsock port `PortBrowser = 1016` (guest `guest/linux/internal/proto/limits.go:12-35`, host `shared/AviaryKit/Sources/AviaryKit/Guest/GuestPorts.swift:6-27`). Guest protocol 12 becomes 13 (`limits.go:66`, `ControlMessage.swift:56`). XPC `ProtocolVersion.current` 45 becomes 46 (`shared/AviaryKit/Sources/AviaryKit/XPC/ProtocolVersion.swift:10`). A host or guest that is older refuses the browser with one clear line, as containers do (`GuestChannels.swift:1311-1316`). |
-| R2 | Chromium runs as a separate user `browser` (uid 1001, primary group `browser`, also in group `agent`), never as `agent`, so the agent cannot attach to it. It is started by `aviary-guest` (root) with `--remote-debugging-pipe`; it opens no TCP debugging port. Flags: `--headless=new --remote-debugging-pipe --user-data-dir=/var/lib/aviary-browser/profile --disable-quic --no-first-run --no-default-browser-check --password-store=basic --disable-background-networking --disable-sync --metrics-recording-only --hide-scrollbars --window-size=1280,800`. |
+| R2 | Chromium runs as a separate user `browser` (uid 1001, primary group `browser`, also in group `agent`), never as `agent`, so the agent cannot attach to it. It is started by `aviary-guest` (root) with `--remote-debugging-pipe`; it opens no TCP debugging port. Flags: `--headless=new --remote-debugging-pipe --user-data-dir=/var/lib/aviary-browser/profile --disable-quic --no-first-run --no-default-browser-check --password-store=basic --disable-background-networking --disable-sync --metrics-recording-only --hide-scrollbars --window-size=1280,800 --disable-component-update`. The sandbox stays on (R22). |
 | R3 | The proxy lives in `aviary-guest` (new package `guest/linux/internal/browser/`). The agent's only endpoint is `http://127.0.0.1:9222` (`/json/version`, `/json/list`, and the WebSocket `/devtools/browser/aviary`). The app reaches the proxy over `PortBrowser`. |
 | R4 | Chromium starts on the first connection to 9222 or the first `browserWatch` from the host; it stops with the run. On start it opens `https://iraven.io`. |
 | R5 | Chromium build (SG): the Playwright Chromium build for linux-arm64, pinned by URL and SHA-256 in `imagebuilder/internal/seed/pins.go` like Node (`pins.go:12-17`). The Ubuntu package is a snap and is not used. SG-1 records the exact version, URL, size and SHA-256. |
 | R6 | `chrome-devtools-mcp` (SG): an npm tarball pinned by version and SHA-256 in `pins.go`, installed globally with the image's Node at build time. SG-1 records the version. It is started by the agent's MCP config as `chrome-devtools-mcp --browserUrl http://127.0.0.1:9222`. |
-| R7 | The run CA: Chromium on Linux reads the NSS database, not the system bundle. The image installs `libnss3-tools`; at configure time the guest adds the run CA to `/var/lib/aviary-browser/.pki/nssdb` with `certutil`. (SG-1 confirms that the run CA reaches the guest and where its file is; `guest/linux/internal/run/claudestate.go:18` names the system bundle the agent uses.) |
+| R7 | The run CA: Chromium on Linux reads the NSS database, not the system bundle. The image installs `libnss3-tools` and creates the empty database `/var/lib/aviary-browser/.pki/nssdb` (`certutil -N --empty-password`, owner `browser`) before Chromium ever starts; at configure time the guest adds the run CA (subject `Aviary Run <run id>`, from the system bundle) with `certutil -A -t C,, -n aviary-run`, replacing an older one. (SG-1 confirms that the run CA reaches the guest and where its file is; `guest/linux/internal/run/claudestate.go:18` names the system bundle the agent uses.) |
 | R8 | Frames on `PortBrowser` use the same length-prefixed framing as the control port (`guest/linux/internal/proto/control.go:768-785`), with JSON headers and a binary body for JPEG. Guest to host: `browserTabs`, `browserFrame`, `browserFocus`, `browserDialog`, `browserDownloads`, `browserEvent`. Host to guest: `browserWatch`, `browserInput`, `browserAction`, `browserDialogAnswer`, `browserLock`, `browserProfile`. Field lists are in BR4. |
 | R9 | Screencast: `Page.startScreencast` on the watched target only, `format: jpeg`, `quality: 60`, `maxWidth/maxHeight` from `browserWatch`, every frame acknowledged with `Page.screencastFrameAck` only after the host has taken it, so a slow link drops frames instead of queueing. |
 | R10 | Control lock: while the person holds the lock, the proxy holds these agent commands until release: every `Input.*`, `Page.navigate`, `Page.reload`, `Page.navigateToHistoryEntry`, `Target.createTarget`, `Target.closeTarget`, `Target.activateTarget`, `DOM.setFileInputFiles`, `Page.handleJavaScriptDialog`, `Runtime.evaluate` and `Runtime.callFunctionOn` with `userGesture: true`. A held command fails after 120 s with the CDP error `{"code":-32000,"message":"The person holds the browser. Try again later."}`. Everything else passes. |
@@ -55,6 +55,8 @@ work may have moved them.
 | R19 | Downloads: `Browser.setDownloadBehavior` with `behavior: allowAndName`, `downloadPath: /home/agent/Downloads` (mode 2775, group `agent`, made by the guest). "Move to project folder" moves the file into the run's project folder in the VM, as the agent user. |
 | R20 | Permissions denied for every origin: `geolocation`, `notifications`, `videoCapture`, `audioCapture`, `clipboardReadWrite`, `midiSysex` (`Browser.setPermission`, setting `denied`). |
 | R21 | Limit 20 page targets per run (plan section 4). |
+| R22 | (SG-1) The image installs `/etc/apparmor.d/aviary-chrome`: `abi <abi/4.0>, include <tunables/global> profile aviary-chrome /opt/chrome-linux-arm64/chrome flags=(unconfined) { userns, }`, loaded at boot. Without it Chromium stops ("No usable sandbox!") because Ubuntu 24.04 restricts user namespaces. Chromium lives in `/opt/chrome-linux-arm64/`. |
+| R23 | (SG-1) The image installs `/etc/opt/chrome_for_testing/policies/managed/aviary.json` with `{"EncryptedClientHelloEnabled": false}` (root-owned, 0644). The gateway refuses ECH hellos; the feature flag does not turn GREASE ECH off in Chromium 161. |
 
 ## 2. Spikes (manager, in a VM; write results here)
 
@@ -80,7 +82,48 @@ the stage R request. Nothing committed.
 6. A sign-in popup (`window.open` from a test page) and `Target.targetCreated` with
    `openerId`.
 
-Result: (to be written)
+Result (19 December 2026, step 1):
+- R5: Playwright 1.66.1 now takes linux-arm64 Chromium from Chrome for Testing. Pin: Chrome for
+  Testing 161.0.8219.4, `https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip`,
+  210960393 bytes, SHA-256 `bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174`
+  (MD5 matches Google's `x-goog-hash`). Binary: `chrome-linux-arm64/chrome`.
+- R6: `chrome-devtools-mcp` 1.17.0, `https://registry.npmjs.org/chrome-devtools-mcp/-/chrome-devtools-mcp-1.17.0.tgz`,
+  SHA-256 `c1d739dbc1b3345bde4085cce6d91ed4de4c77cc080d0201967eed941bd9a003` (npm sha512
+  integrity matches). No runtime dependencies (bundled); engines `node ^22.12.0`, so the
+  image's Node 22.23.5 fits. Unpacked 11 MB.
+
+Result (19 December 2026, steps 2 to 6; scenario `sg1-browser`, runs 1 to 5, logs
+`.build/sg1-run*.log`; run 5 passed in 126 s):
+- Start: Chromium answers on the pipe in about 105 ms. Memory: 953 MB of RSS with no tab,
+  2.5 GB with five real sites (VM has 5.9 GB). Image growth: 417 MB unpacked plus 259 MB of
+  libraries (`libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0
+  libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
+  libdrm2 libx11-xcb1 libxcb1 libxext6 libdbus-1-3 libexpat1 libglib2.0-0t64 libatspi2.0-0t64
+  fonts-liberation fonts-noto-color-emoji`, plus `unzip libnss3-tools` at build).
+- Sandbox: Ubuntu 24.04 sets `kernel.apparmor_restrict_unprivileged_userns = 1`; Chromium
+  stops with "No usable sandbox!". An AppArmor profile for the binary with `userns,` fixes it,
+  the sandbox stays on (ruling R22). `--no-sandbox` is not used.
+- ECH: the gateway refuses every Chromium hello ("ClientHello is encrypted (ECH or ESNI)",
+  `gateway/internal/sniff/sniff.go:235-239`), since Chromium sends GREASE ECH. The flag
+  `--disable-features=EncryptedClientHello` does not stop it in 161; the managed policy
+  `EncryptedClientHelloEnabled: false` in `/etc/opt/chrome_for_testing/policies/managed/` does
+  (ruling R23). The gateway rule stays.
+- Run CA: the guest has it in the system bundle, subject `CN = Aviary Run <run id>`
+  (`/etc/ssl/certs/ca-certificates.crt`); `certutil -A -t C,,` into
+  `/var/lib/aviary-browser/.pki/nssdb` makes HTTPS pages load. Without it: ERR_CERT_AUTHORITY_INVALID.
+  The NSS database must exist before Chromium's first start: run 4 hung in `certutil -N` after
+  Chromium had touched the empty folder (R7 amended).
+- Screencast: 60 fps at 1280x800, JPEG q60, about 6 KB a frame for a CSS animation.
+- Codecs: H.264, VP8, VP9, AV1, AAC, MP3, Opus play; HEVC does not.
+- Pop-up: `window.open` with a user gesture gives `Target.targetCreated` with `openerId` equal
+  to the opener tab.
+- MCP: chrome-devtools-mcp 1.17.0 with `--browserUrl http://127.0.0.1:9222` navigates, takes
+  a snapshot and clicks. Every page tool needs `pageId` (from `list_pages`); BR5's guide says so.
+  `/json/list` shows the same target id. Exercised against `--remote-debugging-port` in the
+  spike, not through the proxy (that is BR2).
+- Chromium calls Google update hosts (`update.googleapis.com`, `redirector.gvt1.com`) when
+  started without R2's flags; R2 adds `--disable-component-update`.
+- Not exercised: the stage C dialog for a new host (the spike ran in Open mode); BR12 covers it.
 
 ### SG-2: the swap in the gateway
 
@@ -94,7 +137,22 @@ Result: (to be written)
    the hand-made swap; reload stays signed in; a form with a CSRF token posts. Without an
    account: the cookie part on two public sites, the sign-in part recorded as not exercised.
 
-Result: (to be written)
+Result (19 December 2026, step 1): the gateway terminates TLS for every HTTPS host that
+passes the SNI checks (`gateway/internal/proxy/stream.go:91-92`, `serveTLS`); only hosts on the
+bypass list, port 443, are spliced raw (`stream.go:86-90`, `bypass.go:197`). BR9 needs no
+"terminate every host" switch. Hooks for the swap: request headers `inject/exchange.go:120-127`,
+body guard `:137`, response headers and body `:247-249` (`m.header`, `newMaskReader`). The
+client side may speak HTTP/2 (`tlsmint.go:36`, `stream.go:305-306`); upstream is HTTP/1.1 only
+(`inject/exchange.go:311`), so the swap sees HTTP/1.1 requests upstream. Limit found: cookies of
+a bypass host reach the VM in clear; BR9 traces a browser request to a bypass host and the
+Browser tab shows no Protected toggle for it.
+
+Steps 2 and 3 (19 December 2026): Vault has no test account for a website (`kv/` holds only
+real GitHub accounts, which need the owner's OK). Step 2 is folded into BR9's tests (a
+`Set-Cookie` rewritten to a placeholder, swapped back, an `avs_` placeholder to another site
+refused), so the swap is written once. Step 3: the cookie part on public sites goes into the
+BR12 scenario; a real sign-in, reload and CSRF post are not exercised and go to the owner's test
+plan.
 
 ## 3. Waves and tasks
 
