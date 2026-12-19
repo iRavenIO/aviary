@@ -38,6 +38,23 @@ const (
 	CodexMember = "codex-aarch64-unknown-linux-musl"
 	// CodexBinaryPath is where the binary is installed, owned by root, mode 0755.
 	CodexBinaryPath = "/usr/local/bin/codex"
+
+	// ChromiumVersion is the pinned Chrome for Testing build used by the agent browser
+	// (agent browser tasks, ruling R5; spike SG-1, 19 December 2026).
+	ChromiumVersion = "161.0.8219.4"
+	// ChromiumURL is the linux-arm64 zip of ChromiumVersion.
+	ChromiumURL = "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip"
+	// ChromiumSHA256 is the zip's SHA-256.
+	ChromiumSHA256 = "bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174"
+	// ChromiumSize is the zip's size in bytes.
+	ChromiumSize = 210960393
+
+	// ChromeDevtoolsMCPVersion is the pinned chrome-devtools-mcp release (ruling R6).
+	ChromeDevtoolsMCPVersion = "1.17.0"
+	// ChromeDevtoolsMCPURL is the npm tarball of ChromeDevtoolsMCPVersion.
+	ChromeDevtoolsMCPURL = "https://registry.npmjs.org/chrome-devtools-mcp/-/chrome-devtools-mcp-1.17.0.tgz"
+	// ChromeDevtoolsMCPSHA256 is the tarball's SHA-256.
+	ChromeDevtoolsMCPSHA256 = "c1d739dbc1b3345bde4085cce6d91ed4de4c77cc080d0201967eed941bd9a003"
 )
 
 // The agent ids the image builder can install, as in the bundled agent definitions.
@@ -71,6 +88,9 @@ type Pins struct {
 	Node       Node
 	ClaudeCode ClaudeCode
 	Codex      AgentPin
+	// Chromium and ChromeDevtoolsMCP are the agent browser's downloads.
+	Chromium          Chromium
+	ChromeDevtoolsMCP ChromeDevtoolsMCP
 }
 
 // Pinned returns the pins of this build of the app.
@@ -80,6 +100,17 @@ func Pinned() Pins {
 		ClaudeCode: ClaudeCode{
 			Version:      ClaudeCodeVersion,
 			BinarySHA256: ClaudeCodeSHA256,
+		},
+		Chromium: Chromium{
+			Version: ChromiumVersion,
+			URL:     ChromiumURL,
+			SHA256:  ChromiumSHA256,
+			Size:    ChromiumSize,
+		},
+		ChromeDevtoolsMCP: ChromeDevtoolsMCP{
+			Version: ChromeDevtoolsMCPVersion,
+			URL:     ChromeDevtoolsMCPURL,
+			SHA256:  ChromeDevtoolsMCPSHA256,
 		},
 		Codex: AgentPin{
 			Version:    CodexVersion,

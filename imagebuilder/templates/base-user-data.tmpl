@@ -73,6 +73,29 @@ write_files:
     permissions: '0755'
     content: |
 {{include "install-node" . | indent 6}}
+  # The agent browser (agent browser tasks, BR1a). The host runs this script after the guest
+  # has the build CA, like the Node.js script.
+  - path: /usr/local/libexec/aviary-install-browser
+    owner: root:root
+    permissions: '0755'
+    content: |
+{{include "install-browser" . | indent 6}}
+  # Ubuntu restricts user namespaces. This profile lets the browser's own sandbox work (R22).
+  - path: /etc/apparmor.d/aviary-chrome
+    owner: root:root
+    permissions: '0644'
+    content: |
+      abi <abi/4.0>,
+      include <tunables/global>
+      profile aviary-chrome /opt/aviary-browser/chromium/chrome flags=(unconfined) {
+        userns,
+      }
+  # Managed policy (R23): the gateway refuses encrypted client hellos.
+  - path: /etc/opt/chrome_for_testing/policies/managed/aviary.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {"EncryptedClientHelloEnabled": false}
 {{- if eq .Agent "claude-code"}}
   - path: /usr/local/libexec/aviary-install-claude-code
     owner: root:root
@@ -125,6 +148,52 @@ write_files:
 
 runcmd:
   - [/usr/local/libexec/aviary-base-build]
+{{define "install-browser" -}}
+#!/bin/bash
+# Installs Chrome for Testing {{.Chromium.Version}} and chrome-devtools-mcp
+# {{.ChromeDevtoolsMCP.Version}}. Each download is checked against its SHA-256 before it is
+# unpacked or installed. Makes user browser and its empty NSS database, which must exist
+# before the browser first starts (R2, R7).
+set -euo pipefail
+zipurl={{shq .Chromium.URL}}
+zipwant={{shq .Chromium.SHA256}}
+mcpurl={{shq .ChromeDevtoolsMCP.URL}}
+mcpwant={{shq .ChromeDevtoolsMCP.SHA256}}
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+fetch() {
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+    --location --output "$2" "$1"
+}
+check() {
+  local got
+  got=$(sha256sum "$1" | cut -d ' ' -f 1)
+  if [ "$got" != "$2" ]; then
+    echo "aviary-install-browser: the SHA-256 of $1 is $got, expected $2" >&2
+    exit 1
+  fi
+}
+fetch "$zipurl" "$stage/chromium.zip"
+check "$stage/chromium.zip" "$zipwant"
+install -d -o root -g root -m 0755 /opt/aviary-browser
+unzip -q "$stage/chromium.zip" -d /opt/aviary-browser
+rm -rf /opt/aviary-browser/chromium
+mv /opt/aviary-browser/chrome-linux-arm64 /opt/aviary-browser/chromium
+chown -R root:root /opt/aviary-browser
+test -x /opt/aviary-browser/chromium/chrome
+fetch "$mcpurl" "$stage/chrome-devtools-mcp.tgz"
+check "$stage/chrome-devtools-mcp.tgz" "$mcpwant"
+npm install -g --ignore-scripts "$stage/chrome-devtools-mcp.tgz"
+if ! getent group browser >/dev/null; then groupadd --gid 1001 browser; fi
+if ! id browser >/dev/null 2>&1; then
+  useradd --uid 1001 --gid browser --groups agent --home-dir /var/lib/aviary-browser \
+    --no-create-home --shell /usr/sbin/nologin browser
+fi
+install -d -o browser -g browser -m 0700 /var/lib/aviary-browser
+install -d -o browser -g browser -m 0700 /var/lib/aviary-browser/.pki /var/lib/aviary-browser/.pki/nssdb
+runuser -u browser -- env HOME=/var/lib/aviary-browser \
+  certutil -d sql:/var/lib/aviary-browser/.pki/nssdb -N --empty-password
+{{- end}}
 {{define "install-node" -}}
 #!/bin/bash
 # Installs Node.js {{.Node.Version}} from the official linux-arm64 tarball and checks its
@@ -246,7 +315,7 @@ export DEBIAN_FRONTEND=noninteractive
 # Spec is silent: no upgrade of the stock packages and no recommended packages.
 step "packages"
 apt-get update
-apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2 openssh-server
+apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2 openssh-server libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libdrm2 libx11-xcb1 libxcb1 libxext6 libdbus-1-3 libexpat1 libglib2.0-0t64 libatspi2.0-0t64 fonts-liberation fonts-noto-color-emoji libnss3-tools
 
 step "rootless containers"
 # Rootless Podman for agent (SK-1). useradd gave agent its subordinate ids; check them.

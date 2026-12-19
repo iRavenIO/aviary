@@ -44,6 +44,9 @@ const (
 	CodexInstallScript = "/usr/local/libexec/aviary-install-codex"
 	// NodeInstallScript installs the Node.js tarball. Spec is silent: its path.
 	NodeInstallScript = "/usr/local/libexec/aviary-install-node"
+	// BrowserInstallScript installs the pinned Chromium and chrome-devtools-mcp, makes user
+	// browser and its NSS database (agent browser tasks, BR1a).
+	BrowserInstallScript = "/usr/local/libexec/aviary-install-browser"
 	// BaseBuildScript runs the base build once, from cloud-init's runcmd.
 	BaseBuildScript = "/usr/local/libexec/aviary-base-build"
 	// VersionPlaceholder is where the agent definition's install script takes the version,
@@ -59,6 +62,29 @@ type Node struct {
 	Version string
 	// TarballURL is the official linux-arm64 tarball on the Node.js downloads.
 	TarballURL string
+	// SHA256 is the tarball's SHA-256 in lowercase hex.
+	SHA256 string
+}
+
+// Chromium holds the pinned Chrome for Testing zip of the agent browser. The product's
+// values are in pins.go.
+type Chromium struct {
+	// Version is the pinned build.
+	Version string
+	// URL is the linux-arm64 zip.
+	URL string
+	// SHA256 is the zip's SHA-256 in lowercase hex.
+	SHA256 string
+	// Size is the zip's size in bytes.
+	Size int64
+}
+
+// ChromeDevtoolsMCP holds the pinned npm tarball of chrome-devtools-mcp.
+type ChromeDevtoolsMCP struct {
+	// Version is the pinned version.
+	Version string
+	// URL is the npm tarball.
+	URL string
 	// SHA256 is the tarball's SHA-256 in lowercase hex.
 	SHA256 string
 }
@@ -96,6 +122,10 @@ type Values struct {
 	ClaudeCode ClaudeCode
 	// Codex is the pinned tarball. Checked only for AgentCodex.
 	Codex AgentPin
+	// Chromium is the pinned browser build.
+	Chromium Chromium
+	// ChromeDevtoolsMCP is the pinned MCP server.
+	ChromeDevtoolsMCP ChromeDevtoolsMCP
 }
 
 // Seed is the rendered seed content.
@@ -108,6 +138,7 @@ var (
 	idPattern          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	sha256Pattern      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	node22Pattern      = regexp.MustCompile(`^22\.[0-9]+\.[0-9]+$`)
+	chromiumPattern    = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
 	pinnedPattern      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
 	memberPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,127}$`)
 	errValueNotSet     = errors.New("is not set")
@@ -128,6 +159,15 @@ func (v Values) Validate() error {
 	check("Node.Version", matches(v.Node.Version, node22Pattern))
 	check("Node.TarballURL", httpsURL(v.Node.TarballURL))
 	check("Node.SHA256", matches(v.Node.SHA256, sha256Pattern))
+	check("Chromium.Version", matches(v.Chromium.Version, chromiumPattern))
+	check("Chromium.URL", httpsURL(v.Chromium.URL))
+	check("Chromium.SHA256", matches(v.Chromium.SHA256, sha256Pattern))
+	if v.Chromium.Size <= 0 {
+		check("Chromium.Size", errValueNotSet)
+	}
+	check("ChromeDevtoolsMCP.Version", matches(v.ChromeDevtoolsMCP.Version, pinnedPattern))
+	check("ChromeDevtoolsMCP.URL", httpsURL(v.ChromeDevtoolsMCP.URL))
+	check("ChromeDevtoolsMCP.SHA256", matches(v.ChromeDevtoolsMCP.SHA256, sha256Pattern))
 	switch v.Agent {
 	case AgentClaudeCode:
 		c := v.ClaudeCode

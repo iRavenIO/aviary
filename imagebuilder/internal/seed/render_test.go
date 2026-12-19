@@ -46,6 +46,17 @@ func fixtureValues() Values {
 			TarballURL: "https://node-fixture.example/node-fixture-linux-arm64.tar.xz",
 			SHA256:     strings.Repeat("ab", 32),
 		},
+		Chromium: Chromium{
+			Version: "161.0.0.1",
+			URL:     "https://chromium-fixture.example/161.0.0.1/linux-arm64/chrome-linux-arm64.zip",
+			SHA256:  strings.Repeat("ef", 32),
+			Size:    1234,
+		},
+		ChromeDevtoolsMCP: ChromeDevtoolsMCP{
+			Version: "1.0.0",
+			URL:     "https://mcp-fixture.example/chrome-devtools-mcp-1.0.0.tgz",
+			SHA256:  strings.Repeat("12", 32),
+		},
 		ClaudeCode: ClaudeCode{
 			Version:      "0.0.1",
 			BinaryURL:    "https://claude-fixture.example/releases/0.0.1/linux-arm64/claude",
@@ -394,6 +405,8 @@ func TestNoNpmInstallAndNoMise(t *testing.T) {
 		sources[name] = b
 	}
 	for name, b := range sources {
+		// The one allowed npm install is the browser script's local, checksummed MCP tarball.
+		b = bytes.ReplaceAll(b, []byte(`npm install -g --ignore-scripts "$stage/chrome-devtools-mcp.tgz"`), nil)
 		if bytes.Contains(b, []byte("npm install")) || bytes.Contains(b, []byte("npm i ")) {
 			t.Errorf("%s contains an npm install", name)
 		}
@@ -405,15 +418,22 @@ func TestNoNpmInstallAndNoMise(t *testing.T) {
 
 func TestUnsetValueFails(t *testing.T) {
 	cases := map[string]func(*Values){
-		"ImageID":                 func(v *Values) { v.ImageID = "" },
-		"InstanceID":              func(v *Values) { v.InstanceID = "" },
-		"GuestUnit":               func(v *Values) { v.GuestUnit = "" },
-		"Node.Version":            func(v *Values) { v.Node.Version = "" },
-		"Node.TarballURL":         func(v *Values) { v.Node.TarballURL = "" },
-		"Node.SHA256":             func(v *Values) { v.Node.SHA256 = "" },
-		"ClaudeCode.Version":      func(v *Values) { v.ClaudeCode.Version = "" },
-		"ClaudeCode.BinaryURL":    func(v *Values) { v.ClaudeCode.BinaryURL = "" },
-		"ClaudeCode.BinarySHA256": func(v *Values) { v.ClaudeCode.BinarySHA256 = "" },
+		"ImageID":                   func(v *Values) { v.ImageID = "" },
+		"InstanceID":                func(v *Values) { v.InstanceID = "" },
+		"GuestUnit":                 func(v *Values) { v.GuestUnit = "" },
+		"Node.Version":              func(v *Values) { v.Node.Version = "" },
+		"Node.TarballURL":           func(v *Values) { v.Node.TarballURL = "" },
+		"Node.SHA256":               func(v *Values) { v.Node.SHA256 = "" },
+		"Chromium.Version":          func(v *Values) { v.Chromium.Version = "" },
+		"Chromium.URL":              func(v *Values) { v.Chromium.URL = "" },
+		"Chromium.SHA256":           func(v *Values) { v.Chromium.SHA256 = "" },
+		"Chromium.Size":             func(v *Values) { v.Chromium.Size = 0 },
+		"ChromeDevtoolsMCP.Version": func(v *Values) { v.ChromeDevtoolsMCP.Version = "" },
+		"ChromeDevtoolsMCP.URL":     func(v *Values) { v.ChromeDevtoolsMCP.URL = "" },
+		"ChromeDevtoolsMCP.SHA256":  func(v *Values) { v.ChromeDevtoolsMCP.SHA256 = "" },
+		"ClaudeCode.Version":        func(v *Values) { v.ClaudeCode.Version = "" },
+		"ClaudeCode.BinaryURL":      func(v *Values) { v.ClaudeCode.BinaryURL = "" },
+		"ClaudeCode.BinarySHA256":   func(v *Values) { v.ClaudeCode.BinarySHA256 = "" },
 	}
 	for field, unset := range cases {
 		t.Run(field, func(t *testing.T) {
@@ -529,14 +549,14 @@ func TestAgentDefinitionCallsTheInstallScript(t *testing.T) {
 
 // TestUserDataIsYAML parses the output with a YAML parser when the Mac has one.
 func TestUserDataIsYAML(t *testing.T) {
-	// A Claude Code seed has eleven write_files entries, a Codex seed ten: no managed
+	// A Claude Code seed has fourteen write_files entries, a Codex seed thirteen: no managed
 	// settings, and the Codex install script in place of the Claude Code one. Both have the
 	// sudo front, the registry mirror and the container environment (stage K).
 	for _, c := range []struct {
 		name  string
 		v     Values
 		files string
-	}{{"claude-code", fixtureValues(), "11"}, {"codex", codexValues(), "10"}} {
+	}{{"claude-code", fixtureValues(), "14"}, {"codex", codexValues(), "13"}} {
 		t.Run(c.name, func(t *testing.T) { userDataIsYAML(t, c.v, c.files) })
 	}
 }
@@ -711,6 +731,74 @@ func TestNodeInstallScript(t *testing.T) {
 				t.Error("tar keeps the tarball's owners, so agent could own Node.js files")
 			}
 		})
+	}
+}
+
+func TestBrowserInstallScript(t *testing.T) {
+	v := fixtureValues()
+	ud := render(t, v).UserData
+	script, owner, perms := writeFile(t, ud, BrowserInstallScript)
+	if owner != "root:root" || perms != "'0755'" {
+		t.Errorf("owner %q perms %q", owner, perms)
+	}
+	sc := commands(script)
+	for _, want := range []string{
+		"zipurl='" + v.Chromium.URL + "'",
+		"zipwant='" + v.Chromium.SHA256 + "'",
+		"mcpurl='" + v.ChromeDevtoolsMCP.URL + "'",
+		"mcpwant='" + v.ChromeDevtoolsMCP.SHA256 + "'",
+		`check "$stage/chromium.zip" "$zipwant"`,
+		`check "$stage/chrome-devtools-mcp.tgz" "$mcpwant"`,
+		"mv /opt/aviary-browser/chrome-linux-arm64 /opt/aviary-browser/chromium",
+		"install -d -o browser -g browser -m 0700 /var/lib/aviary-browser",
+	} {
+		indexOf(t, sc, want)
+	}
+	// Each SHA-256 is checked before its download is unpacked or installed.
+	unzip := indexOf(t, sc, `unzip -q "$stage/chromium.zip" -d /opt/aviary-browser`)
+	if indexOf(t, sc, `check "$stage/chromium.zip" "$zipwant"`) > unzip {
+		t.Error("unzip runs before the SHA-256 check")
+	}
+	npm := indexOf(t, sc, `npm install -g --ignore-scripts "$stage/chrome-devtools-mcp.tgz"`)
+	if indexOf(t, sc, `check "$stage/chrome-devtools-mcp.tgz" "$mcpwant"`) > npm {
+		t.Error("npm install runs before the SHA-256 check")
+	}
+	for _, want := range []string{"--uid 1001", "--gid browser", "--groups agent", "/usr/sbin/nologin", "--home-dir /var/lib/aviary-browser"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("useradd lacks %q", want)
+		}
+	}
+	if !strings.Contains(script, "certutil -d sql:/var/lib/aviary-browser/.pki/nssdb -N --empty-password") ||
+		!strings.Contains(script, "runuser -u browser") {
+		t.Error("the NSS database is not made as user browser")
+	}
+	// The NSS database exists after the user and folder and is the last step.
+	if !strings.HasPrefix(sc[len(sc)-1], "certutil") {
+		t.Errorf("last command %q", sc[len(sc)-1])
+	}
+	prof, o, p := writeFile(t, ud, "/etc/apparmor.d/aviary-chrome")
+	if o != "root:root" || p != "'0644'" {
+		t.Errorf("profile owner %q perms %q", o, p)
+	}
+	for _, want := range []string{"userns,", "profile aviary-chrome /opt/aviary-browser/chromium/chrome "} {
+		if !strings.Contains(prof, want) {
+			t.Errorf("profile lacks %q", want)
+		}
+	}
+	pol, o, p := writeFile(t, ud, "/etc/opt/chrome_for_testing/policies/managed/aviary.json")
+	if o != "root:root" || p != "'0644'" || !strings.Contains(pol, `"EncryptedClientHelloEnabled": false`) {
+		t.Errorf("policy %q owner %q perms %q", pol, o, p)
+	}
+	build, _, _ := writeFile(t, ud, BaseBuildScript)
+	for _, lib := range []string{"libnss3-tools", "libgbm1", "libasound2t64", "fonts-liberation"} {
+		if !strings.Contains(build, lib) {
+			t.Errorf("apt list lacks %s", lib)
+		}
+	}
+	for _, bad := range []string{"--remote-debugging-port", "--no-sandbox"} {
+		if bytes.Contains(ud, []byte(bad)) {
+			t.Errorf("user data holds %q", bad)
+		}
 	}
 }
 

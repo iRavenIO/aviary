@@ -134,3 +134,28 @@ func TestCheckByAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserPins(t *testing.T) {
+	p := Pinned()
+	if !strings.HasPrefix(p.Chromium.URL, "https://storage.googleapis.com/chrome-for-testing-public/"+p.Chromium.Version+"/linux-arm64/") ||
+		!strings.Contains(p.Chromium.URL, "arm64") {
+		t.Errorf("Chromium URL %q", p.Chromium.URL)
+	}
+	if !strings.HasPrefix(p.ChromeDevtoolsMCP.URL, "https://registry.npmjs.org/chrome-devtools-mcp/") ||
+		!strings.HasSuffix(p.ChromeDevtoolsMCP.URL, "-"+p.ChromeDevtoolsMCP.Version+".tgz") {
+		t.Errorf("MCP URL %q", p.ChromeDevtoolsMCP.URL)
+	}
+	for name, s := range map[string]string{"Chromium": p.Chromium.SHA256, "MCP": p.ChromeDevtoolsMCP.SHA256} {
+		if !sha256Pattern.MatchString(s) {
+			t.Errorf("%s SHA-256 %q", name, s)
+		}
+	}
+	if p.Chromium.Version != "161.0.8219.4" || p.Chromium.Size != 210960393 || p.ChromeDevtoolsMCP.Version != "1.17.0" {
+		t.Errorf("pins %+v %+v", p.Chromium, p.ChromeDevtoolsMCP)
+	}
+	v := fixtureValues()
+	v.Chromium, v.ChromeDevtoolsMCP = p.Chromium, p.ChromeDevtoolsMCP
+	if _, err := Render(os.DirFS(templatesDir), v); err != nil {
+		t.Fatalf("Render with the browser pins: %v", err)
+	}
+}

@@ -289,7 +289,9 @@ func seedFixture(t *testing.T) (deps, map[string]string) {
 		t.Fatal(err)
 	}
 	d := deps{pins: seed.Pins{
-		Node: seed.Pinned().Node,
+		Node:              seed.Pinned().Node,
+		Chromium:          seed.Pinned().Chromium,
+		ChromeDevtoolsMCP: seed.Pinned().ChromeDevtoolsMCP,
 		ClaudeCode: seed.ClaudeCode{
 			Version:      "0.0.1",
 			BinaryURL:    "https://claude-fixture.example/releases/0.0.1/linux-arm64/claude",

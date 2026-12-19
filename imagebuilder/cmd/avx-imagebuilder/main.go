@@ -246,13 +246,15 @@ func runSeed(args []string, stdout, stderr io.Writer, log *slog.Logger, d deps) 
 	log.Info("seed.start", "out", *out, "imageId", *imageID, "instanceId", *instanceID,
 		"agent", *agent, "agentVersion", *agentVersion, "node", d.pins.Node.Version)
 	s, err := seed.Render(os.DirFS(*templates), seed.Values{
-		ImageID:    *imageID,
-		InstanceID: *instanceID,
-		GuestUnit:  string(unitText),
-		Agent:      *agent,
-		Node:       d.pins.Node,
-		ClaudeCode: d.pins.ClaudeCode,
-		Codex:      d.pins.Codex,
+		ImageID:           *imageID,
+		InstanceID:        *instanceID,
+		GuestUnit:         string(unitText),
+		Agent:             *agent,
+		Node:              d.pins.Node,
+		Chromium:          d.pins.Chromium,
+		ChromeDevtoolsMCP: d.pins.ChromeDevtoolsMCP,
+		ClaudeCode:        d.pins.ClaudeCode,
+		Codex:             d.pins.Codex,
 	})
 	if err != nil {
 		return fail(err)
