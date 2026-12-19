@@ -697,6 +697,9 @@ no subcommands, so the events of one run are an option of the command that exist
 
 ### G4. Stage G, the agent browser (not started)
 
+Planned and approved on 19 December 2026: `docs/plans/agent-browser-plan.md`, tasks BR1 to BR12
+in `docs/plans/agent-browser-tasks.md`. Built next, before group S (owner, 19 December 2026).
+
 - Needs its own plan (`docs/plans/agent-browser-plan.md`) after spikes SG-1 and SG-2, and
   the owner's approval (`next-version-plan.md:898-919`).
 

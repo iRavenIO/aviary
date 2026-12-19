@@ -184,7 +184,8 @@ The person decides how long sign-ins are kept and which runs use them. Until the
   run in the scope uses them at once. The rest of the profile is copied: a run starts with
   the scope's last saved profile and saves its own back when it stops (caches left out).
   When two runs of one scope run at once, the one that stops last is kept.
-- Each run gets its own fakes for the shared values, bound to the site as in 7.1 and 7.2.
+- Placeholders and fakes belong to the scope, not the run, so a copied profile keeps working;
+  each is bound to its site as in 7.1 and 7.2.
 - Settings > Browser lists the saved sign-ins: site, user name, scope, last use. The person
   removes one, a site, a scope, or all of them. Removing deletes the Keychain items and the
   cookie values on the Mac; runs that still hold the fakes are signed out at the next request.
@@ -232,24 +233,27 @@ If a step fails, record why and change the plan before building.
 
 ## 10. Tasks
 
+The detailed task blocks, rulings and the runbook are in `docs/plans/agent-browser-tasks.md`.
+Tasks are named BR1 to BR12 (group D already used G1 to G3).
+
 | Task | Area | Kind |
 | --- | --- | --- |
-| G1 | Image: Chromium, Node, pinned `chrome-devtools-mcp`, launch on first use, stop with the run | builder |
-| G2 | Guest proxy: forward CDP, track targets and the agent's target, control lock | boundary |
-| G3 | Trace contract: the `browser` event; emitted by the proxy, password values masked | builder |
-| G4 | Guest channel messages and the daemon and XPC relay | builder |
-| G5 | Agent MCP config for Claude Code and Codex, and the guide text | builder (text by a smaller model) |
-| G6 | App: Browser tab with tab strip, address field, frame view, input, copy and paste | builder |
-| G7 | App and proxy: dialogs, file chooser, downloads, HTTP Basic, permissions | builder |
-| G8 | Take control and follow-the-agent in the app | builder |
-| G9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
-| G10 | App and proxy: secret typing (detection, Protected toggle per site, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
-| G11 | Daemon, gateway and app: browser data scopes, profile save and restore, Settings > Browser list and removal | boundary |
-| G12 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM, a sign-in kept after resume and shared with a second run of the project | builder |
+| BR1 | Image: Chromium, Node, pinned `chrome-devtools-mcp`, launch on first use, stop with the run | builder |
+| BR2 | Guest proxy: forward CDP, track targets and the agent's target, control lock | boundary |
+| BR3 | Trace contract: the `browser` event; emitted by the proxy, password values masked | builder |
+| BR4 | Guest channel messages and the daemon and XPC relay | builder |
+| BR5 | Agent MCP config for Claude Code and Codex, and the guide text | builder (text by a smaller model) |
+| BR6 | App: Browser tab with tab strip, address field, frame view, input, copy and paste | builder |
+| BR7 | App and proxy: dialogs, file chooser, downloads, HTTP Basic, permissions | builder |
+| BR8 | Take control and follow-the-agent in the app | builder |
+| BR9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
+| BR10 | App and proxy: secret typing (detection, Protected toggle per site, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
+| BR11 | Daemon, gateway and app: browser data scopes, profile save and restore, Settings > Browser list and removal | boundary |
+| BR12 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM, a sign-in kept after resume and shared with a second run of the project | builder |
 
-Review: an independent review of G2 and G8 (the lock and the input path) and of G9 and G10
+Review: an independent review of BR2 and BR8 (the lock and the input path) and of BR9 and BR10
 (the secret swap) before their commits, and of the whole stage at its end, as the working
-method of 18 December 2026 says. Negative tests for G9: a placeholder to another site, a
+method of 18 December 2026 says. Negative tests for BR9: a placeholder to another site, a
 look-alike domain, a placeholder in a redirect to another site, a cookie set for a parent
 domain.
 

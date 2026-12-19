@@ -1,0 +1,372 @@
+# Tasks: the agent browser (stage G)
+
+Design: `docs/plans/agent-browser-plan.md` (approved by the owner on 19 December 2026). This
+file cuts it into tasks a builder can do without searching. Every `path:line` was mapped on
+19 December 2026 at commit `9cac287`; a builder checks the lines before editing, since other
+work may have moved them.
+
+## 0. Runbook for the managing session (start here after "continue")
+
+1. Read `.claude/rules/project.md` (working method of 18 December 2026), section 14 of
+   `docs/HANDOVER.md`, this file, and the plan. Ledger: `~/.claude/ledgers/aviary/g.md`.
+2. Check the usage ("Weekly, all models"; mark 70% unless the owner names another) and free
+   disk (`df -h /`; a base image build needs the image's size plus 5 GB, ADR 0007). Record
+   both in the ledger.
+3. Run the spikes SG-1 and SG-2 yourself (section 2). They decide the four open values of
+   section 1 (marked SG). Write the results into section 2 of this file and the plan.
+4. Build the waves of section 3 in order. Inside a wave, tasks own different files and may
+   run one after the other on the same Sonnet builder (working method), or in parallel when
+   their files do not overlap. `builder-boundary` (Opus, medium) for tasks marked boundary.
+5. After each task: read its log with Haiku, run nothing again unless the log is unclear,
+   update the ledger row, commit and push the task (`BR<n>: <what>`), no tag.
+6. After the last task: one Opus review of the whole stage (section 5), fixes by the same
+   builder, an Opus check of the fixes only. Then: build and install the app on this Mac,
+   screenshots of every changed screen, report to the owner in Farsi, then the full gate
+   (`scripts/test-wrap.sh make m4-gate` plus `make test-xcode` and the `g-browser` scenario).
+7. Add the owner's test to `docs/owner-test-plan.md` (plan section 11), write amendment C94
+   (section 4) and update `docs/trace-contract.md`. Update `docs/HANDOVER.md` section 14.
+8. Stop and ask only for what `.claude/rules/project.md` lists (real credentials, sudo,
+   anything outward-facing). The two real sites of SG-2 need a test account: look in Vault
+   first (`vault kv list`); if none, use two public sites that need no account for the cookie
+   part and record the sign-in part as not exercised.
+
+## 1. Rulings (decided; a builder does not reopen them)
+
+| # | Ruling |
+| --- | --- |
+| R1 | New vsock port `PortBrowser = 1016` (guest `guest/linux/internal/proto/limits.go:12-35`, host `shared/AviaryKit/Sources/AviaryKit/Guest/GuestPorts.swift:6-27`). Guest protocol 12 becomes 13 (`limits.go:66`, `ControlMessage.swift:56`). XPC `ProtocolVersion.current` 45 becomes 46 (`shared/AviaryKit/Sources/AviaryKit/XPC/ProtocolVersion.swift:10`). A host or guest that is older refuses the browser with one clear line, as containers do (`GuestChannels.swift:1311-1316`). |
+| R2 | Chromium runs as a separate user `browser` (uid 1001, primary group `browser`, also in group `agent`), never as `agent`, so the agent cannot attach to it. It is started by `aviary-guest` (root) with `--remote-debugging-pipe`; it opens no TCP debugging port. Flags: `--headless=new --remote-debugging-pipe --user-data-dir=/var/lib/aviary-browser/profile --disable-quic --no-first-run --no-default-browser-check --password-store=basic --disable-background-networking --disable-sync --metrics-recording-only --hide-scrollbars --window-size=1280,800`. |
+| R3 | The proxy lives in `aviary-guest` (new package `guest/linux/internal/browser/`). The agent's only endpoint is `http://127.0.0.1:9222` (`/json/version`, `/json/list`, and the WebSocket `/devtools/browser/aviary`). The app reaches the proxy over `PortBrowser`. |
+| R4 | Chromium starts on the first connection to 9222 or the first `browserWatch` from the host; it stops with the run. On start it opens `https://iraven.io`. |
+| R5 | Chromium build (SG): the Playwright Chromium build for linux-arm64, pinned by URL and SHA-256 in `imagebuilder/internal/seed/pins.go` like Node (`pins.go:12-17`). The Ubuntu package is a snap and is not used. SG-1 records the exact version, URL, size and SHA-256. |
+| R6 | `chrome-devtools-mcp` (SG): an npm tarball pinned by version and SHA-256 in `pins.go`, installed globally with the image's Node at build time. SG-1 records the version. It is started by the agent's MCP config as `chrome-devtools-mcp --browserUrl http://127.0.0.1:9222`. |
+| R7 | The run CA: Chromium on Linux reads the NSS database, not the system bundle. The image installs `libnss3-tools`; at configure time the guest adds the run CA to `/var/lib/aviary-browser/.pki/nssdb` with `certutil`. (SG-1 confirms that the run CA reaches the guest and where its file is; `guest/linux/internal/run/claudestate.go:18` names the system bundle the agent uses.) |
+| R8 | Frames on `PortBrowser` use the same length-prefixed framing as the control port (`guest/linux/internal/proto/control.go:768-785`), with JSON headers and a binary body for JPEG. Guest to host: `browserTabs`, `browserFrame`, `browserFocus`, `browserDialog`, `browserDownloads`, `browserEvent`. Host to guest: `browserWatch`, `browserInput`, `browserAction`, `browserDialogAnswer`, `browserLock`, `browserProfile`. Field lists are in BR4. |
+| R9 | Screencast: `Page.startScreencast` on the watched target only, `format: jpeg`, `quality: 60`, `maxWidth/maxHeight` from `browserWatch`, every frame acknowledged with `Page.screencastFrameAck` only after the host has taken it, so a slow link drops frames instead of queueing. |
+| R10 | Control lock: while the person holds the lock, the proxy holds these agent commands until release: every `Input.*`, `Page.navigate`, `Page.reload`, `Page.navigateToHistoryEntry`, `Target.createTarget`, `Target.closeTarget`, `Target.activateTarget`, `DOM.setFileInputFiles`, `Page.handleJavaScriptDialog`, `Runtime.evaluate` and `Runtime.callFunctionOn` with `userGesture: true`. A held command fails after 120 s with the CDP error `{"code":-32000,"message":"The person holds the browser. Try again later."}`. Everything else passes. |
+| R11 | Trace: a new host event kind `browser` (`shared/AviaryKit/Sources/AviaryKit/Models/Event.swift:47-52`, Go `gateway/internal/wire/event.go:11-17`, lane `apps/Aviary/Core/Sources/TraceLanes.swift:5-14`). Attributes: `actor` (`agent` or `person`), `method`, `target`, `url` (top-level), `detail`. Values of `Input.insertText` and `DOM.setFileInputFiles` are never recorded; secret typing records `secret typed` and the site only. |
+| R12 | Site = the registrable domain (eTLD+1) from `golang.org/x/net/publicsuffix` (already in `gateway/go.mod` through `golang.org/x/net v0.62.0`), computed in the gateway only. Hosts that are IP addresses are their own site. |
+| R13 | Cookie placeholder: `avs_` plus 32 characters from `[A-Za-z0-9]`. Password fake: same length and kinds as the real value; lower-case for lower-case, upper-case for upper-case, digit for digit, one of `-_.~` for every other character. Fakes and placeholders are per scope (not per run), so a copied profile keeps working. |
+| R14 | A request that carries an `avs_` cookie placeholder to another site is refused and traced, the same way the injector refuses a credential placeholder today (`gateway/internal/inject/mask.go:18-48`, `exchange.go:131-137`). A password fake sent to another site goes out unchanged (it is only a random string there). |
+| R15 | Password swap in bodies: only for requests to the bound site; body read up to 1 MiB (larger bodies pass unchanged and are traced); the real value is encoded for the body: percent-encoded for `application/x-www-form-urlencoded`, JSON-string-escaped for `application/json`, raw for `multipart/form-data` and `text/plain`; `Content-Length` is set again; `Transfer-Encoding: chunked` bodies are re-sent with a length. |
+| R16 | Real values on the Mac: passwords in Keychain items `com.iraven.aviary.browser.secret.<scope>.<site>.<n>` (label `Aviary browser: <site> <user>`); cookie values in `<data root>/browser/<scope>/cookies.json.enc`, AES-GCM with a 256-bit key in the Keychain item `com.iraven.aviary.browser.key`. Scope ids: `run-<run id>`, `project-<sha256 of the project path, first 16 hex>`, `all`. |
+| R17 | Profile save and restore: on run stop the guest packs `/var/lib/aviary-browser/profile` without `Cache`, `Code Cache`, `GPUCache`, `Service Worker/CacheStorage` as a tar over the bulk port (`GuestChannels.swift:906-925`); the daemon keeps it at `<data root>/browser/<scope>/profile.tar`. On start it is sent back before Chromium starts. The last run to stop wins. |
+| R18 | "Made in the VM": top-level host `localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`, the guest's own addresses, or scheme `file:`, or `data:`/`blob:` opened from such a page. Computed in the app from `browserTabs`. Secrets typed there get a fake bound to no site; nothing goes to Keychain. |
+| R19 | Downloads: `Browser.setDownloadBehavior` with `behavior: allowAndName`, `downloadPath: /home/agent/Downloads` (mode 2775, group `agent`, made by the guest). "Move to project folder" moves the file into the run's project folder in the VM, as the agent user. |
+| R20 | Permissions denied for every origin: `geolocation`, `notifications`, `videoCapture`, `audioCapture`, `clipboardReadWrite`, `midiSysex` (`Browser.setPermission`, setting `denied`). |
+| R21 | Limit 20 page targets per run (plan section 4). |
+
+## 2. Spikes (manager, in a VM; write results here)
+
+### SG-1: Chromium, screencast, MCP
+
+Done in a throw-away run with the current image (`aviary run` on a scratch project), root by
+the stage R request. Nothing committed.
+
+1. Download the Playwright Chromium linux-arm64 build (`https://playwright.azureedge.net/...`;
+   find the current URL from Playwright's `browsers.json` of the latest release) and
+   `chrome-devtools-mcp` (`npm pack chrome-devtools-mcp@latest`). Record version, URL, size,
+   SHA-256 in R5 and R6. These two downloads are named here, so the standing go-ahead covers
+   them.
+2. Start Chromium with the flags of R2 as a second user, note start time and memory with five
+   tabs, and run the apt list it needs (missing libraries).
+3. Screencast: a 30-line Go or Node script on the pipe: frame rate at 1280x800 for a CSS
+   animation page, an MP4 (H.264) and a WebM video; which codecs play.
+4. A plain forwarder from 127.0.0.1:9222 to the pipe; `chrome-devtools-mcp --browserUrl` from
+   Claude Code in the run: open a page, take a snapshot, click; the screencast script sees the
+   same target id.
+5. The run CA: where its PEM is in the guest; `certutil` into the NSS db; an HTTPS page loads
+   through the gateway; a new host raises the stage C dialog.
+6. A sign-in popup (`window.open` from a test page) and `Target.targetCreated` with
+   `openerId`.
+
+Result: (to be written)
+
+### SG-2: the swap in the gateway
+
+1. Find whether the gateway terminates TLS for every host or only for hosts with an injection
+   rule (`gateway/internal/inject/`, `gateway/internal/proxy/`). If only rule hosts, BR9 adds
+   "terminate every HTTPS host for runs with the browser on". Record here.
+2. A hand-made test in the injector's test harness (`gateway/internal/inject/harness_test.go`):
+   a `Set-Cookie` rewritten to a placeholder, the placeholder swapped back on the next
+   request, an `avs_` placeholder to another site refused.
+3. With a test account from Vault (if any) on two real sites: sign in through the browser with
+   the hand-made swap; reload stays signed in; a form with a CSRF token posts. Without an
+   account: the cookie part on two public sites, the sign-in part recorded as not exercised.
+
+Result: (to be written)
+
+## 3. Waves and tasks
+
+Every task: builders follow `docs/plans/builder-rules.md`; every build and test under
+`scripts/timed.sh`; reading through `scripts/haiku.sh`. Go is
+`GO=$PWD/.build/go1.27.1/bin/go GOTOOLCHAIN=local` (HANDOVER, W state). Swift package tests:
+`scripts/timed.sh 10 .build/BR<n>-test.log swift test --filter <TestTarget>`. Lint:
+`make lint`.
+
+Wave 1: BR1, BR3, BR9. Wave 2: BR2, BR4. Wave 3: BR5, BR6, BR7, BR8. Wave 4: BR10, BR11. Wave 5: BR12.
+
+### BR1: image (builder)
+
+- Files: `imagebuilder/internal/seed/pins.go` (add `Chromium` and `ChromeDevtoolsMCP` pins
+  next to Node, `:12-40`), `imagebuilder/internal/seed/pins_test.go`,
+  `imagebuilder/templates/base-user-data.tmpl` (apt line `:249`: add `libnss3-tools` and the
+  libraries SG-1 listed; a step after the Node install `:128` that unpacks Chromium to
+  `/opt/aviary-browser/chromium` and checks its SHA-256; a step after `:155` that installs the
+  pinned `chrome-devtools-mcp` tarball globally; create user `browser` uid 1001 and
+  `/var/lib/aviary-browser` owned by it, mode 700).
+- Read: plan sections 3 and 9; rulings R2, R5, R6, R7; `base-user-data.tmpl:120-190,240-290`.
+- Tests: `pins_test.go` checks the new pins have a URL, a 64-hex SHA-256 and are arm64; a
+  template test (look for the existing template tests with Haiku) checks the user, the
+  folder mode and that no `--remote-debugging-port` appears anywhere.
+- Acceptance: `cd imagebuilder && scripts/timed.sh 10 ../.build/BR1-test.log $GO test ./...`
+  exits 0; `make lint` clean.
+- Not in this task: building the image (the manager does it after BR12, stating the cost).
+
+### BR2: guest proxy (builder-boundary)
+
+- Files: new `guest/linux/internal/browser/` (`chromium.go` start, stop, pipe; `cdp.go` message
+  ids and sessions; `proxy.go` agent endpoint; `lock.go`; `screencast.go`; `targets.go`;
+  `profile.go` pack and unpack per R17; tests next to each), `guest/linux/cmd/aviary-guest/main.go`
+  (serve `PortBrowser`, `:45` port list, `:113-135` listen loop), `guest/linux/internal/agent/agent.go`
+  (start the browser service with the run and stop it, next to the containers start `:754`
+  and stop `:306`, `:674`).
+- Design: the proxy is the only client of the Chromium pipe (R2, R3). It rewrites message
+  ids so that the agent's connection, the host's connection and its own calls never clash;
+  routes events by `sessionId` to the client that owns the session; broadcasts target events.
+  It serves `/json/version` with `webSocketDebuggerUrl` pointing at itself. It applies the lock
+  (R10), the page limit (R21), the permissions (R20) and the download path (R19) once per
+  browser. It writes one `browserEvent` (R11) per agent command that changes state, and per
+  person action received from the host.
+- WebSocket: use `golang.org/x/net/websocket` (x/net v0.62.0 is already in the module graph,
+  `guest/linux/go.mod`); move it to a direct requirement without network
+  (`GOFLAGS=-mod=mod`, module cache). If it is not in the cache, write a minimal RFC 6455
+  server for text frames in `browser/ws.go` and say so.
+- Read: plan sections 1 to 6; R1 to R4, R8 to R11, R17, R19 to R21;
+  `guest/linux/internal/sshgate/sshgate.go:144-200` (a guest service of the same shape);
+  `guest/linux/internal/proto/control.go:1459-1571` (containers messages).
+- Security negative tests: a connection to 9222 from a non-loopback address is refused; the
+  agent cannot reach the pipe or any Chromium port (`ss -ltn` equivalent in a test: Chromium
+  is started with the pipe only); a held `Input.dispatchMouseEvent` does not reach Chromium
+  while the lock is held and fails after the timeout (use an injected clock, no wall-clock
+  wait); the 21st `Target.createTarget` closes the oldest tab the agent is not in; a
+  malformed CDP message from the agent closes only the agent's connection.
+- Tests use a fake Chromium (a pipe pair that answers canned CDP), never a real browser.
+- Acceptance: `cd guest/linux && scripts/timed.sh 10 ../../.build/BR2-test.log $GO test ./internal/browser/... ./internal/agent/... ./cmd/...`
+  exits 0; `make lint` clean.
+
+### BR3: the `browser` trace event (builder)
+
+- Files: `shared/AviaryKit/Sources/AviaryKit/Models/Event.swift` (`EventKind` `:47-52`, add
+  `browser`), `gateway/internal/wire/event.go` (`:11-17` kind constants, `:227` validation),
+  `apps/Aviary/Core/Sources/TraceLanes.swift` (`:5-14`, a lane after `advisor`), their tests
+  (`shared/AviaryKit/Tests/AviaryKitTests/`, `gateway/internal/wire/*_test.go`,
+  `apps/Aviary/Core/Tests/`).
+- The event carries the attributes of R11; a test proves an `Input.insertText` value can
+  never be stored (the type has no field for it).
+- Read: `docs/trace-contract.md:16-48` (kinds and the `advisor` rules), R11.
+- Acceptance: `scripts/timed.sh 10 .build/BR3-kit.log swift test --filter AviaryKitTests`,
+  `cd gateway && scripts/timed.sh 10 ../.build/BR3-go.log $GO test ./internal/wire/...`,
+  `scripts/timed.sh 10 .build/BR3-core.log swift test --filter AviaryAppCoreTests`; `make lint`.
+- The manager updates `docs/trace-contract.md` (builders do not touch `docs/`).
+
+### BR4: wire messages, daemon relay, XPC (builder-boundary)
+
+- Files: `guest/linux/internal/proto/limits.go` (R1), new `guest/linux/internal/proto/browser.go`
+  and `browser_test.go`; `shared/AviaryKit/Sources/AviaryKit/Guest/GuestPorts.swift`,
+  `shared/AviaryKit/Sources/AviaryKit/Guest/ControlMessage.swift` (`:56` protocol), new
+  `shared/AviaryKit/Sources/AviaryKit/Guest/BrowserMessage.swift`; new
+  `daemon/aviaryd/Runs/RunBrowser.swift` (state holder like `RunContainers.swift:4-72`);
+  `daemon/aviaryd/Runs/RunSession.swift:169-171` (add `browser`); `daemon/aviaryd/Telemetry/GuestChannels.swift`
+  (open `PortBrowser` like `openBulk` `:906-925`); `daemon/aviaryd/Runs/RunCoordinator.swift`
+  (serving calls next to `:3921-3990`); new `daemon/aviaryd/Daemon/Service/BrowserRequests.swift`
+  (like `ContainerRequests.swift:8-44`); `daemon/aviaryd/Daemon/Service/DaemonAPI.swift`
+  (handlers next to `:1383-1445`); `shared/AviaryKit/Sources/AviaryKit/XPC/AviaryDaemonProtocol.swift`
+  (methods next to `:616-647`), `ProtocolVersion.swift:10` (46), new `XPC/BrowserTypes.swift`
+  (like `ContainerTypes.swift`), `XPC/DaemonConnection.swift:797-835`,
+  `apps/Aviary/Core/Sources/DaemonClient.swift:778-800`.
+- Messages (R8): `browserTabs {tabs:[{id,title,url,loading,openerId}], agentTarget, viewed}`;
+  `browserFrame {target, seq, width, height}` + JPEG body; `browserFocus {target, kind:
+  none|text|secret, autocomplete, host}`; `browserDialog {target, id, type, message,
+  defaultPrompt}`; `browserDownloads {items:[{id,name,bytes,total,state}]}`; `browserEvent`
+  (R11). Host to guest: `browserWatch {target, maxWidth, maxHeight}`; `browserInput {target,
+  kind: mouse|wheel|key|text, ...}` with the CDP fields; `browserAction {kind: new|close|
+  activate|navigate|back|forward|reload|moveDownload, target, url, downloadId}`;
+  `browserDialogAnswer {id, accept, promptText}`; `browserLock {held}`; `browserProfile
+  {restore|save}`.
+- XPC methods: `browserState(run)`, `browserWatch(run, target, size)`, `browserFrames(run,
+  afterSeq)` (latest frame only), `browserInput(run, input)`, `browserAction(run, action)`,
+  `browserDialogAnswer(run, answer)`, `browserLock(run, held)`. Only for a running run owned
+  by the caller, as `openSSH` checks today.
+- Security negative tests: a frame over 8 MiB is refused; a `browserInput` for a run the
+  caller does not own is refused; an older guest (protocol 12) gets the clear refusal line;
+  unknown message types close the stream.
+- Acceptance: guest `$GO test ./internal/proto/...`; `swift test --filter AviaryKitTests`;
+  `swift test --filter AviarydTests` (name checked with Haiku in `Package.swift:151-170`);
+  `swift test --filter AviaryAppCoreTests`; all under `scripts/timed.sh 10`; `make lint`.
+
+### BR5: agent MCP config and guide (builder; guide text by a smaller model)
+
+- Files: `daemon/aviaryd/Runs/RunCoordinator.swift:442-450` and `:2660-2661` (add the
+  `aviary-browser` server to the run's `.mcp.json` and to its allowlist), the Codex config
+  (not found by the mapping: find with Haiku where Codex starts in the guest,
+  `guest/linux/internal/run/`; write `[mcp_servers.aviary-browser]` with `command =
+  "chrome-devtools-mcp"`, `args = ["--browserUrl", "http://127.0.0.1:9222"]` into the run's
+  `~/.codex/config.toml`), `daemon/aviaryd/Runs/AgentGuide.swift:77` (guide text).
+- Guide text, plain English, at most 8 lines: there is a browser; use the `aviary-browser`
+  tools; the person sees every tab; when a site needs a sign-in, ask the person to sign in in
+  the Browser tab and wait; never ask for a password in chat; pages served from the VM are
+  marked to the person.
+- Acceptance: `swift test --filter AviarydTests` and the guest `$GO test ./internal/run/...`
+  under `scripts/timed.sh 10`; `make lint`.
+
+### BR6: the Browser tab (builder)
+
+- Files: `apps/Aviary/Features/Runs/RunTracePage.swift` (`TraceTab` `:8-23`: add `browser`
+  after `terminal`; navigation `:289-292`; tab bar `:364-370`; switch `:372-400`; title and
+  symbol `:482-495`, symbol `globe`), new `apps/Aviary/Features/Runs/RunBrowserTab.swift`,
+  new `apps/Aviary/Core/Sources/RunBrowserModel.swift` (like `RunContainersModel.swift:6-58`),
+  new `apps/Aviary/Core/Sources/BrowserKeyMap.swift` (Mac key events to CDP
+  `Input.dispatchKeyEvent` fields), tests in `apps/Aviary/Core/Tests/`.
+- Layout: the mockup `docs/mockups/aviary-app.html` is the reference (tab strip with the
+  agent mark, address field with Back, Forward, Reload, the Protected toggle, Take control,
+  frame view, status line with Downloads). Colours from `DesignSystem/Tokens.swift`; the
+  "Made in the VM" orange is a new token `browserVM` `#FF8A1F` (dark and light).
+- Behaviour: the view follows `agentTarget` until the person picks a tab; a tab opened by a
+  page (`openerId`) becomes the viewed tab, and on close the view returns to its opener;
+  the address field navigates on Return; Command-V sends `text` input with the clipboard;
+  Command-C asks the page selection (action `copySelection`, added to `browserAction`) and
+  puts it on the clipboard; frames are drawn at the view's size, input points scaled back.
+- Tests (Core, no UI): key map; point scaling; follow and return rules; "Made in the VM"
+  detection per R18 with each listed host.
+- Acceptance: `swift test --filter AviaryAppCoreTests` and `make test-xcode` under
+  `scripts/timed.sh` (10 and 20 minutes); `make lint`.
+
+### BR7: dialogs, file chooser, downloads, HTTP Basic, permissions (builder)
+
+- Files: `guest/linux/internal/browser/dialogs.go` and test (new; the guest side: listen to
+  `Page.javascriptDialogOpening`, `Page.fileChooserOpened` after
+  `Page.setInterceptFileChooserDialog`, `Browser.downloadWillBegin`/`downloadProgress`,
+  `Fetch.authRequired`), `apps/Aviary/Features/Runs/BrowserSheets.swift` (new: dialog sheet,
+  file picker over the project folder and Downloads, HTTP Basic sheet with a secure field
+  whose value goes through BR10's secret path), `RunBrowserModel.swift` (BR6's file; this task
+  adds the dialog and download state only; coordinate: BR7 runs after BR6).
+- Behaviour: plan section 6. The first answer wins, from the person or the agent; the other
+  side gets "already answered".
+- Acceptance: guest `$GO test ./internal/browser/...`, `swift test --filter
+  AviaryAppCoreTests`, `make test-xcode`, all under `scripts/timed.sh`; `make lint`.
+
+### BR8: Take control and follow the agent (builder-boundary)
+
+- Files: `RunBrowserModel.swift` and `RunBrowserTab.swift` (after BR7), `guest/linux/internal/browser/lock.go`
+  (BR2's file; this task adds the host side wiring and the release on disconnect).
+- Behaviour: Take control sends `browserLock {held:true}`; the status line says the agent's
+  clicks wait; Release sends `held:false`; closing the tab, the window or the app releases;
+  a lost guest connection releases in the guest after 10 s with no host heartbeat.
+- Security negative tests: the lock is released when the host connection drops; an agent
+  command queued under the lock runs after release in its original order; a held command
+  that times out returns R10's error and is traced.
+- Acceptance: as BR2 and BR6.
+
+### BR9: the swap in the gateway (builder-boundary)
+
+- Files: `gateway/internal/inject/` (new `browser.go`, `browser_test.go`, `site.go` with
+  R12; hooks in `exchange.go` next to `:131-137` and `:207-209` for the response
+  `Set-Cookie` rewrite and the request swap; `mask.go:18-48` extended with the `avs_` needle
+  per R14), `gateway/internal/wire/` (new frames `SetBrowserSecret {scope, site, fake,
+  secret}`, `BrowserCookies {scope, items:[{site, name, placeholder, value, attrs}]}`,
+  `BrowserCookieSeen` from the injector to the daemon), `gateway/cmd/av-injector/main.go:46`
+  if a flag is needed.
+- If SG-2 found that only rule hosts are terminated: add "terminate every HTTPS host when the
+  run's browser is on" in `gateway/internal/proxy/` (files named by SG-2).
+- Behaviour: R12 to R15. The real values come from the daemon (BR11) and are kept in memory
+  only; the injector never writes them to disk or logs.
+- Security negative tests: a placeholder to another site (refused); a look-alike domain
+  (`example.com.evil.test`); a placeholder in a redirect `Location` to another site; a cookie
+  set for a parent domain (`Domain=.example.com`) used on a subdomain (allowed) and on
+  another registrable domain (refused); a body over 1 MiB (unchanged, traced); a
+  percent-encoded and a JSON-escaped real value; a chunked body; a fake that appears twice;
+  no real value in any log line (grep the test log).
+- Acceptance: `cd gateway && scripts/timed.sh 10 ../.build/BR9-test.log $GO test ./internal/inject/... ./internal/wire/...`
+  exits 0; `make lint` clean.
+
+### BR10: secret typing and the Protected toggle (builder-boundary)
+
+- Files: `apps/Aviary/Core/Sources/BrowserSecretTyping.swift` (new: fake per key per R13,
+  backspace, paste, real value kept in memory until hand-off, then zeroed), `RunBrowserModel.swift`
+  and `RunBrowserTab.swift` (after BR8: Protected toggle per site for the run, shield states
+  of the mockup, typing state), `shared/AviaryKit/Sources/AviaryKit/XPC/AviaryDaemonProtocol.swift`
+  and `BrowserTypes.swift` (BR4's files: add `browserSecret(run, host, user, fake, secret)`),
+  `daemon/aviaryd/Credentials/` (new `BrowserSecretStore.swift` on top of
+  `KeychainSecretStore.swift:6-35`; item names per R16), `daemon/aviaryd/Daemon/Service/BrowserRequests.swift`
+  (BR4's file: the handler pushes `SetBrowserSecret` to the injector).
+- Detection: on focus change the guest sends `browserFocus` (BR4); kind `secret` for R13's
+  field types. On "Made in the VM" pages (R18) the fake is bound to no site and nothing is
+  stored.
+- Protected off for a site: keys pass through as `text` input after the app shows the warning
+  once per site per run.
+- Security negative tests: the real value never appears in a `browserInput` frame (unit test
+  on the model's output); it is zeroed after hand-off; a secret for a run the caller does
+  not own is refused; nothing is stored for a VM page.
+- Acceptance: `swift test --filter AviaryAppCoreTests`, `swift test --filter AviarydTests`,
+  `swift test --filter AviaryCredentialsTests` (name checked in `Package.swift:89-103`),
+  `make test-xcode`, all under `scripts/timed.sh`; `make lint`.
+
+### BR11: browser data scopes and Settings > Browser (builder-boundary)
+
+- Files: new `daemon/aviaryd/Runs/BrowserData.swift` (scope ids per R16, the encrypted cookie
+  store, profile tar keep and hand-back per R17, removal), `daemon/aviaryd/Runs/RunCoordinator.swift`
+  (start `:363`: restore before the browser starts; stop `:592` and finish `:1813`: save;
+  resume `:2867-3051`: nothing lost), `daemon/aviaryd/Storage/RunDelete.swift:51` (remove the
+  `run-` scope), `daemon/aviaryd/Storage/DataFolder.swift:14-21` (a `browser` subfolder),
+  `apps/Aviary/Features/Runs/NewRunSheet.swift` (a "Browser data" picker after the model
+  control `:153`; `NewRunChoice.swift:7` field), `apps/Aviary/Features/Settings/SettingsPage.swift:11-36`
+  and `:108-118` (a `browser` tab), new `apps/Aviary/Features/Settings/BrowserSection.swift`
+  (like `CredentialsSection.swift:10-15`), XPC methods `browserSignIns()`,
+  `removeBrowserSignIns(filter)`, `setBrowserScope(run, scope)` (BR4's files).
+- Text in the New Run sheet for a shared scope: "Every run in this scope can use these
+  sign-ins. The agent acts as you on those sites, without seeing your passwords."
+- Security negative tests: the cookie file is unreadable without the Keychain key; a removed
+  sign-in is gone from Keychain, the cookie file and the injector's memory; deleting a run
+  removes only its `run-` scope; a tar entry with `..` or an absolute path is refused on
+  restore (guest side, BR2's `profile.go` gets the check; coordinate).
+- Acceptance: `swift test --filter AviarydTests`, `swift test --filter AviaryAppCoreTests`,
+  `make test-xcode`, guest `$GO test ./internal/browser/...`, all under `scripts/timed.sh`;
+  `make lint`.
+
+### BR12: VM scenario `g-browser` (builder)
+
+- Files: new `tests/integration/runner/RunBrowserScenario.swift` (like
+  `RunContainersScenario.swift:12-14`), `tests/integration/runner/Scenario.swift:31-98`
+  (register it).
+- Checks: SG-1 steps 3 to 5 through the real proxy; three tabs and the agent mark; a popup
+  returns to its opener; a `confirm` answered by the host; a download lands in
+  `/home/agent/Downloads` and moves to the project folder; the lock holds an agent click; a
+  sign-in on a local test server in the VM made "real" through a test-only site override,
+  after which a search of `/var/lib/aviary-browser` and `/home/agent` finds no real cookie
+  value or password, only `avs_` placeholders and fakes; stop, resume, still signed in;
+  scope "This project", a second run is signed in; removal signs both out.
+- Run: `AVIARY_ALLOW_VM=1 scripts/timed.sh 45 .build/BR12-vm.log make test-integration SCENARIO=g-browser`
+  (`Makefile:92-96`), only after the manager has built the new base image.
+- Acceptance: the scenario passes; `make lint`.
+
+## 4. Records the manager writes
+
+- Amendment C94 in `docs/v1-amendments.md`: the agent browser (ports, users, the swap, the
+  scopes, the event kind), with the owner's words of 19 December 2026.
+- `docs/trace-contract.md`: the `browser` kind (R11).
+- `docs/owner-test-plan.md`: plan section 11 as a new numbered entry.
+- `docs/HANDOVER.md` section 14 and `docs/plans/remaining-tasks.md`: G built.
+
+## 5. Review
+
+One Opus review of the whole stage when BR12 passes, with extra weight on: BR2 (lock, pipe-only
+Chromium, id rewriting), BR9 (site binding, refusal, encodings, no value in logs), BR10 (real
+value never in a frame, zeroing), BR11 (cookie file encryption, tar restore). Output:
+`docs/reviews/g-browser-review.md`. Faults go back to the same builder; Opus then checks only
+the fixes.
+
+## 6. Cost
+
+12 tasks, 6 of them boundary. Expected: about 12 builder runs plus a review, two spikes and
+one base image build (state its time before starting).

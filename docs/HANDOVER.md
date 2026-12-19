@@ -191,6 +191,9 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
+- 19 December 2026 (newest; read this first): the agent browser (stage G) is planned and cut
+  into tasks BR1 to BR12. Start from `docs/plans/agent-browser-tasks.md`, section 0, and the
+  last section of this file.
 - 11 December 2026: next version plan stages T and A built (commits 301f6b8 to 6cc0b7e), amendment C82, reader-thread stack fix a9b811a. Next: stage B (`docs/plans/next-version-plan.md`).
 - 11 December 2026: next version plan stage C built (the agent asks for access, the person answers), amendment C84, records in the owner test plan section 57. Independent review in `docs/reviews/stage-c-access-review.md`.
 - 11 December 2026: next version plan stage D built (a block list beside the allow list), amendment C85, records in the owner test plan section 57.
@@ -1009,3 +1012,25 @@ Open at this point:
   (run 9). Next: the signed release 0.4.0 and its install need 40 GB free (ADR 0007); 16 GB free,
   our caches hold about 13 GB (.build 7 GB, scenario cache 3.2 GB, DerivedData 2.7 GB), so the
   owner must free space. Then the report, the full suite while he tests, the flaky tests.
+
+
+## Agent browser: ready to build (19 December 2026)
+
+The owner approved the agent browser in words on 19 December 2026 and asked for it to be built
+next, from a cleared session that he starts with "continue". Plan:
+`docs/plans/agent-browser-plan.md`. Tasks, rulings and runbook:
+`docs/plans/agent-browser-tasks.md` (start at its section 0). Ledger:
+`~/.claude/ledgers/aviary/g.md`. Mockup: `docs/mockups/aviary-app.html`.
+
+- Order: spikes SG-1 and SG-2, then BR1 to BR12 in the waves of section 3, then the review,
+  install, report in Farsi, full gate. Group S and the release 0.4.0 wait; the release still
+  needs 40 GB free (ADR 0007).
+- Owner's decisions of 19 December 2026, all in the plan: one Chromium per run over CDP,
+  shown by screencast, many tabs; no sound; nothing added inside pages; one "Protected" toggle
+  in the toolbar; cookie values and typed passwords never enter the VM (placeholders and
+  same-shape fakes, real values in Keychain and an encrypted file on the Mac); pages served
+  from the VM get an orange frame; downloads stay in the VM, with "Move to project folder";
+  the person decides how long sign-ins stay and which runs share them; phishing and hostile
+  sites are out of scope.
+- Usage mark: 70% of "Weekly, all models" (no other mark named for this work).
+- Free disk on 19 December 2026: 23 GB.
