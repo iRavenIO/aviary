@@ -73,7 +73,7 @@ Chromium listens only inside the VM. Nothing on the Mac opens a CDP port.
 | --- | --- |
 | `alert`, `confirm`, `prompt`, leave-page | A sheet over the tab with the page's text. The person or the agent answers; the first answer counts (`Page.handleJavaScriptDialog`). |
 | File upload | `Page.setInterceptFileChooserDialog`. The person picks a file from the run's project folder or Downloads; the agent uses its own upload tool. |
-| Download | Saved to `~/Downloads` in the VM (`Browser.setDownloadBehavior`). The tab lists them with name, size and state. Copying them to the Mac is not in this version. |
+| Download | Saved to `~/Downloads` in the VM (`Browser.setDownloadBehavior`). The tab lists them with name, size and state. A "Move to project folder" button puts a file in the project folder mounted in the VM, if the person wants it there. Nothing is copied to the Mac by any other way. |
 | HTTP Basic sign-in | `Fetch.authRequired`. A sheet for name and password that only the person fills. |
 | Camera, microphone, location, notifications, clipboard read | Denied (`Browser.setPermission`). |
 | New site | The network rule of stage C applies: a site not yet allowed raises the access dialog. |
@@ -91,7 +91,6 @@ Chromium listens only inside the VM. Nothing on the Mac opens a CDP port.
 - Sound. Possible later: a virtual sound card in the VM, Opus over the guest channel.
 - Keeping sign-ins between runs, and the gateway cookie jar of ADR 0009.
 - Filling passwords for the person.
-- Copying downloads to the Mac (the shared project folder of group W can be used instead).
 - A CLI for the browser.
 - GPU acceleration. Rendering is in software, so WebGL and heavy video are slow.
 
