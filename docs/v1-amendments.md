@@ -2060,3 +2060,18 @@ Claude desktop app's work to run isolated, on his own folders, without a macOS V
 - Known limits: a protect pass cut short by its folder budget is logged in the guest, not shown
   in the app; Desktop's own processes run as the same user as anything else in the VM; the Chat
   tab of Claude Desktop runs at Anthropic, not here.
+
+## C93. The licence is Apache-2.0 (owner, 19 December 2026)
+
+The owner asked in words for the licence of all iRaven products to change to Apache-2.0, on
+GitHub and on the site. For Aviary:
+
+- `LICENSE` holds the standard Apache License 2.0 text. A `NOTICE` file names the product and
+  the holder as "the Aviary authors", until the owner names the legal holder.
+- Releases up to 0.3.0 were published under FSL-1.1-Apache-2.0 and keep it. From 0.4.0 on,
+  every version is Apache-2.0.
+- The public copy on GitHub (`iRavenIO/aviary`) takes the change from GitLab.
+- The site and Muninn and Huginn belong to the iRaven repository and its session; Preen's own
+  session changes Preen.
+
+Reason: the owner's decision. It replaces the licence set on 6 December 2026.

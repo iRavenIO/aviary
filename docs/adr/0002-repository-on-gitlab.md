@@ -13,4 +13,4 @@ The repository is `koushamad/aviary` on GitLab. The local checkout is `~/Sites/G
 ## Consequences
 
 - Continuous integration has to be defined for GitLab. Unit tests need a macOS runner; suites that boot VMs or build images need a self-hosted Apple silicon Mac in any case, because hosted runners are VMs themselves. This is decided in milestone M0.
-- The project was created private on 13 November 2026 and `main` was pushed. Making it public, and its licence, are still open.
+- The project was created private on 13 November 2026 and `main` was pushed. Making it public is still open. The licence is Apache-2.0 since 19 December 2026 (amendment C93).

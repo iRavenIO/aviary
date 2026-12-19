@@ -222,7 +222,7 @@ From the design review (v1 amendments):
 
 New, from this definition:
 
-- Is the GitLab project private or public, and under which licence?
+- Is the GitLab project private or public? (The licence is decided: Apache-2.0, amendment C93.)
 - Continuous integration: the specification assumes GitHub-hosted runners for unit tests and a self-hosted Apple silicon Mac for suites that boot VMs. On GitLab both need a decision.
 - Has the name "Aviary" been checked against existing tools, command names and trademarks? Not yet.
 - Which Mac builds and tests the macOS guest (M10), when it returns? The current development Mac has too little free disk for a macOS image with Xcode.

@@ -79,7 +79,6 @@ The full mapping is in [ADR 0001](docs/adr/0001-product-name-aviary.md).
 
 ## Licence
 
-Aviary is source-available under the Functional Source License 1.1 with an Apache 2.0 future
-licence (SPDX: FSL-1.1-Apache-2.0), see `LICENSE`. Any use other than a competing use is
-allowed. Each version also becomes available under the Apache License 2.0 two years after its
-release.
+Aviary is open source under the Apache License 2.0 (SPDX: Apache-2.0), see `LICENSE` and
+`NOTICE`. Releases up to 0.3.0 were published under FSL-1.1-Apache-2.0 and keep that licence;
+from 0.4.0 on, every version is Apache-2.0.

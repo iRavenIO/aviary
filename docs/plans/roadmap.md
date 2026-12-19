@@ -34,7 +34,7 @@ commits are measured.
   (OpenPGP library and the Ubuntu key).
 - Spike 1, the network door: run and passed (14 November 2026).
 - Spike 2, the file door: code written, never run. Spike 3, credentials: brief only.
-- Licence: FSL-1.1-Apache-2.0 (source-available). The repository is private.
+- Licence: Apache-2.0 since 19 December 2026 (amendment C93); FSL-1.1-Apache-2.0 before. The repository is private.
 - Working method: `docs/plans/builder-rules.md`, the `builder` and `builder-boundary` agents,
   the milestone ledger, `scripts/test-wrap.sh`.
 
