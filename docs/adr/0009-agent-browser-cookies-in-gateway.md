@@ -1,7 +1,7 @@
 # ADR 0009: the agent browser keeps session cookies in the gateway
 
-Date: 7 December 2026. Status: idea accepted by the owner on 7 December 2026; not planned or
-built. Decided by: Kousha Ghodsizad. Plan entry: `docs/plans/coming-features-plan.md`,
+Date: 7 December 2026. Status: idea accepted by the owner on 7 December 2026; set aside on
+19 December 2026 for the first agent browser (`docs/plans/agent-browser-plan.md`, section 8). Decided by: Kousha Ghodsizad. Plan entry: `docs/plans/coming-features-plan.md`,
 section "Agent browser".
 
 ## Context

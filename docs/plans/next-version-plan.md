@@ -899,6 +899,9 @@ scenario. Independent review of the cache (untrusted registry data on the Mac).
 
 ## 11. Stage G: the agent browser (outline; its own plan before building)
 
+Replaced on 19 December 2026 by `docs/plans/agent-browser-plan.md` (simpler design at the
+owner's request: no gateway cookie jar, many tabs). The outline below is kept for history.
+
 Decided already (ADR 0009 and `coming-features-plan.md`, lines 459 to 516): one Chromium
 tab in the run's VM; the person can take it over; it opens `https://iraven.io` first;
 HttpOnly cookies are held by the gateway on the Mac; cookie scopes are this run, this
