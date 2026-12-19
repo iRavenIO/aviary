@@ -383,13 +383,13 @@ private func goldenRequest() throws -> GoldenBuildRequest {
         #expect(
             kinds == [
                 "configureBuild", "provisionStep", "provisionStep", "provisionStep",
-                "collectManifest", "cleanImage", "poweroff",
+                "provisionStep", "collectManifest", "cleanImage", "poweroff",
             ])
         // The two HTTPS installs run after configureBuild gave the guest the build CA (G25).
         #expect(
             session.stepNames == [
-                BuildJob.nodeInstallStepName, BuildJob.agentInstallStepName,
-                BuildJob.agentVerifyStepName,
+                BuildJob.nodeInstallStepName, BuildJob.browserInstallStepName,
+                BuildJob.agentInstallStepName, BuildJob.agentVerifyStepName,
             ])
         var scripts: [String] = []
         for message in session.sent {
@@ -397,7 +397,8 @@ private func goldenRequest() throws -> GoldenBuildRequest {
         }
         #expect(scripts.first == BuildJob.nodeInstallScript)
         #expect(scripts.last == "claude --version")
-        #expect(scripts.count == 3 && !scripts[1].contains("${version}"))
+        #expect(scripts[1] == BuildJob.browserInstallScript)
+        #expect(scripts.count == 4 && !scripts[2].contains("${version}"))
         for message in session.sent {
             if case .cleanImage(let clean) = message { #expect(clean.projectPath == "") }
         }

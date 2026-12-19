@@ -132,6 +132,7 @@ private func helperPID(_ messages: Messages, _ helper: GatewayHelper = .netstack
         #expect(
             build.rules.map { "\($0.host):\($0.port ?? 0)" } == [
                 "ports.ubuntu.com:443", "ports.ubuntu.com:80", "nodejs.org:443",
+                "storage.googleapis.com:443", "registry.npmjs.org:443",
             ], "a build VM whose agent is not known gets only the common hosts")
         #expect(build.rules.allSatisfy { $0.credential == nil && $0.maxRequestBytes == 1 << 20 })
         let run = BuildNetwork.defaultPlan(

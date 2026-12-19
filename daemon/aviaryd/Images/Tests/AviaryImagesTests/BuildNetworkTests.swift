@@ -64,7 +64,9 @@ final class FakeBuildGateways: BuildGateways {
 
 @Suite(.timeLimit(.minutes(1))) struct BuildNetworkTests {
     /// A build with no known agent reaches Ubuntu and Node.js only (amendment C59).
-    static let baseHosts = ["ports.ubuntu.com", "nodejs.org"]
+    static let baseHosts = [
+        "ports.ubuntu.com", "nodejs.org", "storage.googleapis.com", "registry.npmjs.org",
+    ]
 
     // MARK: Policy
 
@@ -83,7 +85,7 @@ final class FakeBuildGateways: BuildGateways {
                 ConfigRule(host: "registry.npmjs.org"),
                 ConfigRule(host: "*.pythonhosted.org", id: "pypi-files", port: 443),
             ])
-        #expect(policy.hosts == Self.baseHosts + ["registry.npmjs.org", "*.pythonhosted.org"])
+        #expect(policy.hosts == Self.baseHosts + ["*.pythonhosted.org"])
         #expect(policy.rules.suffix(2).map(\.id) == ["allow-1", "pypi-files"])
         let entry = policy.entry(build: BuildID(generator: ULIDGenerator()))
         #expect(entry.mode == .allowlist)
@@ -170,7 +172,7 @@ final class FakeBuildGateways: BuildGateways {
         // Amendment C59: a Golden Image build gets its own agent's download host.
         #expect(h.request(image: nil).agent.id == "claude-code")
         #expect(
-            registered.hosts == Self.baseHosts + ["downloads.claude.ai", "registry.npmjs.org"])
+            registered.hosts == Self.baseHosts + ["downloads.claude.ai"])
         #expect(configure(h.host.last)?.caCertificate == "PEM-OF-THE-BUILD-CA")
         await h.remove()
     }
@@ -340,7 +342,9 @@ final class FakeBuildGateways: BuildGateways {
 /// Amendment C59, premium plan F5b: a build's policy holds its own agent's download hosts and
 /// never another agent's, for a base build and for a Golden Image build.
 @Suite struct BuildNetworkPerAgentPolicyTests {
-    static let common = ["ports.ubuntu.com", "nodejs.org"]
+    static let common = [
+        "ports.ubuntu.com", "nodejs.org", "storage.googleapis.com", "registry.npmjs.org",
+    ]
     static let githubRelease = [
         "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
     ]
@@ -365,7 +369,7 @@ final class FakeBuildGateways: BuildGateways {
     @Test func aBuildWithNoKnownAgentGetsUbuntuAndNodeOnly() throws {
         for agent in [nil, "", "droid", "CODEX", "codex\n"] {
             #expect(BuildNetworkPolicy.base(agentId: agent).hosts == Self.common)
-            #expect(try Self.golden(agent).hosts == Self.common + ["registry.npmjs.org"])
+            #expect(try Self.golden(agent).hosts == Self.common)
         }
         #expect(BuildNetworkPolicy.base.hosts == Self.common)
         #expect(try BuildNetworkPolicy(try EffectiveImage(ConfigImage())) == .base)
@@ -373,10 +377,10 @@ final class FakeBuildGateways: BuildGateways {
 
     @Test func aGoldenBuildKeepsItsAgentsHostsOnly() throws {
         let codex = try Self.golden("codex").hosts
-        #expect(codex == Self.common + Self.githubRelease + ["registry.npmjs.org"])
+        #expect(codex == Self.common + Self.githubRelease)
         #expect(!codex.contains("downloads.claude.ai"))
         let claude = try Self.golden("claude-code").hosts
-        #expect(claude == Self.common + ["downloads.claude.ai", "registry.npmjs.org"])
+        #expect(claude == Self.common + ["downloads.claude.ai"])
         #expect(!claude.contains { $0.contains("github") })
         let image = try EffectiveImage(ConfigImage())
         #expect(try BuildNetworkPolicy(image, agentId: "codex") == .base(agentId: "codex"))

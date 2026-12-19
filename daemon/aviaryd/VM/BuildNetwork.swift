@@ -92,11 +92,14 @@ public final class BuildNetwork: Sendable {
         lost.withLock { $0 = handler }
     }
 
-    /// The hosts every build VM may reach, whatever its agent: Ubuntu packages and Node.js.
+    /// The hosts every build VM may reach, whatever its agent: Ubuntu packages, Node.js, the
+    /// pinned Chrome for Testing build and the npm registry (the agent browser's downloads).
     public static let commonBuildRules: [GatewayRule] = [
         GatewayRule(id: "ubuntu-ports-https", host: "ports.ubuntu.com", port: 443),
         GatewayRule(id: "ubuntu-ports-http", host: "ports.ubuntu.com", port: 80),
         GatewayRule(id: "nodejs", host: "nodejs.org", port: 443),
+        GatewayRule(id: "chrome-for-testing", host: "storage.googleapis.com", port: 443),
+        GatewayRule(id: "npm-registry", host: "registry.npmjs.org", port: 443),
     ]
 
     /// The download hosts of each agent's install (amendment C59). An agent's build reaches only

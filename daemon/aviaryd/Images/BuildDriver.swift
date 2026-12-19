@@ -384,17 +384,22 @@ public struct BuildJob: Sendable {
             timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .verify)
     }
 
-    /// The names of the two install steps of a base build.
+    /// The names of the three install steps of a base build.
     // Spec is silent on the names; they are shown in the log and stored as `failedStep`.
     public static let nodeInstallStepName = "base.node"
+    public static let browserInstallStepName = "base.browser"
     public static let agentInstallStepName = "agent.install"
 
     /// The seed's script that installs Node.js (`imagebuilder/internal/seed`,
     /// `NodeInstallScript`).
     public static let nodeInstallScript = "/usr/local/libexec/aviary-install-node"
 
-    /// The steps of a base build after the guest's hello: Node.js, the agent, then the agent's
-    /// verify command. The two installs download over HTTPS through the build gateway, so they
+    /// The seed's script that installs the agent browser (`imagebuilder/internal/seed`,
+    /// `BrowserInstallScript`).
+    public static let browserInstallScript = "/usr/local/libexec/aviary-install-browser"
+
+    /// The steps of a base build after the guest's hello: Node.js, the browser, the agent, then
+    /// the agent's verify command. The three installs download over HTTPS through the build gateway, so they
     /// run here, after `configureBuild` gave the guest the gateway's CA, and not in cloud-init
     /// (M3 plan ruling G25). Throws when the agent's version is not pinned.
     public static func baseBuildSteps(_ agent: AgentDefinition) throws -> [ProvisionStepPlan] {
@@ -403,9 +408,12 @@ public struct BuildJob: Sendable {
                 index: 1, name: nodeInstallStepName, script: nodeInstallScript,
                 timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .step),
             ProvisionStepPlan(
-                index: 2, name: agentInstallStepName, script: try agent.install.resolvedScript(),
+                index: 2, name: browserInstallStepName, script: browserInstallScript,
                 timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .step),
-            agentVerifyStep(agent, index: 3),
+            ProvisionStepPlan(
+                index: 3, name: agentInstallStepName, script: try agent.install.resolvedScript(),
+                timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .step),
+            agentVerifyStep(agent, index: 4),
         ]
     }
 
