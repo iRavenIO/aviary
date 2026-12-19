@@ -125,6 +125,26 @@ The person types in the app, not in the VM, so the app decides what reaches the 
   address field), for fields the page does not mark.
 - Scope (owner, 19 December 2026): this protects the person's secrets from the agent. It is
   not a defence against phishing or a hostile site; such sites are out of scope.
+- The lock sheet names the site the secret is bound to in large type ("Password for
+  github.com"), so a look-alike host the agent set up is easy to see.
+
+### 7.3 Pages made in the VM (owner, 19 December 2026)
+
+The agent can build a page that looks like a real site. The person must always see when a
+page comes from inside the VM.
+
+- A page is "made in the VM" when the top-level address is `localhost`, `127.0.0.0/8`,
+  `::1`, `0.0.0.0`, the VM's own addresses, a `*.localhost` name, `file:`, or a `data:` or
+  `blob:` address opened from such a page. A frame inside a page counts the same way for the
+  field the person types in.
+- Such a page gets an orange frame around the whole view and a label "Made in this VM" in the
+  address field. The colours of real sites never use that frame.
+- Secret typing on such a page shows "This page is made in the VM. Your secret will not
+  leave the Mac." and binds the placeholder to no site, so the gateway never swaps it. The
+  agent's page gets only the placeholder.
+- The address and frame list come from the VM and are not proof. This mark is a help for the
+  person, in the scope above, not a security boundary; the boundary is the binding of secrets
+  to a site in the gateway.
 - The agent never sees the value. Its guide tells it to ask the person to sign in and wait.
 - In the trace, secret typing shows as "secret typed" with the site, never a value.
 - Known limits: a site that hashes or encrypts the password in the page before sending it
@@ -183,7 +203,7 @@ If a step fails, record why and change the plan before building.
 | G7 | App and proxy: dialogs, file chooser, downloads, HTTP Basic, permissions | builder |
 | G8 | Take control and follow-the-agent in the app | builder |
 | G9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
-| G10 | App and proxy: secret typing (detection, lock badge, manual lock, hand-off to the gateway) | boundary |
+| G10 | App and proxy: secret typing (detection, lock badge, manual lock, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
 | G11 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM | builder |
 
 Review: an independent review of G2 and G8 (the lock and the input path) and of G9 and G10
@@ -203,5 +223,7 @@ domain.
    both of you can answer.
 5. Open the trace. Expected: one `browser` event per step; the sign-in shows "secret typed",
    no value.
-6. In the run's terminal, search the browser profile for your password and a cookie value
+6. Ask the agent to serve a page with a password field on `localhost` and open it. Expected:
+   orange frame, "Made in this VM", and the lock sheet says the secret will not leave the Mac.
+7. In the run's terminal, search the browser profile for your password and a cookie value
    copied from the site. Expected: neither is found; only `avs_` placeholders.
