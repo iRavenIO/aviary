@@ -103,7 +103,12 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .vmlabel{display:none;background:var(--vm);color:#1a0d00;font-weight:700;font-size:10px;border-radius:var(--r-badge);padding:1px 6px;white-space:nowrap}
 .bwrap.vm .vmlabel{display:inline-block}
 .lockbtn{gap:5px;display:flex;align-items:center;padding:4px 9px;border-radius:var(--r-btn);color:var(--text-2);font-size:12px;border:1px solid var(--sep)}
-.lockbtn.on{color:#fff;background:var(--accent);border-color:var(--accent)}
+.lockbtn.on{color:#cbb8ff;border-color:var(--accent-muted);background:rgba(99,53,196,.12)}
+.lockbtn .fill{opacity:0;transition:opacity .2s}.lockbtn .tick{opacity:0}
+.lockbtn.on .tick{opacity:1}.lockbtn.on .fill{opacity:.35}
+.lockbtn.typing{color:#fff;background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 3px rgba(99,53,196,.3)}
+.lockbtn.typing .fill{opacity:1}
+.lockbtn.off{color:var(--interrupted);border-color:rgba(231,134,47,.5)}
 .ctl{padding:4px 10px;border-radius:var(--r-btn);font-size:12px;font-weight:600;border:1px solid var(--sep);color:var(--text-2)}
 .ctl.on{background:var(--interrupted);border-color:var(--interrupted);color:#1b0f00}
 .viewport{flex:1;min-height:0;position:relative;overflow:hidden;background:#fff}
@@ -132,8 +137,6 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 .fieldwrap{position:relative}
 .fieldwrap .badge{position:absolute;right:7px;top:50%;transform:translateY(-50%);background:var(--accent);color:#fff;border-radius:4px;font-size:10px;font-weight:700;padding:1px 6px;display:none;white-space:nowrap}
 .fieldwrap.vmf .badge{background:var(--vm);color:#1a0d00}
-.peek{font:11px var(--mono);color:#57606a;margin-top:4px;display:none}.peek.on{display:block}
-.peeklink{font-size:11px;color:#0969da;cursor:pointer;margin-top:2px}
 .fieldwrap.secret .badge{display:block}
 .fieldwrap.secret input{border-color:var(--accent);box-shadow:0 0 0 3px rgba(99,53,196,.25)}
 .p-docs{padding:28px 36px;font-family:Georgia,serif;line-height:1.6}
@@ -261,7 +264,7 @@ I need you to sign in to app.example.com in the Browser tab. I'll wait.<br>
           <div class="bar">
             <button class="ib" title="Back">‹</button><button class="ib" title="Forward">›</button><button class="ib" id="reload" title="Reload">↻</button>
             <div class="url"><span class="vmlabel">Made in this VM</span><span class="host" id="host"></span><span class="path" id="path"></span></div>
-            <button class="lockbtn" id="lock" title="Secret typing for the focused field">🔒 Secret</button>
+            <button class="lockbtn on" id="lock" title="Protected: passwords you type stay in Keychain; the page gets a fake. Turn off for a site that encrypts the password in the page."><svg class="shield" width="14" height="14" viewBox="0 0 16 16"><path d="M8 1.2l5.6 2.1v4.1c0 3.5-2.4 6.2-5.6 7.4C4.8 13.6 2.4 10.9 2.4 7.4V3.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path class="fill" d="M8 3l3.8 1.4v3c0 2.5-1.6 4.5-3.8 5.4C5.8 11.9 4.2 9.9 4.2 7.4v-3z" fill="currentColor"/><path class="tick" d="M5.6 7.9l1.7 1.6 3.1-3.3" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="lockText">Protected</span></button>
             <button class="ctl" id="ctl">Take control</button>
           </div>
           <div class="viewport" id="viewport">
@@ -322,8 +325,8 @@ const $=s=>document.querySelector(s);
 const PAGES={
   iraven:{host:'iraven.io',path:'/',title:'iRaven',color:'#6335C4',html:`<div class="p-iraven"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MzAiIGhlaWdodD0iNDMwIiBzdHlsZT0id2lkdGg6MTAwJTtoZWlnaHQ6MTAwJTt0cmFuc2Zvcm06dHJhbnNsYXRlM2QoMCwwLDApO2NvbnRlbnQtdmlzaWJpbGl0eTp2aXNpYmxlIiB2aWV3Qm94PSIwIDAgNDMwIDQzMCI+PGRlZnM+PGNsaXBQYXRoIGlkPSJqIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0icSI+PHBhdGggZD0iTTAgMGg0MzB2NDMwSDB6Ii8+PC9jbGlwUGF0aD48Y2xpcFBhdGggaWQ9ImYiPjxwYXRoIGQ9Ik0wIDBoNDMwdjQzMEgweiIvPjwvY2xpcFBhdGg+PGNsaXBQYXRoIGlkPSJuIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iaCI+PHBhdGggZD0iTTAgMGg0MzB2NDMwSDB6Ii8+PC9jbGlwUGF0aD48Y2xpcFBhdGggaWQ9ImsiPjxwYXRoIGQ9Ik0wIDBoNDMwdjQzMEgweiIvPjwvY2xpcFBhdGg+PGNsaXBQYXRoIGlkPSJpIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxmaWx0ZXIgaWQ9InIiIHdpZHRoPSIzMDAlIiBoZWlnaHQ9IjMwMCUiIHg9Ii0xMDAlIiB5PSItMTAwJSI+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZmlsdGVyX3Jlc3VsdF8wIi8+PC9maWx0ZXI+PGZpbHRlciBpZD0icCIgd2lkdGg9IjMwMCUiIGhlaWdodD0iMzAwJSIgeD0iLTEwMCUiIHk9Ii0xMDAlIj48ZmVHYXVzc2lhbkJsdXIgcmVzdWx0PSJmaWx0ZXJfcmVzdWx0XzAiIHN0ZERldmlhdGlvbj0iNTIuNSA1Mi41Ii8+PC9maWx0ZXI+PGZpbHRlciBpZD0ibCIgd2lkdGg9IjMwMCUiIGhlaWdodD0iMzAwJSIgeD0iLTEwMCUiIHk9Ii0xMDAlIj48ZmVHYXVzc2lhbkJsdXIgcmVzdWx0PSJmaWx0ZXJfcmVzdWx0XzAiLz48L2ZpbHRlcj48bWFzayBpZD0icyIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczE9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMTpocmVmPSIjYSIvPjwvbWFzaz48bWFzayBpZD0ibyIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczI9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMjpocmVmPSIjYiIvPjwvbWFzaz48bWFzayBpZD0ibSIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMzpocmVmPSIjZCIvPjwvbWFzaz48ZyBpZD0iYSIgY2xpcC1wYXRoPSJ1cmwoI2YpIiBzdHlsZT0iZGlzcGxheTpub25lIj48ZyBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aC8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PGcgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGgvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpub25lIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiLz48ZyBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGggY2xhc3M9InByaW1hcnkiLz48cGF0aCBjbGFzcz0icHJpbWFyeSIvPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PC9nPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0icHJpbWFyeSIgc3R5bGU9ImRpc3BsYXk6bm9uZSIvPjxnIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxwYXRoLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIvPjwvZz48L2c+PGcgaWQ9ImIiIGNsaXAtcGF0aD0idXJsKCNoKSIgc3R5bGU9ImRpc3BsYXk6YmxvY2siPjxnIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0bC00NS4yNzYtMy4wNDkiLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZT0iIzA4QTg4QSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjEyIiBkPSJNMzM3LjY3MSAxMDcuMTg0IDQwOCA5NS4zODdsLTEyLjM3MS0xNi4wMThhMzAgMzAgMCAwIDAtMjEuNzI3LTExLjU5NGwtNDUuMjc2LTMuMDQ5IiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjxnIG9wYWNpdHk9IjAiIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0Ii8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzNy42NzEgMTA3LjE4NCA0MDggOTUuMzg3bC0xMi4zNzEtMTYuMDE4YTMwIDMwIDAgMCAwLTIxLjcyNy0xMS41OTQiIGNsYXNzPSJzZWNvbmRhcnkiIG9wYWNpdHk9IjEiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTS0xOC4yMzItMTcuMjYyLTMyLjE2LTIuOTI0bDIyLjUgMjMuMTYyaDM5LjMyIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjI5LjY2IDM1NC43NjIpIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0ibS0yLjE2LTIwLjEyLTIyLjUgMjIuODA1IDIyLjUgMjIuODA0aDI0LjMyIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjYyLjE2IDM0OS41MTEpIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMxMjEzMzEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzOC4zMSAyMzEuMjg0YzcuMzkxIDEuOTU1IDE1LjUyOCAxLjEwMyAyMi42NzItMy4wMjJsLTIwLjkzNC0zNi4zODd2LjAzMm0tLjA1Mi0xLjExYzcuMjg1IDMuNTk0IDE3LjQ0MiA1LjgxMiAyOC45NzgtLjU0M2wtMzQuMi01OS41MDltNC4yNzItMzkuNzZjLS44NDEtMjMuMTgzLTIwLjg0NS00MS41MDQtNDQuNDg1LTM5LjczNS0xOC42NTYgMS4zOTYtMzQuMDYxIDE1LjEyNC0zNy41ODggMzMuNDk3bC0yMS43NTcgODAuNDU1bTk5LjM4Ni0zNC40ODUgNC40MDctMzUuODg0YTQyIDQyIDAgMCAwIC4wMzctMy44NDhtLTEwMy44MyA3NC4yMTdMMjIuMDAxIDM3OC40MTdsMjkuNjk5IDQuMjQyYTQwIDQwIDAgMCAwIDMzLjk0MS0xMS4zMTNsMTYuNzM0LTE2LjczNSAxMzkuMTgtMjUuNDE0YzUwLjI4NS05LjE4MiA4OC40NDQtNDguOTAzIDk2Ljc1NS05Ny45MTMiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlPSIjMTIxMzMxIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTIiIGQ9Im04MC42NzYtMjYuNzQxLTQwLjYzIDQwLjYzYTQwIDQwIDAgMCAxLTQzLjc4NSA4LjU5bC0xNS4wNDgtNi4zMjZNMjguMjktMzAuOTI1bC01MC4xMzIgNTAuMTMzYTQwIDQwIDAgMCAxLTQzLjc4NiA4LjU5bC0xMS41MjYtNC44NDUiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTg5LjY3MiAyNjkuOTQ1KSIvPjxnIG9wYWNpdHk9IjAiIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0bC00NS4yNzYtMy4wNDlzLTI2LjY0OSAyMi4wNTYgOS42OTMgNDIuOTczIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzNy42NzEgMTA3LjE4NCA0MDggOTUuMzg3bC0xMi4zNzEtMTYuMDE4YTMwIDMwIDAgMCAwLTIxLjcyNy0xMS41OTRsLTQ1LjI3Ni0zLjA0OXMtMjYuNjQ5IDIyLjA1NiA5LjY5MyA0Mi45NzMiIGNsYXNzPSJzZWNvbmRhcnkiIG9wYWNpdHk9IjEiLz48L2c+PC9nPjxnIGlkPSJkIiBjbGlwLXBhdGg9InVybCgjaSkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxnIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxwYXRoLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIvPjwvZz48ZyBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aC8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIgc3R5bGU9ImRpc3BsYXk6bm9uZSIvPjxnIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aCBjbGFzcz0icHJpbWFyeSIvPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PHBhdGggY2xhc3M9InByaW1hcnkiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpub25lIi8+PGcgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGgvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjwvZz48L2RlZnM+PGcgY2xpcC1wYXRoPSJ1cmwoI2opIj48ZyBjbGlwLXBhdGg9InVybCgjaykiIGZpbHRlcj0idXJsKCNsKSIgbWFzaz0idXJsKCNtKSIgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggY2xhc3M9InByaW1hcnkiLz48L2c+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggY2xhc3M9InNlY29uZGFyeSIvPjwvZz48L2c+PGcgY2xpcC1wYXRoPSJ1cmwoI24pIiBtYXNrPSJ1cmwoI28pIiBzdHlsZT0iZGlzcGxheTpibG9jayI+PGcgZmlsdGVyPSJ1cmwoI3ApIiB0cmFuc2Zvcm09InJvdGF0ZSgtOTQgMjM4Ljc2MiAtMTYuNTY1KXNjYWxlKDIuNCkiPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGZpbGw9IiM0QkUxRUMiIGQ9Ik0wLTI1MGMxMzcuOTc1IDAgMjUwIDExMi4wMjUgMjUwIDI1MFMxMzcuOTc1IDI1MCAwIDI1MC0yNTAgMTM3Ljk3NS0yNTAgMC0xMzcuOTc1LTI1MCAwLTI1MCIgY2xhc3M9InByaW1hcnkiLz48L2c+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggZmlsbD0iI0NCNUVFRSIgZD0iTTExMy4yNDItMjk1LjM4NGM5Ny40NzggMCAxNzYuNSA3OS4wMjIgMTc2LjUgMTc2LjVzLTc5LjAyMiAxNzYuNS0xNzYuNSAxNzYuNWMtNDMuOTQ4IDAtNzQuMzk2LTM0LjA1Ny0xMDUuMjktNjAuNjMxLTM3LjYzMS0zMi4zNjktNzEuMjEtNjIuMzM4LTcxLjIxLTExNS44NjkgMC05Ny40NzggNzkuMDIyLTE3Ni41IDE3Ni41LTE3Ni41IiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjwvZz48L2c+PGcgY2xpcC1wYXRoPSJ1cmwoI3EpIiBmaWx0ZXI9InVybCgjcikiIG1hc2s9InVybCgjcykiIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PC9nPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PC9nPjwvZz48L3N2Zz4=" width="90" alt=""><h1>iRaven</h1><p>Tools for people who work with agents.</p></div>`},
   docs:{host:'docs.iraven.io',path:'/start',title:'Getting started',color:'#0969da',html:`<div class="p-docs"><h1>Getting started</h1><p>Install Aviary, start a run, and watch the agent work.</p><h2>1. Install</h2><p>Open the disk image and move Aviary to Applications. <span class="hl" id="brokenLink">See the release notes</span>.</p><h2>2. First run</h2><p>Choose a project folder and an agent.</p><span class="dl" id="dlLink">Download the sample project (zip)</span></div>`},
-  signin:{host:'app.example.com',path:'/login',title:'Sign in · Example',color:'#2563eb',html:`<div class="p-si"><div class="logo"></div><h1>Sign in to Example</h1><form onsubmit="return false"><label>Email</label><input id="siUser" value="you@example.com"><label>Password</label><div class="fieldwrap" id="pwWrap"><input id="siPw" type="password" autocomplete="current-password"><span class="badge">🔒 Kept on Mac</span></div><div class="peeklink" id="peekLink">Show what the page got</div><div class="peek" id="peek"></div><div class="go" id="siGo">Sign in</div></form></div>`},
-  local:{host:'localhost:5173',path:'/login',title:'localhost',color:'#FF8A1F',vm:true,html:`<div class="p-local">$ npm run dev<br>VITE ready on http://localhost:5173<div class="card"><b>Sign in</b><div class="fieldwrap vmf" id="pwWrap"><input type="password" id="siPw" placeholder="Password"><span class="badge">Made in the VM: stays on Mac</span></div><div class="peeklink" id="peekLink">Show what the page got</div><div class="peek" id="peek"></div></div></div>`}
+  signin:{host:'app.example.com',path:'/login',title:'Sign in · Example',color:'#2563eb',html:`<div class="p-si"><div class="logo"></div><h1>Sign in to Example</h1><form onsubmit="return false"><label>Email</label><input id="siUser" value="you@example.com"><label>Password</label><div class="fieldwrap" id="pwWrap"><input id="siPw" type="password" autocomplete="current-password"></div><div class="go" id="siGo">Sign in</div></form></div>`},
+  local:{host:'localhost:5173',path:'/login',title:'localhost',color:'#FF8A1F',vm:true,html:`<div class="p-local">$ npm run dev<br>VITE ready on http://localhost:5173<div class="card"><b>Sign in</b><div class="fieldwrap vmf" id="pwWrap"><input type="password" id="siPw" placeholder="Password"></div></div></div>`}
 };
 let tabs=[],active=-1,agentTab=-1,held=false,secretOn=false,dl=0;
 
@@ -344,7 +347,7 @@ function show(i,byPerson){active=i;const p=PAGES[tabs[i]];
   $('#bwrap').classList.toggle('vm',!!p.vm);
   $('#agentStatus').textContent=agentTab===i?'● Claude is in this tab':'● Claude is in another tab';
   if(byPerson)trace('person','switched to '+p.host);
-  wirePage(tabs[i]);renderStrip()}
+  wirePage(tabs[i]);renderStrip();syncLock()}
 function openTab(key,byAgent){tabs.push(key);if(byAgent)agentTab=tabs.length-1;show(tabs.length-1);
   trace(byAgent?'agent':'person','new_page '+PAGES[key].host+PAGES[key].path)}
 function closeTab(i){tabs.splice(i,1);if(agentTab===i)agentTab=-1;else if(agentTab>i)agentTab--;
@@ -359,24 +362,26 @@ function wirePage(key){
   if(key==='docs'){$('#dlLink').onclick=download;return}
   const pw=$('#siPw');if(!pw)return;
   const vm=!!PAGES[key].vm,host=PAGES[key].host;
-  pw.onfocus=()=>{$('#pwWrap').classList.add('secret');$('#lock').classList.add('on')};
-  pw.onblur=()=>{$('#lock').classList.remove('on');if(realPw)storeSecret(host,vm)};
+  pw.onfocus=()=>{if(prot[host]!==false)$('#lock').classList.add('typing')};
+  pw.onblur=()=>{$('#lock').classList.remove('typing');if(realPw&&prot[host]!==false)storeSecret(host,vm)};
   pw.onkeydown=e=>{if(e.key==='Enter')pw.blur()};
-  pw.addEventListener('beforeinput',e=>{e.preventDefault();
+  pw.addEventListener('beforeinput',e=>{if(prot[host]===false)return;e.preventDefault();
     if(e.inputType.startsWith('delete')){realPw=realPw.slice(0,-1);fakePw=fakePw.slice(0,-1);pw.value=fakePw;updPeek();return}
     const d=e.data||(e.dataTransfer&&e.dataTransfer.getData('text'))||'';[...d].forEach(typeSecret)});
-  $('#peekLink').onclick=()=>{$('#peek').classList.toggle('on');updPeek()};
   const go=$('#siGo');if(go)go.onclick=()=>{trace('person','sign in · '+host);trace('system','gateway: fake → real from Keychain, only for '+host.replace(/^app\./,''))};
 }
 function typeSecret(c){realPw+=c;fakePw+=fakeFor(c);$('#siPw').value=fakePw;updPeek()}
-function updPeek(){const p=$('#peek');if(p)p.textContent='Page got: '+(fakePw||'(empty)')+'   ·   length '+fakePw.length}
+function updPeek(){}
 function storeSecret(host,vm){
   if(vm)trace('secret','secret typed on a page made in the VM: not stored, never swapped');
   else trace('secret','secret typed, kept in Keychain ('+host+')');
 }
 function sheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('on'));if(id)$(id).classList.add('on')}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>sheet(null));
-$('#lock').onclick=()=>{const w=$('#pwWrap');if(w){w.classList.toggle('secret');$('#lock').classList.toggle('on')}};
+const prot={};
+function syncLock(){const h=PAGES[tabs[active]].host,on=prot[h]!==false,l=$('#lock');l.classList.toggle('on',on);l.classList.toggle('off',!on);$('#lockText').textContent=on?'Protected':'Not protected'}
+$('#lock').onclick=()=>{const h=PAGES[tabs[active]].host;prot[h]=prot[h]===false;syncLock();
+  trace('person',(prot[h]===false?'turned Protected off for ':'turned Protected on for ')+h)};
 $('#ctl').onclick=()=>{held=!held;$('#ctl').classList.toggle('on',held);$('#ctl').textContent=held?'Release control':'Take control';
   $('#bwrap').classList.toggle('held',held);trace('person',held?'took control':'released control')};
 $('#plus').onclick=()=>openTab('iraven');
@@ -412,7 +417,7 @@ $('#play').onclick=async()=>{if(playing)return;playing=true;
   $('#ctl').click();await wait(800);
   $('#siPw').focus();await wait(500);
   for(const c of 'Sunset!2026'){typeSecret(c);await wait(140)}
-  $('#peek').classList.add('on');await wait(1800);$('#siPw').blur();await wait(500);$('#siGo').click();await wait(1200);
+  await wait(1200);$('#siPw').blur();await wait(500);$('#siGo').click();await wait(1200);
   $('#ctl').click();await wait(800);
   openTab('local',true);await wait(1500);
   playing=false};

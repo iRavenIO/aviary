@@ -117,9 +117,14 @@ The person types the real password in the Browser tab as on any site. The app, n
 receives the keys, so the real value never enters the VM.
 
 - Secret fields: `type=password`, and `autocomplete` values `current-password`,
-  `new-password`, `one-time-code`, `cc-number`, `cc-csc`. The person can also mark any other
-  field with the lock button by the address field. No dialog opens; the field shows a small
-  lock badge, "Kept on Mac".
+  `new-password`, `one-time-code`, `cc-number`, `cc-csc`.
+- Nothing is added to the page (owner, 19 December 2026): no badge, no dialog, no text. The
+  browser works like any other browser.
+- One toggle in the toolbar, "Protected", with a shield icon. On by default. On: secret
+  fields get the fake and the real value goes to Keychain. Off: the field gets what the
+  person types, for a site that encrypts the password in the page. The choice is kept per
+  site for the run. While the person types in a secret field with Protected on, the shield
+  fills to show it is working.
 - Fake of the same shape: for each key the person types, the app types one random character
   of the same kind into the page: a lower-case letter for a lower-case letter, an upper-case
   letter for an upper-case letter, a digit for a digit, and one of `-` `_` `.` `~` for any
@@ -141,8 +146,8 @@ receives the keys, so the real value never enters the VM.
   not a defence against phishing or a hostile site; such sites are out of scope.
 - Known limit: a site that hashes or encrypts the password in the page before sending it
   (for example SRP sign-in) sends a hash of the fake, which the gateway cannot find, and the
-  sign-in fails. For such a field the person turns the lock off; after a warning, the real
-  value goes into the VM.
+  sign-in fails. The person turns Protected off for that site and signs in; the real value
+  then goes into the VM.
 
 ### 7.3 Pages made in the VM (owner, 19 December 2026)
 
@@ -155,8 +160,8 @@ page comes from inside the VM.
   field the person types in.
 - Such a page gets an orange frame around the whole view and a label "Made in this VM" in the
   address field. The colours of real sites never use that frame.
-- A secret field on such a page gets the badge "Made in the VM: stays on Mac". The fake is
-  bound to no site, so the gateway never swaps it, and nothing is stored in Keychain.
+- On such a page a secret field still gets a fake, bound to no site, so the gateway never
+  swaps it and nothing is stored in Keychain. Nothing is shown in the page itself.
 - The address and frame list come from the VM and are not proof. This mark is a help for the
   person, in the scope above, not a security boundary; the boundary is the binding of secrets
   to a site in the gateway.
@@ -211,7 +216,7 @@ If a step fails, record why and change the plan before building.
 | G7 | App and proxy: dialogs, file chooser, downloads, HTTP Basic, permissions | builder |
 | G8 | Take control and follow-the-agent in the app | builder |
 | G9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
-| G10 | App and proxy: secret typing (detection, lock badge, manual lock, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
+| G10 | App and proxy: secret typing (detection, Protected toggle per site, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
 | G11 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM | builder |
 
 Review: an independent review of G2 and G8 (the lock and the input path) and of G9 and G10
@@ -232,6 +237,6 @@ domain.
 5. Open the trace. Expected: one `browser` event per step; the sign-in shows "secret typed,
    kept in Keychain", no value.
 6. Ask the agent to serve a page with a password field on `localhost` and open it. Expected:
-   orange frame, "Made in this VM", and the field badge says the secret stays on the Mac.
+   orange frame and "Made in this VM"; the page itself shows nothing added.
 7. In the run's terminal, search the browser profile for your password and a cookie value
    copied from the site. Expected: neither is found; only `avs_` placeholders.
