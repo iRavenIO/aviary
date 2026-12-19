@@ -88,8 +88,9 @@ The gateway already sees the browser's traffic in clear (the run's CA, as for th
 own credentials); it swaps placeholders for real values on the way out and real values for
 placeholders on the way in.
 
-A placeholder is `avs_` and 32 random letters and digits (no characters that URL, JSON or
-form encoding would change). Each placeholder is bound to one site: the registrable domain
+A cookie placeholder is `avs_` and 32 random letters and digits (no characters that URL,
+JSON or form encoding would change); a password fake has the shape of the password (7.2).
+Each placeholder is bound to one site: the registrable domain
 (eTLD+1) where it was made. The gateway puts the real value back only in requests to that
 site. A placeholder sent anywhere else goes out unchanged, so the real value cannot be
 carried to another site by the agent or by a page.
@@ -110,23 +111,38 @@ carried to another site by the agent or by a page.
 - Cookies live as long as the run. Keeping sign-ins between runs (the scopes of ADR 0009) is
   a later step on top of the same store.
 
-### 7.2 Passwords and other secret fields
+### 7.2 Passwords and other secret fields (owner, 19 December 2026)
 
-The person types in the app, not in the VM, so the app decides what reaches the VM.
+The person types the real password in the Browser tab as on any site. The app, not the VM,
+receives the keys, so the real value never enters the VM.
 
-- Before it sends keys, the app asks the proxy what the focused field is. For
-  `type=password`, and for `autocomplete` values `current-password`, `new-password`,
-  `one-time-code`, `cc-number`, `cc-csc`, the app switches to secret typing.
-- Secret typing: the field gets a lock badge in the app. Keys are kept on the Mac. When the
-  person leaves the field or presses Return, the app makes a placeholder, gives the real value
-  to the gateway bound to the site in the address field, and types only the placeholder into
-  the page.
-- The person can also turn secret typing on by hand for any field (a lock button by the
-  address field), for fields the page does not mark.
+- Secret fields: `type=password`, and `autocomplete` values `current-password`,
+  `new-password`, `one-time-code`, `cc-number`, `cc-csc`. The person can also mark any other
+  field with the lock button by the address field. No dialog opens; the field shows a small
+  lock badge, "Kept on Mac".
+- Fake of the same shape: for each key the person types, the app types one random character
+  of the same kind into the page: a lower-case letter for a lower-case letter, an upper-case
+  letter for an upper-case letter, a digit for a digit, and one of `-` `_` `.` `~` for any
+  other character. Backspace and paste work the same way. The page sees a value with the
+  same length and the same kinds of characters, so the site's own rules ("one digit, one
+  symbol, 8 to 64 characters") pass, and the field shows the usual dots.
+- The four symbols are the ones that URL, form and JSON encoding leave unchanged, so the fake
+  looks the same in every request.
+- Keychain: when the person leaves the field or sends the form, the app stores the real
+  value in the Mac's Keychain, in an Aviary item named after the site and the user name next
+  to it, and gives the gateway the pair (fake, Keychain item) bound to the site in the
+  address field. The gateway reads the real value from Keychain when a request to that site
+  holds the fake, and puts it in place of the fake. The entry stays in Keychain for later
+  use (filling a saved password is a later step); the fake goes away with the run.
+- The agent never sees the real value. Its guide tells it to ask the person to sign in and
+  wait.
+- The trace shows "secret typed, kept in Keychain" with the site, never a value.
 - Scope (owner, 19 December 2026): this protects the person's secrets from the agent. It is
   not a defence against phishing or a hostile site; such sites are out of scope.
-- The lock sheet names the site the secret is bound to in large type ("Password for
-  github.com"), so a look-alike host the agent set up is easy to see.
+- Known limit: a site that hashes or encrypts the password in the page before sending it
+  (for example SRP sign-in) sends a hash of the fake, which the gateway cannot find, and the
+  sign-in fails. For such a field the person turns the lock off; after a warning, the real
+  value goes into the VM.
 
 ### 7.3 Pages made in the VM (owner, 19 December 2026)
 
@@ -139,19 +155,11 @@ page comes from inside the VM.
   field the person types in.
 - Such a page gets an orange frame around the whole view and a label "Made in this VM" in the
   address field. The colours of real sites never use that frame.
-- Secret typing on such a page shows "This page is made in the VM. Your secret will not
-  leave the Mac." and binds the placeholder to no site, so the gateway never swaps it. The
-  agent's page gets only the placeholder.
+- A secret field on such a page gets the badge "Made in the VM: stays on Mac". The fake is
+  bound to no site, so the gateway never swaps it, and nothing is stored in Keychain.
 - The address and frame list come from the VM and are not proof. This mark is a help for the
   person, in the scope above, not a security boundary; the boundary is the binding of secrets
   to a site in the gateway.
-- The agent never sees the value. Its guide tells it to ask the person to sign in and wait.
-- In the trace, secret typing shows as "secret typed" with the site, never a value.
-- Known limits: a site that hashes or encrypts the password in the page before sending it
-  (for example SRP sign-in) gets the placeholder hashed and the sign-in fails; a site that
-  checks password rules in the page sees the placeholder's length and characters. For these
-  the person turns secret typing off for that field and the value goes into the VM, after a
-  warning.
 
 ## 8. Not in this version
 
@@ -203,7 +211,7 @@ If a step fails, record why and change the plan before building.
 | G7 | App and proxy: dialogs, file chooser, downloads, HTTP Basic, permissions | builder |
 | G8 | Take control and follow-the-agent in the app | builder |
 | G9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
-| G10 | App and proxy: secret typing (detection, lock badge, manual lock, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
+| G10 | App and proxy: secret typing (detection, lock badge, manual lock, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
 | G11 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM | builder |
 
 Review: an independent review of G2 and G8 (the lock and the input path) and of G9 and G10
@@ -221,9 +229,9 @@ domain.
    the agent now works signed in.
 4. Open a page with `alert`, a download link and a file upload. Expected: the sheets show and
    both of you can answer.
-5. Open the trace. Expected: one `browser` event per step; the sign-in shows "secret typed",
-   no value.
+5. Open the trace. Expected: one `browser` event per step; the sign-in shows "secret typed,
+   kept in Keychain", no value.
 6. Ask the agent to serve a page with a password field on `localhost` and open it. Expected:
-   orange frame, "Made in this VM", and the lock sheet says the secret will not leave the Mac.
+   orange frame, "Made in this VM", and the field badge says the secret stays on the Mac.
 7. In the run's terminal, search the browser profile for your password and a cookie value
    copied from the site. Expected: neither is found; only `avs_` placeholders.

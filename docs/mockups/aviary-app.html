@@ -121,16 +121,19 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 /* fake pages */
 .p-iraven{background:linear-gradient(160deg,#0f1020,#1d1440);color:#eee;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
 .p-iraven h1{font-size:40px;letter-spacing:-.02em}.p-iraven p{color:#b9b4d6}
-.p-gh{background:#f6f8fa;min-height:100%;display:flex;flex-direction:column;align-items:center;padding-top:40px}
-.p-gh .logo{width:48px;height:48px;border-radius:50%;background:#1f2328;margin-bottom:14px}
-.p-gh h1{font-weight:300;font-size:24px;margin-bottom:14px}
-.p-gh form{background:#fff;border:1px solid #d0d7de;border-radius:6px;padding:16px;width:300px;display:flex;flex-direction:column;gap:6px}
-.p-gh label{font-size:13px;font-weight:500;margin-top:6px}
-.p-gh input{font:14px var(--ui);padding:6px 8px;border:1px solid #d0d7de;border-radius:6px;outline:none;color:#1b1c24}
-.p-gh input:focus{border-color:#0969da;box-shadow:0 0 0 3px rgba(9,105,218,.25)}
-.p-gh .go{margin-top:12px;background:#1f883d;color:#fff;border-radius:6px;padding:7px;font-weight:600;text-align:center}
+.p-si{background:#f6f8fa;min-height:100%;display:flex;flex-direction:column;align-items:center;padding-top:40px}
+.p-si .logo{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,#0ea5a4,#2563eb);margin-bottom:14px}
+.p-si h1{font-weight:300;font-size:24px;margin-bottom:14px}
+.p-si form{background:#fff;border:1px solid #d0d7de;border-radius:6px;padding:16px;width:300px;display:flex;flex-direction:column;gap:6px}
+.p-si label{font-size:13px;font-weight:500;margin-top:6px}
+.p-si input{font:14px var(--ui);padding:6px 8px;border:1px solid #d0d7de;border-radius:6px;outline:none;color:#1b1c24}
+.p-si input:focus{border-color:#0969da;box-shadow:0 0 0 3px rgba(9,105,218,.25)}
+.p-si .go{margin-top:12px;background:#1f883d;color:#fff;border-radius:6px;padding:7px;font-weight:600;text-align:center}
 .fieldwrap{position:relative}
-.fieldwrap .badge{position:absolute;right:7px;top:50%;transform:translateY(-50%);background:var(--accent);color:#fff;border-radius:4px;font-size:10px;font-weight:700;padding:1px 5px;display:none}
+.fieldwrap .badge{position:absolute;right:7px;top:50%;transform:translateY(-50%);background:var(--accent);color:#fff;border-radius:4px;font-size:10px;font-weight:700;padding:1px 6px;display:none;white-space:nowrap}
+.fieldwrap.vmf .badge{background:var(--vm);color:#1a0d00}
+.peek{font:11px var(--mono);color:#57606a;margin-top:4px;display:none}.peek.on{display:block}
+.peeklink{font-size:11px;color:#0969da;cursor:pointer;margin-top:2px}
 .fieldwrap.secret .badge{display:block}
 .fieldwrap.secret input{border-color:var(--accent);box-shadow:0 0 0 3px rgba(99,53,196,.25)}
 .p-docs{padding:28px 36px;font-family:Georgia,serif;line-height:1.6}
@@ -192,7 +195,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
   <div class="demo-btns">
     <button class="btn primary" id="play">▶ Play the demo</button>
     <button class="btn" data-go="iraven">Start page</button>
-    <button class="btn" data-go="gh">Sign-in page</button>
+    <button class="btn" data-go="signin">Sign-in page</button>
     <button class="btn" data-go="local">Page made in the VM</button>
   </div>
 </div>
@@ -247,7 +250,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 <span class="d">● chrome-devtools · new_page https://iraven.io</span><br>
 <span class="d">● chrome-devtools · take_snapshot</span><br>
 <span class="d">● chrome-devtools · new_page https://docs.iraven.io/start</span><br>
-I need you to sign in to GitHub in the Browser tab. I'll wait.<br>
+I need you to sign in to app.example.com in the Browser tab. I'll wait.<br>
 <span class="d">● waiting for the person…</span>
       </div></div>
       <div class="pane" id="pane-x"><div class="placeholder">This tab exists in Aviary today; the mockup shows only the Browser tab.</div></div>
@@ -268,14 +271,6 @@ I need you to sign in to GitHub in the Browser tab. I'll wait.<br>
             <span class="agent" id="agentStatus">● Claude is in this tab</span>
             <span class="held">● You have control. The agent's clicks wait.</span>
             <span style="margin-left:auto;cursor:pointer" id="dlToggle">⬇ Downloads (<span id="dlCount">0</span>)</span>
-          </div>
-
-          <div class="sheet" id="sheetSecret">
-            <h4>🔒 Secret typing</h4>
-            <div class="muted">Password for</div>
-            <div class="big" id="secretHost">github.com</div>
-            <div class="muted" id="secretText">Your password stays on this Mac. The page gets a placeholder; the gateway puts the real one back only in requests to this site.</div>
-            <div class="row"><button class="btn small" data-close>Cancel</button><button class="btn small primary" id="secretOk">Use secret</button></div>
           </div>
 
           <div class="sheet" id="sheetAlert">
@@ -327,8 +322,8 @@ const $=s=>document.querySelector(s);
 const PAGES={
   iraven:{host:'iraven.io',path:'/',title:'iRaven',color:'#6335C4',html:`<div class="p-iraven"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MzAiIGhlaWdodD0iNDMwIiBzdHlsZT0id2lkdGg6MTAwJTtoZWlnaHQ6MTAwJTt0cmFuc2Zvcm06dHJhbnNsYXRlM2QoMCwwLDApO2NvbnRlbnQtdmlzaWJpbGl0eTp2aXNpYmxlIiB2aWV3Qm94PSIwIDAgNDMwIDQzMCI+PGRlZnM+PGNsaXBQYXRoIGlkPSJqIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0icSI+PHBhdGggZD0iTTAgMGg0MzB2NDMwSDB6Ii8+PC9jbGlwUGF0aD48Y2xpcFBhdGggaWQ9ImYiPjxwYXRoIGQ9Ik0wIDBoNDMwdjQzMEgweiIvPjwvY2xpcFBhdGg+PGNsaXBQYXRoIGlkPSJuIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxjbGlwUGF0aCBpZD0iaCI+PHBhdGggZD0iTTAgMGg0MzB2NDMwSDB6Ii8+PC9jbGlwUGF0aD48Y2xpcFBhdGggaWQ9ImsiPjxwYXRoIGQ9Ik0wIDBoNDMwdjQzMEgweiIvPjwvY2xpcFBhdGg+PGNsaXBQYXRoIGlkPSJpIj48cGF0aCBkPSJNMCAwaDQzMHY0MzBIMHoiLz48L2NsaXBQYXRoPjxmaWx0ZXIgaWQ9InIiIHdpZHRoPSIzMDAlIiBoZWlnaHQ9IjMwMCUiIHg9Ii0xMDAlIiB5PSItMTAwJSI+PGZlR2F1c3NpYW5CbHVyIHJlc3VsdD0iZmlsdGVyX3Jlc3VsdF8wIi8+PC9maWx0ZXI+PGZpbHRlciBpZD0icCIgd2lkdGg9IjMwMCUiIGhlaWdodD0iMzAwJSIgeD0iLTEwMCUiIHk9Ii0xMDAlIj48ZmVHYXVzc2lhbkJsdXIgcmVzdWx0PSJmaWx0ZXJfcmVzdWx0XzAiIHN0ZERldmlhdGlvbj0iNTIuNSA1Mi41Ii8+PC9maWx0ZXI+PGZpbHRlciBpZD0ibCIgd2lkdGg9IjMwMCUiIGhlaWdodD0iMzAwJSIgeD0iLTEwMCUiIHk9Ii0xMDAlIj48ZmVHYXVzc2lhbkJsdXIgcmVzdWx0PSJmaWx0ZXJfcmVzdWx0XzAiLz48L2ZpbHRlcj48bWFzayBpZD0icyIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczE9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMTpocmVmPSIjYSIvPjwvbWFzaz48bWFzayBpZD0ibyIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczI9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMjpocmVmPSIjYiIvPjwvbWFzaz48bWFzayBpZD0ibSIgbWFzay10eXBlPSJhbHBoYSI+PHVzZSB4bWxuczpuczM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIG5zMzpocmVmPSIjZCIvPjwvbWFzaz48ZyBpZD0iYSIgY2xpcC1wYXRoPSJ1cmwoI2YpIiBzdHlsZT0iZGlzcGxheTpub25lIj48ZyBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aC8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PGcgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGgvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpub25lIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiLz48ZyBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGggY2xhc3M9InByaW1hcnkiLz48cGF0aCBjbGFzcz0icHJpbWFyeSIvPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PC9nPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0icHJpbWFyeSIgc3R5bGU9ImRpc3BsYXk6bm9uZSIvPjxnIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxwYXRoLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIvPjwvZz48L2c+PGcgaWQ9ImIiIGNsaXAtcGF0aD0idXJsKCNoKSIgc3R5bGU9ImRpc3BsYXk6YmxvY2siPjxnIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0bC00NS4yNzYtMy4wNDkiLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZT0iIzA4QTg4QSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjEyIiBkPSJNMzM3LjY3MSAxMDcuMTg0IDQwOCA5NS4zODdsLTEyLjM3MS0xNi4wMThhMzAgMzAgMCAwIDAtMjEuNzI3LTExLjU5NGwtNDUuMjc2LTMuMDQ5IiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjxnIG9wYWNpdHk9IjAiIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0Ii8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzNy42NzEgMTA3LjE4NCA0MDggOTUuMzg3bC0xMi4zNzEtMTYuMDE4YTMwIDMwIDAgMCAwLTIxLjcyNy0xMS41OTQiIGNsYXNzPSJzZWNvbmRhcnkiIG9wYWNpdHk9IjEiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTS0xOC4yMzItMTcuMjYyLTMyLjE2LTIuOTI0bDIyLjUgMjMuMTYyaDM5LjMyIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjI5LjY2IDM1NC43NjIpIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0ibS0yLjE2LTIwLjEyLTIyLjUgMjIuODA1IDIyLjUgMjIuODA0aDI0LjMyIiBjbGFzcz0ic2Vjb25kYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMjYyLjE2IDM0OS41MTEpIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMxMjEzMzEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzOC4zMSAyMzEuMjg0YzcuMzkxIDEuOTU1IDE1LjUyOCAxLjEwMyAyMi42NzItMy4wMjJsLTIwLjkzNC0zNi4zODd2LjAzMm0tLjA1Mi0xLjExYzcuMjg1IDMuNTk0IDE3LjQ0MiA1LjgxMiAyOC45NzgtLjU0M2wtMzQuMi01OS41MDltNC4yNzItMzkuNzZjLS44NDEtMjMuMTgzLTIwLjg0NS00MS41MDQtNDQuNDg1LTM5LjczNS0xOC42NTYgMS4zOTYtMzQuMDYxIDE1LjEyNC0zNy41ODggMzMuNDk3bC0yMS43NTcgODAuNDU1bTk5LjM4Ni0zNC40ODUgNC40MDctMzUuODg0YTQyIDQyIDAgMCAwIC4wMzctMy44NDhtLTEwMy44MyA3NC4yMTdMMjIuMDAxIDM3OC40MTdsMjkuNjk5IDQuMjQyYTQwIDQwIDAgMCAwIDMzLjk0MS0xMS4zMTNsMTYuNzM0LTE2LjczNSAxMzkuMTgtMjUuNDE0YzUwLjI4NS05LjE4MiA4OC40NDQtNDguOTAzIDk2Ljc1NS05Ny45MTMiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlPSIjMTIxMzMxIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMTIiIGQ9Im04MC42NzYtMjYuNzQxLTQwLjYzIDQwLjYzYTQwIDQwIDAgMCAxLTQzLjc4NSA4LjU5bC0xNS4wNDgtNi4zMjZNMjguMjktMzAuOTI1bC01MC4xMzIgNTAuMTMzYTQwIDQwIDAgMCAxLTQzLjc4NiA4LjU5bC0xMS41MjYtNC44NDUiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpibG9jayIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTg5LjY3MiAyNjkuOTQ1KSIvPjxnIG9wYWNpdHk9IjAiIHN0eWxlPSJkaXNwbGF5OmJsb2NrIj48cGF0aCBmaWxsPSJyZWQiIGQ9Ik0zMzcuNjcxIDEwNy4xODQgNDA4IDk1LjM4N2wtMTIuMzcxLTE2LjAxOGEzMCAzMCAwIDAgMC0yMS43MjctMTEuNTk0bC00NS4yNzYtMy4wNDlzLTI2LjY0OSAyMi4wNTYgOS42OTMgNDIuOTczIi8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2U9IiMwOEE4OEEiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLXdpZHRoPSIxMiIgZD0iTTMzNy42NzEgMTA3LjE4NCA0MDggOTUuMzg3bC0xMi4zNzEtMTYuMDE4YTMwIDMwIDAgMCAwLTIxLjcyNy0xMS41OTRsLTQ1LjI3Ni0zLjA0OXMtMjYuNjQ5IDIyLjA1NiA5LjY5MyA0Mi45NzMiIGNsYXNzPSJzZWNvbmRhcnkiIG9wYWNpdHk9IjEiLz48L2c+PC9nPjxnIGlkPSJkIiBjbGlwLXBhdGg9InVybCgjaSkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxnIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxwYXRoLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIvPjwvZz48ZyBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aC8+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJzZWNvbmRhcnkiIHN0eWxlPSJkaXNwbGF5Om5vbmUiLz48cGF0aCBmaWxsLW9wYWNpdHk9IjAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgY2xhc3M9InNlY29uZGFyeSIgc3R5bGU9ImRpc3BsYXk6bm9uZSIvPjxnIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHlsZT0iZGlzcGxheTpub25lIj48cGF0aCBjbGFzcz0icHJpbWFyeSIvPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PHBhdGggY2xhc3M9InByaW1hcnkiLz48L2c+PHBhdGggZmlsbC1vcGFjaXR5PSIwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGNsYXNzPSJwcmltYXJ5IiBzdHlsZT0iZGlzcGxheTpub25lIi8+PGcgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PHBhdGgvPjxwYXRoIGZpbGwtb3BhY2l0eT0iMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjwvZz48L2RlZnM+PGcgY2xpcC1wYXRoPSJ1cmwoI2opIj48ZyBjbGlwLXBhdGg9InVybCgjaykiIGZpbHRlcj0idXJsKCNsKSIgbWFzaz0idXJsKCNtKSIgc3R5bGU9ImRpc3BsYXk6bm9uZSI+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggY2xhc3M9InByaW1hcnkiLz48L2c+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggY2xhc3M9InNlY29uZGFyeSIvPjwvZz48L2c+PGcgY2xpcC1wYXRoPSJ1cmwoI24pIiBtYXNrPSJ1cmwoI28pIiBzdHlsZT0iZGlzcGxheTpibG9jayI+PGcgZmlsdGVyPSJ1cmwoI3ApIiB0cmFuc2Zvcm09InJvdGF0ZSgtOTQgMjM4Ljc2MiAtMTYuNTY1KXNjYWxlKDIuNCkiPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGZpbGw9IiM0QkUxRUMiIGQ9Ik0wLTI1MGMxMzcuOTc1IDAgMjUwIDExMi4wMjUgMjUwIDI1MFMxMzcuOTc1IDI1MCAwIDI1MC0yNTAgMTM3Ljk3NS0yNTAgMC0xMzcuOTc1LTI1MCAwLTI1MCIgY2xhc3M9InByaW1hcnkiLz48L2c+PGcgY2xhc3M9ImRlc2lnbiI+PHBhdGggZmlsbD0iI0NCNUVFRSIgZD0iTTExMy4yNDItMjk1LjM4NGM5Ny40NzggMCAxNzYuNSA3OS4wMjIgMTc2LjUgMTc2LjVzLTc5LjAyMiAxNzYuNS0xNzYuNSAxNzYuNWMtNDMuOTQ4IDAtNzQuMzk2LTM0LjA1Ny0xMDUuMjktNjAuNjMxLTM3LjYzMS0zMi4zNjktNzEuMjEtNjIuMzM4LTcxLjIxLTExNS44NjkgMC05Ny40NzggNzkuMDIyLTE3Ni41IDE3Ni41LTE3Ni41IiBjbGFzcz0ic2Vjb25kYXJ5Ii8+PC9nPjwvZz48L2c+PGcgY2xpcC1wYXRoPSJ1cmwoI3EpIiBmaWx0ZXI9InVybCgjcikiIG1hc2s9InVybCgjcykiIHN0eWxlPSJkaXNwbGF5Om5vbmUiPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGNsYXNzPSJwcmltYXJ5Ii8+PC9nPjxnIGNsYXNzPSJkZXNpZ24iPjxwYXRoIGNsYXNzPSJzZWNvbmRhcnkiLz48L2c+PC9nPjwvZz48L3N2Zz4=" width="90" alt=""><h1>iRaven</h1><p>Tools for people who work with agents.</p></div>`},
   docs:{host:'docs.iraven.io',path:'/start',title:'Getting started',color:'#0969da',html:`<div class="p-docs"><h1>Getting started</h1><p>Install Aviary, start a run, and watch the agent work.</p><h2>1. Install</h2><p>Open the disk image and move Aviary to Applications. <span class="hl" id="brokenLink">See the release notes</span>.</p><h2>2. First run</h2><p>Choose a project folder and an agent.</p><span class="dl" id="dlLink">Download the sample project (zip)</span></div>`},
-  gh:{host:'github.com',path:'/login',title:'Sign in to GitHub',color:'#1f2328',html:`<div class="p-gh"><div class="logo"></div><h1>Sign in to GitHub</h1><form onsubmit="return false"><label>Username or email</label><input id="ghUser" value="kousha"><label>Password</label><div class="fieldwrap" id="pwWrap"><input id="ghPw" type="password" placeholder=""><span class="badge">🔒 secret</span></div><div class="go" id="ghGo">Sign in</div></form></div>`},
-  local:{host:'localhost:5173',path:'/login',title:'localhost',color:'#FF8A1F',vm:true,html:`<div class="p-local">$ npm run dev<br>VITE ready on http://localhost:5173<div class="card"><b>Sign in</b><input type="password" id="localPw" placeholder="Password"></div></div>`}
+  signin:{host:'app.example.com',path:'/login',title:'Sign in · Example',color:'#2563eb',html:`<div class="p-si"><div class="logo"></div><h1>Sign in to Example</h1><form onsubmit="return false"><label>Email</label><input id="siUser" value="you@example.com"><label>Password</label><div class="fieldwrap" id="pwWrap"><input id="siPw" type="password" autocomplete="current-password"><span class="badge">🔒 Kept on Mac</span></div><div class="peeklink" id="peekLink">Show what the page got</div><div class="peek" id="peek"></div><div class="go" id="siGo">Sign in</div></form></div>`},
+  local:{host:'localhost:5173',path:'/login',title:'localhost',color:'#FF8A1F',vm:true,html:`<div class="p-local">$ npm run dev<br>VITE ready on http://localhost:5173<div class="card"><b>Sign in</b><div class="fieldwrap vmf" id="pwWrap"><input type="password" id="siPw" placeholder="Password"><span class="badge">Made in the VM: stays on Mac</span></div><div class="peeklink" id="peekLink">Show what the page got</div><div class="peek" id="peek"></div></div></div>`}
 };
 let tabs=[],active=-1,agentTab=-1,held=false,secretOn=false,dl=0;
 
@@ -356,22 +351,32 @@ function closeTab(i){tabs.splice(i,1);if(agentTab===i)agentTab=-1;else if(agentT
   if(!tabs.length){openTab('iraven');return}show(Math.min(i,tabs.length-1))}
 function goto(key){const i=tabs.indexOf(key);if(i>=0)show(i,true);else openTab(key)}
 
+const FAKE={lower:'abcdefghijkmnopqrstuvwxyz',upper:'ABCDEFGHJKLMNPQRSTUVWXYZ',digit:'23456789',sym:'-_.~'};
+function fakeFor(c){const k=/[a-z]/.test(c)?'lower':/[A-Z]/.test(c)?'upper':/[0-9]/.test(c)?'digit':'sym';const set=FAKE[k];return set[Math.floor(Math.random()*set.length)]}
+let realPw='',fakePw='';
 function wirePage(key){
-  if(key==='gh'){const pw=$('#ghPw');pw.onfocus=()=>{setSecret(true,'github.com',false)};
-    $('#ghGo').onclick=()=>{trace('secret','secret typed for github.com (value never sent to the VM)');trace('person','sign in · github.com')}}
-  if(key==='local'){$('#localPw').onfocus=()=>setSecret(true,'localhost',true)}
-  if(key==='docs'){$('#dlLink').onclick=download}
+  realPw='';fakePw='';
+  if(key==='docs'){$('#dlLink').onclick=download;return}
+  const pw=$('#siPw');if(!pw)return;
+  const vm=!!PAGES[key].vm,host=PAGES[key].host;
+  pw.onfocus=()=>{$('#pwWrap').classList.add('secret');$('#lock').classList.add('on')};
+  pw.onblur=()=>{$('#lock').classList.remove('on');if(realPw)storeSecret(host,vm)};
+  pw.onkeydown=e=>{if(e.key==='Enter')pw.blur()};
+  pw.addEventListener('beforeinput',e=>{e.preventDefault();
+    if(e.inputType.startsWith('delete')){realPw=realPw.slice(0,-1);fakePw=fakePw.slice(0,-1);pw.value=fakePw;updPeek();return}
+    const d=e.data||(e.dataTransfer&&e.dataTransfer.getData('text'))||'';[...d].forEach(typeSecret)});
+  $('#peekLink').onclick=()=>{$('#peek').classList.toggle('on');updPeek()};
+  const go=$('#siGo');if(go)go.onclick=()=>{trace('person','sign in · '+host);trace('system','gateway: fake → real from Keychain, only for '+host.replace(/^app\./,''))};
 }
-function setSecret(on,host,vm){secretOn=on;$('#lock').classList.toggle('on',on);
-  const w=$('#pwWrap');if(w)w.classList.toggle('secret',on&&!vm);
-  if(on){$('#secretHost').textContent=host;
-    $('#secretText').textContent=vm?'This page is made in the VM. Your secret will not leave the Mac. The page gets only a placeholder.':'Your password stays on this Mac. The page gets a placeholder; the gateway puts the real one back only in requests to this site.';
-    $('#sheetSecret').classList.toggle('vmwarn',vm);sheet('#sheetSecret')}}
+function typeSecret(c){realPw+=c;fakePw+=fakeFor(c);$('#siPw').value=fakePw;updPeek()}
+function updPeek(){const p=$('#peek');if(p)p.textContent='Page got: '+(fakePw||'(empty)')+'   ·   length '+fakePw.length}
+function storeSecret(host,vm){
+  if(vm)trace('secret','secret typed on a page made in the VM: not stored, never swapped');
+  else trace('secret','secret typed, kept in Keychain ('+host+')');
+}
 function sheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('on'));if(id)$(id).classList.add('on')}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>sheet(null));
-$('#secretOk').onclick=()=>{sheet(null);const pw=$('#ghPw')||$('#localPw');if(pw){pw.type='text';pw.value='avs_K8f2Qm7Lx0Pa9Rt3';pw.style.fontFamily='var(--mono)';pw.style.fontSize='12px'}
-  trace('secret','placeholder avs_K8f2… bound to '+$('#secretHost').textContent)};
-$('#lock').onclick=()=>{if(secretOn){setSecret(false);sheet(null)}else setSecret(true,PAGES[tabs[active]].host,!!PAGES[tabs[active]].vm)};
+$('#lock').onclick=()=>{const w=$('#pwWrap');if(w){w.classList.toggle('secret');$('#lock').classList.toggle('on')}};
 $('#ctl').onclick=()=>{held=!held;$('#ctl').classList.toggle('on',held);$('#ctl').textContent=held?'Release control':'Take control';
   $('#bwrap').classList.toggle('held',held);trace('person',held?'took control':'released control')};
 $('#plus').onclick=()=>openTab('iraven');
@@ -400,12 +405,14 @@ $('#play').onclick=async()=>{if(playing)return;playing=true;
   sheet('#sheetAccess');trace('system','access asked: docs.iraven.io:443');await wait(2200);sheet(null);
   openTab('docs',true);await wait(900);
   await cursorTo('#brokenLink','click "See the release notes" → 404');await wait(400);
-  await cursorTo('#dlLink');download();await wait(1400);
+  await cursorTo('#dlLink');download();await wait(1400);$('#downloads').classList.remove('on');
   sheet('#sheetAlert');trace('system','dialog: leave page? (agent answered Stay)');await wait(1600);sheet(null);
-  openTab('gh',true);await wait(700);trace('agent','asked the person to sign in');
+  openTab('signin',true);await wait(700);trace('agent','asked the person to sign in');
   $('#cursor').style.display='none';
   $('#ctl').click();await wait(800);
-  $('#ghPw').focus();await wait(2200);$('#secretOk').click();await wait(900);$('#ghGo').click();await wait(600);
+  $('#siPw').focus();await wait(500);
+  for(const c of 'Sunset!2026'){typeSecret(c);await wait(140)}
+  $('#peek').classList.add('on');await wait(1800);$('#siPw').blur();await wait(500);$('#siGo').click();await wait(1200);
   $('#ctl').click();await wait(800);
   openTab('local',true);await wait(1500);
   playing=false};
