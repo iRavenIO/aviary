@@ -55,7 +55,7 @@ work may have moved them.
 | R19 | Downloads: `Browser.setDownloadBehavior` with `behavior: allowAndName`, `downloadPath: /home/agent/Downloads` (mode 2775, group `agent`, made by the guest). "Move to project folder" moves the file into the run's project folder in the VM, as the agent user. |
 | R20 | Permissions denied for every origin: `geolocation`, `notifications`, `videoCapture`, `audioCapture`, `clipboardReadWrite`, `midiSysex` (`Browser.setPermission`, setting `denied`). |
 | R21 | Limit 20 page targets per run (plan section 4). |
-| R22 | (SG-1) The image installs `/etc/apparmor.d/aviary-chrome`: `abi <abi/4.0>, include <tunables/global> profile aviary-chrome /opt/chrome-linux-arm64/chrome flags=(unconfined) { userns, }`, loaded at boot. Without it Chromium stops ("No usable sandbox!") because Ubuntu 24.04 restricts user namespaces. Chromium lives in `/opt/chrome-linux-arm64/`. |
+| R22 | (SG-1) The image installs `/etc/apparmor.d/aviary-chrome`: `abi <abi/4.0>, include <tunables/global> profile aviary-chrome /opt/aviary-browser/chromium/chrome flags=(unconfined) { userns, }`, loaded at boot. Without it Chromium stops ("No usable sandbox!") because Ubuntu 24.04 restricts user namespaces. Chromium lives in `/opt/aviary-browser/chromium/`. |
 | R23 | (SG-1) The image installs `/etc/opt/chrome_for_testing/policies/managed/aviary.json` with `{"EncryptedClientHelloEnabled": false}` (root-owned, 0644). The gateway refuses ECH hellos; the feature flag does not turn GREASE ECH off in Chromium 161. |
 
 ## 2. Spikes (manager, in a VM; write results here)
@@ -162,23 +162,58 @@ Every task: builders follow `docs/plans/builder-rules.md`; every build and test 
 `scripts/timed.sh 10 .build/BR<n>-test.log swift test --filter <TestTarget>`. Lint:
 `make lint`.
 
-Wave 1: BR1, BR3, BR9. Wave 2: BR2, BR4. Wave 3: BR5, BR6, BR7, BR8. Wave 4: BR10, BR11. Wave 5: BR12.
+Wave 1: BR1a, BR1b, BR3, BR9. Wave 2: BR2, BR4. Wave 3: BR5, BR6, BR7, BR8. Wave 4: BR10, BR11. Wave 5: BR12.
 
-### BR1: image (builder)
+### BR1a: image seed (builder)
 
-- Files: `imagebuilder/internal/seed/pins.go` (add `Chromium` and `ChromeDevtoolsMCP` pins
-  next to Node, `:12-40`), `imagebuilder/internal/seed/pins_test.go`,
-  `imagebuilder/templates/base-user-data.tmpl` (apt line `:249`: add `libnss3-tools` and the
-  libraries SG-1 listed; a step after the Node install `:128` that unpacks Chromium to
-  `/opt/aviary-browser/chromium` and checks its SHA-256; a step after `:155` that installs the
-  pinned `chrome-devtools-mcp` tarball globally; create user `browser` uid 1001 and
-  `/var/lib/aviary-browser` owned by it, mode 700).
-- Read: plan sections 3 and 9; rulings R2, R5, R6, R7; `base-user-data.tmpl:120-190,240-290`.
-- Tests: `pins_test.go` checks the new pins have a URL, a 64-hex SHA-256 and are arm64; a
-  template test (look for the existing template tests with Haiku) checks the user, the
-  folder mode and that no `--remote-debugging-port` appears anywhere.
-- Acceptance: `cd imagebuilder && scripts/timed.sh 10 ../.build/BR1-test.log $GO test ./...`
-  exits 0; `make lint` clean.
+Package `imagebuilder` (Go) only.
+- `imagebuilder/internal/seed/pins.go:12-40`: add `Chromium` (version `161.0.8219.4`, URL,
+  SHA-256 and size of R5, section 2 "Result ... step 1") and `ChromeDevtoolsMCP` (`1.17.0`,
+  URL, SHA-256 of R6) next to Node, and carry them into the template data like `Node`
+  (`pins.go:71-79`).
+- `imagebuilder/internal/seed/render.go:45-46`: a constant `BrowserInstallScript =
+  "/usr/local/libexec/aviary-install-browser"` next to `NodeInstallScript`.
+- `imagebuilder/templates/base-user-data.tmpl`:
+  - apt line `:249`: add the libraries of section 2 (SG-1 result, run 5) and `libnss3-tools`
+    (`unzip` is already there).
+  - `write_files` (after `:71-75`, the Node script entry): an entry for
+    `BrowserInstallScript` (root, 0755) from a new `{{define "install-browser"}}` written like
+    `install-node` (`:127-...`): download the Chromium zip, check SHA-256 before unpacking,
+    unzip into `/opt/aviary-browser/` and rename `chrome-linux-arm64` to `chromium`, so the
+    binary is `/opt/aviary-browser/chromium/chrome`; download the MCP tarball, check its
+    SHA-256, `npm install -g` the local file; create user `browser` (uid 1001, own group, also
+    in group `agent`, home `/var/lib/aviary-browser`, shell `/usr/sbin/nologin`); create
+    `/var/lib/aviary-browser` (owner `browser`, mode 0700) and the empty NSS database
+    `/var/lib/aviary-browser/.pki/nssdb` as user `browser` (`certutil -N --empty-password`) (R7).
+  - `write_files`: `/etc/apparmor.d/aviary-chrome` (R22, path `/opt/aviary-browser/chromium/chrome`)
+    and `/etc/opt/chrome_for_testing/policies/managed/aviary.json` (R23), both root, 0644.
+- Tests: `pins_test.go` (new pins have a URL on the expected host, a 64-hex SHA-256, arm64 in
+  the URL); `render_test.go` next to `TestNodeInstallScript` (`:679`): the browser script
+  exists with 0755, checks the SHA-256 before `unzip` and before `npm install`, makes user
+  `browser` with uid 1001, mode 0700, the NSS database; the AppArmor profile has `userns,` and
+  the right path; the policy has `"EncryptedClientHelloEnabled": false`; the strings
+  `--remote-debugging-port` and `--no-sandbox` appear nowhere in the rendered user data.
+  Add the new files to the list at `render_test.go:776` if that test lists all files.
+- Acceptance: `cd imagebuilder && ../scripts/timed.sh 10 ../.build/BR1a-test.log $GO test ./...`
+  exits 0; `make lint-go` clean.
+
+### BR1b: build steps and build hosts (builder)
+
+Package `daemon/aviaryd` (Swift) only.
+- `daemon/aviaryd/Images/BuildDriver.swift:387-410`: a step `base.browser`
+  (`browserInstallStepName`, script `browserInstallScript =
+  "/usr/local/libexec/aviary-install-browser"`) after `base.node` and before
+  `agent.install`; the agent's install becomes index 3 and verify index 4. Update the doc
+  comments ("two install steps").
+- `daemon/aviaryd/VM/BuildNetwork.swift:95-100` `commonBuildRules`: add
+  `storage.googleapis.com:443` (id `chrome-for-testing`) and `registry.npmjs.org:443` (id
+  `npm-registry`); update the doc comment.
+- Tests: `daemon/aviaryd/Images/Tests/AviaryImagesTests/BuildDriverTests.swift` (step order,
+  names, indexes) and `daemon/aviaryd/VM/Tests/AviaryVMTests/BuildNetworkTests.swift`.
+- Acceptance: `scripts/timed.sh 15 .build/BR1b-images.log swift test --filter AviaryImagesTests`
+  and `scripts/timed.sh 15 .build/BR1b-vm.log swift test --filter AviaryVMTests.BuildNetworkTests`,
+  both exit 0; `make lint-swift`
+  reports nothing in the changed files.
 - Not in this task: building the image (the manager does it after BR12, stating the cost).
 
 ### BR2: guest proxy (builder-boundary)
@@ -215,17 +250,22 @@ Wave 1: BR1, BR3, BR9. Wave 2: BR2, BR4. Wave 3: BR5, BR6, BR7, BR8. Wave 4: BR1
 
 ### BR3: the `browser` trace event (builder)
 
+Swift only. The event is host-only, like `advisor`: the daemon writes it from the guest
+proxy's `browserEvent` (BR4); the Go wire list of agent kinds (`gateway/internal/wire/event.go:225-227`)
+does not change (checked at f1e408b: `advisor` is not in it either).
 - Files: `shared/AviaryKit/Sources/AviaryKit/Models/Event.swift` (`EventKind` `:47-52`, add
-  `browser`), `gateway/internal/wire/event.go` (`:11-17` kind constants, `:227` validation),
-  `apps/Aviary/Core/Sources/TraceLanes.swift` (`:5-14`, a lane after `advisor`), their tests
-  (`shared/AviaryKit/Tests/AviaryKitTests/`, `gateway/internal/wire/*_test.go`,
-  `apps/Aviary/Core/Tests/`).
-- The event carries the attributes of R11; a test proves an `Input.insertText` value can
-  never be stored (the type has no field for it).
+  `browser` after `advisor`, in a new file `Models/BrowserEvent.swift` with a typed
+  reader `BrowserStep(event:)` modelled on `AdvisorStep(event:)` (`Models/AdvisorEvent.swift`), holding the attributes of R11 and nothing else),
+  `apps/Aviary/Core/Sources/TraceLanes.swift` (`:5-14`, a lane `browser = "Browser"` after
+  `advisor`, and wherever the lanes map kinds to lanes in that file), their tests
+  (`shared/AviaryKit/Tests/AviaryKitTests/`, `apps/Aviary/Core/Tests/`).
+- A test proves an `Input.insertText` or `DOM.setFileInputFiles` value can never be stored:
+  the type has no field for it, and building a step from attributes that carry a `text` or
+  `files` key drops them.
 - Read: `docs/trace-contract.md:16-48` (kinds and the `advisor` rules), R11.
 - Acceptance: `scripts/timed.sh 10 .build/BR3-kit.log swift test --filter AviaryKitTests`,
-  `cd gateway && scripts/timed.sh 10 ../.build/BR3-go.log $GO test ./internal/wire/...`,
-  `scripts/timed.sh 10 .build/BR3-core.log swift test --filter AviaryAppCoreTests`; `make lint`.
+  `scripts/timed.sh 10 .build/BR3-core.log swift test --filter AviaryAppCoreTests`;
+  `make lint-swift` reports nothing in the changed files.
 - The manager updates `docs/trace-contract.md` (builders do not touch `docs/`).
 
 ### BR4: wire messages, daemon relay, XPC (builder-boundary)
@@ -329,14 +369,16 @@ Wave 1: BR1, BR3, BR9. Wave 2: BR2, BR4. Wave 3: BR5, BR6, BR7, BR8. Wave 4: BR1
 ### BR9: the swap in the gateway (builder-boundary)
 
 - Files: `gateway/internal/inject/` (new `browser.go`, `browser_test.go`, `site.go` with
-  R12; hooks in `exchange.go` next to `:131-137` and `:207-209` for the response
-  `Set-Cookie` rewrite and the request swap; `mask.go:18-48` extended with the `avs_` needle
-  per R14), `gateway/internal/wire/` (new frames `SetBrowserSecret {scope, site, fake,
+  R12; hooks in `exchange.go`: the request swap next to the header swap and body guard
+  `:120-145`, the response `Set-Cookie` rewrite next to `:247-249` in `forward` (`:184-262`);
+  `mask.go:17-60` (`placeholderGuard`) extended with the `avs_` needle per R14; anchors checked
+  at commit f1e408b), `gateway/internal/wire/` (new frames `SetBrowserSecret {scope, site, fake,
   secret}`, `BrowserCookies {scope, items:[{site, name, placeholder, value, attrs}]}`,
   `BrowserCookieSeen` from the injector to the daemon), `gateway/cmd/av-injector/main.go:46`
   if a flag is needed.
-- If SG-2 found that only rule hosts are terminated: add "terminate every HTTPS host when the
-  run's browser is on" in `gateway/internal/proxy/` (files named by SG-2).
+- SG-2 found that every non-bypass HTTPS host is terminated: no change in
+  `gateway/internal/proxy/`. Wire frames follow the pattern of `SetSecret`
+  (`gateway/internal/wire/secret.go`, registered in `message.go`).
 - Behaviour: R12 to R15. The real values come from the daemon (BR11) and are kept in memory
   only; the injector never writes them to disk or logs.
 - Security negative tests: a placeholder to another site (refused); a look-alike domain
