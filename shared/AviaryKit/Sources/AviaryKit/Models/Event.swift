@@ -49,6 +49,8 @@ public enum EventKind: String, Sendable, Codable, CaseIterable {
     case checkpoint, apply, gap, alert, lifecycle
     /// A step of a suggestion (amendment C45): host only, read with `AdvisorStep(event:)`.
     case advisor
+    /// A step of the agent browser (ruling R11): host only, read with `BrowserStep(event:)`.
+    case browser
 }
 
 public enum EventSource: String, Sendable, Codable, CaseIterable {

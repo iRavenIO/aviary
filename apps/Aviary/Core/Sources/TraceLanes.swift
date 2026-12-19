@@ -12,6 +12,8 @@ public enum TraceLaneKind: String, CaseIterable, Sendable {
     case memory = "Memory"
     /// One mark per step of a suggestion (`advisor` events, amendment C45).
     case advisor = "Advisor"
+    /// One mark per step of the agent browser (`browser` events, ruling R11).
+    case browser = "Browser"
 
     /// Whether the lane is drawn when it has no marks (ruling E65).
     public var alwaysShown: Bool { self == .files || self == .memory }
@@ -328,6 +330,13 @@ public enum TraceLanes {
                 spans.append(
                     Span(
                         id: event.id, lane: .advisor, start: event.ts, end: event.ts, failed: false,
+                        running: false, rowId: event.id, turn: carried))
+            case .browser:
+                // Only a well-formed step of the host gets a mark (`BrowserStep(event:)`).
+                guard BrowserStep(event: event) != nil else { continue }
+                spans.append(
+                    Span(
+                        id: event.id, lane: .browser, start: event.ts, end: event.ts, failed: false,
                         running: false, rowId: event.id, turn: carried))
             default: continue
             }

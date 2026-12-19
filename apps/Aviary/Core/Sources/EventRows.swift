@@ -165,6 +165,8 @@ public enum EventRows {
         // Amendment C45: a step of a suggestion; the badge uses the SYSTEM colours, the lane has
         // its own token (`laneAdvisor`).
         case .advisor: ("SYSTEM", "ADVISOR")
+        // The agent browser (ruling R11): the SYSTEM colours, like `advisor`.
+        case .browser: ("SYSTEM", "BROWSER")
         }
     }
 

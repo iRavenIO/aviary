@@ -56,6 +56,19 @@ import Testing
         #expect(marks.first?.start == marks.first?.end)
     }
 
+    /// Ruling R11: a valid `browser` step is a point on its own lane; one that does not pass
+    /// the strict check gives no mark.
+    @Test func browserStepsHaveTheirOwnLane() throws {
+        let step = BrowserStep(actor: .agent, method: "Page.navigate", url: "https://example.com/")
+        let good = try #require(step.event(runId: Self.runId, at: 6_000_000))
+        var forged = good
+        forged.trust = .agent
+        let layout = TraceLanes.layout(events: Self.run + [good, forged], mode: .duration)
+        let marks = layout.marks(in: .browser)
+        #expect(marks.count == 1)
+        #expect(marks.first?.start == marks.first?.end)
+    }
+
     @Test func durationPlacesMarksInSeconds() {
         let layout = TraceLanes.layout(events: Self.run, mode: .duration)
         #expect(layout.total == 14)
