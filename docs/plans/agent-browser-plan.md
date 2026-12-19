@@ -122,9 +122,9 @@ The person types in the app, not in the VM, so the app decides what reaches the 
   to the gateway bound to the site in the address field, and types only the placeholder into
   the page.
 - The person can also turn secret typing on by hand for any field (a lock button by the
-  address field). This covers fields the page does not mark, and a page that hides a
-  password field to trick the detection: the field type comes from the VM and is not
-  trusted.
+  address field), for fields the page does not mark.
+- Scope (owner, 19 December 2026): this protects the person's secrets from the agent. It is
+  not a defence against phishing or a hostile site; such sites are out of scope.
 - The agent never sees the value. Its guide tells it to ask the person to sign in and wait.
 - In the trace, secret typing shows as "secret typed" with the site, never a value.
 - Known limits: a site that hashes or encrypts the password in the page before sending it
