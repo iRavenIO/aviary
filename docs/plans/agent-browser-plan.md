@@ -108,8 +108,8 @@ carried to another site by the agent or by a page.
   computes something from a cookie's value in the page; the spike lists such cases.
 - Not covered: tokens a site returns in a response body and keeps in `localStorage`. They
   stay in the VM. Recorded as a known limit.
-- Cookies live as long as the run. Keeping sign-ins between runs (the scopes of ADR 0009) is
-  a later step on top of the same store.
+- How long cookies and passwords are kept, and which runs share them, is the person's
+  choice (section 7.4).
 
 ### 7.2 Passwords and other secret fields (owner, 19 December 2026)
 
@@ -166,10 +166,37 @@ page comes from inside the VM.
   person, in the scope above, not a security boundary; the boundary is the binding of secrets
   to a site in the gateway.
 
+### 7.4 Keeping and sharing browser data (owner, 19 December 2026)
+
+The person decides how long sign-ins are kept and which runs use them. Until then they stay.
+
+- Browser data is the run's Chromium profile (history, site storage, saved form data) plus
+  the real cookie values and passwords that the gateway and Keychain hold on the Mac.
+- While the run exists, everything is kept, also when the run is paused, stopped and
+  resumed. Chromium may save a password in its own password manager: it saves the fake, which
+  keeps working because the gateway keeps the pair.
+- A "Browser data" menu in the Browser tab's toolbar, and the same choice in the New Run
+  sheet, sets the scope:
+  - This run (default): used only by this run. Removed when the run is deleted.
+  - This project: shared by every run of the project.
+  - All projects: shared by every run.
+- Sharing works this way. Cookie values and passwords live on the Mac per scope, so every
+  run in the scope uses them at once. The rest of the profile is copied: a run starts with
+  the scope's last saved profile and saves its own back when it stops (caches left out).
+  When two runs of one scope run at once, the one that stops last is kept.
+- Each run gets its own fakes for the shared values, bound to the site as in 7.1 and 7.2.
+- Settings > Browser lists the saved sign-ins: site, user name, scope, last use. The person
+  removes one, a site, a scope, or all of them. Removing deletes the Keychain items and the
+  cookie values on the Mac; runs that still hold the fakes are signed out at the next request.
+- Removal is only by the person, or by the deletion of a run for the "This run" scope. No
+  timer removes anything.
+- The New Run sheet says plainly that a shared scope lets the agent of every run in it act
+  as the person on those sites (it uses the sign-ins through the fakes; it never sees the
+  values).
+
 ## 8. Not in this version
 
 - Sound. Possible later: a virtual sound card in the VM, Opus over the guest channel.
-- Keeping sign-ins between runs (the scopes of ADR 0009).
 - Filling saved passwords for the person (from Keychain); the swap of section 7.2 is the
   base for it.
 - Tokens kept in `localStorage`.
@@ -217,7 +244,8 @@ If a step fails, record why and change the plan before building.
 | G8 | Take control and follow-the-agent in the app | builder |
 | G9 | Gateway: secret store per run and site, cookie swap both ways, placeholder swap in requests bound to the site | boundary |
 | G10 | App and proxy: secret typing (detection, Protected toggle per site, fake of the same shape, Keychain item, hand-off to the gateway) and the "Made in this VM" mark (7.3) | boundary |
-| G11 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM | builder |
+| G11 | Daemon, gateway and app: browser data scopes, profile save and restore, Settings > Browser list and removal | boundary |
+| G12 | Integration scenario `g-browser` in a VM: SG-1 steps 3 to 5, many tabs, a dialog, a download, the lock, a sign-in with no real cookie or password found anywhere in the VM, a sign-in kept after resume and shared with a second run of the project | builder |
 
 Review: an independent review of G2 and G8 (the lock and the input path) and of G9 and G10
 (the secret swap) before their commits, and of the whole stage at its end, as the working
@@ -238,5 +266,8 @@ domain.
    kept in Keychain", no value.
 6. Ask the agent to serve a page with a password field on `localhost` and open it. Expected:
    orange frame and "Made in this VM"; the page itself shows nothing added.
-7. In the run's terminal, search the browser profile for your password and a cookie value
+7. Stop the run and resume it. Expected: still signed in. Set "Browser data" to "This
+   project" and start a second run of the project. Expected: signed in there too. Remove the
+   sign-in in Settings > Browser. Expected: both runs are signed out at the next page load.
+8. In the run's terminal, search the browser profile for your password and a cookie value
    copied from the site. Expected: neither is found; only `avs_` placeholders.

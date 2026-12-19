@@ -2,7 +2,7 @@
 
 Date: 7 December 2026. Status: idea accepted by the owner on 7 December 2026; on 19 December
 2026 the jar became placeholders swapped by the gateway (`docs/plans/agent-browser-plan.md`,
-section 7); scopes come later. Decided by: Kousha Ghodsizad. Plan entry: `docs/plans/coming-features-plan.md`,
+section 7); the scopes are in section 7.4 of that plan. Decided by: Kousha Ghodsizad. Plan entry: `docs/plans/coming-features-plan.md`,
 section "Agent browser".
 
 ## Context
