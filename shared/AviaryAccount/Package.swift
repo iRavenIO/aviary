@@ -8,10 +8,10 @@ let package = Package(
         .library(name: "AviaryAccount", targets: ["AviaryAccount"])
     ],
     dependencies: [
-        // Pinned by revision: the library of Odin.
+        // One exact version: the library of Odin.
         .package(
             url: "https://github.com/iRavenIO/odin-swift.git",
-            revision: "0d6b1c4ce7e6bd6c8b3425d79eb8b8bee5b490a1")
+            exact: "0.6.1")
     ],
     targets: [
         .target(

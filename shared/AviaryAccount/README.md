@@ -32,7 +32,7 @@ let result = try await account.signIn(email: email, password: Concealed(password
 
 ## Depends on
 
-`odin-swift`, pinned by revision. Its own Keychain store is not used: it writes the data protection keychain, which an app without
+`odin-swift`, pinned to an exact version. Its own Keychain store is not used: it writes the data protection keychain, which an app without
 a keychain access group cannot use. A signed program without the group gets -34018.
 
 ## Where the session is kept

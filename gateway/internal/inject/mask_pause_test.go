@@ -311,9 +311,16 @@ func TestMaskCardWaitTellsNothing(t *testing.T) {
 				steps = append(steps, step{waits[i], body[at : at+n]})
 				at += n
 			}
+			// Two pieces of the same instant are one: whether the reader gives them together is
+			// a matter of the scheduler.
 			got := ""
+			last := time.Duration(-1)
 			for _, p := range arrive(t, m, steps...) {
-				got += fmt.Sprint(p.at, shape(p.text), " ")
+				if p.at != last {
+					got += fmt.Sprint(" ", p.at)
+					last = p.at
+				}
+				got += shape(p.text)
 			}
 			if want == "" {
 				want = got

@@ -38,7 +38,8 @@ jobs:
         env:
           GOFLAGS: -v
         run: |
-          make test-go GO_MODULES=guest/linux > "$RUNNER_TEMP/go.log" 2>&1 || { cat "$RUNNER_TEMP/go.log"; exit 1; }
+          # A line for each package as it ends: when the runner itself dies, the log says how far it was.
+          make test-go GO_MODULES=guest/linux 2>&1 | tee "$RUNNER_TEMP/go.log" | grep --line-buffered -E '^(go test|ok|FAIL|panic)|--- FAIL' || { cat "$RUNNER_TEMP/go.log"; exit 1; }
           grep -E '^(ok|FAIL)' "$RUNNER_TEMP/go.log" || true
           echo "Skipped by the tests themselves:"
           grep -B2 -e '--- SKIP' "$RUNNER_TEMP/go.log" || echo "nothing"

@@ -24,7 +24,7 @@ settings:
 packages:
   Aviary:
     path: .
-  # The account at a server (ADR 0015). A package of its own; it pins odin-swift by revision.
+  # The account at a server (ADR 0015). A package of its own; it pins odin-swift to an exact version.
   AviaryAccount:
     path: shared/AviaryAccount
   # The terminal view of the Terminal tab. MIT licence. App target only.

@@ -1,12 +1,13 @@
 {
-  "originHash" : "ffa930101669b3d38c07a14156ca4c22c5cc595e5de8203ea7e6599ccf178913",
+  "originHash" : "13e7c4db10a18a030edca07221de5b97980c4b7da708f58be3444f80ab983269",
   "pins" : [
     {
       "identity" : "odin-swift",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/iRavenIO/odin-swift.git",
       "state" : {
-        "revision" : "0d6b1c4ce7e6bd6c8b3425d79eb8b8bee5b490a1"
+        "revision" : "b024624da4d26e5dd2862e15027d1e7438db90f3",
+        "version" : "0.6.1"
       }
     }
   ],
