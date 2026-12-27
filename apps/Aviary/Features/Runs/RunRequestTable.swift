@@ -16,7 +16,8 @@ struct RunRequestTable: View {
         let host = RequestColumns.hostWidth(model.shownRows.map(\.host))
         let columns = RequestColumns.fitting(
             width, withPath: model.shownRows.contains { !$0.isMetadataOnly }, host: host,
-            path: RequestColumns.pathWidth(model.shownRows.map { EventRowMapper.content($0).pathCell }))
+            path: RequestColumns.pathWidth(
+                model.shownRows.map { EventRowMapper.content($0).pathCell }))
         let widths = RequestColumns.widths(columns, in: width, host: host)
         let repeated = TimeRail.repeatedTimes(model.shownRows.map { (id: $0.id, time: $0.time) })
         VStack(alignment: .leading, spacing: 0) {

@@ -89,6 +89,7 @@ jobs:
           PATH="$(go env GOPATH)/bin:$PATH" make lint-go GO_MODULES='gateway imagebuilder helpers/av-diff' GO_ALONE=
       - name: Test against a Kubernetes API server on the runner
         run: |
+          brew install helm # the tests read the objects that the chart makes
           make envtest
           make test-api
       - name: What this job left out
