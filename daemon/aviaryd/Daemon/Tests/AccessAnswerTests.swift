@@ -70,9 +70,15 @@ private final class FakeClock: TelemetryClock, Sendable {
         for sleeper in due { sleeper.continuation.resume() }
     }
 
-    /// Waits, without a wall-clock limit, until `count` tasks sleep on this clock.
-    func waitForSleepers(_ count: Int) async {
-        while sleeping < count { await Task.yield() }
+    /// Whether a task sleeps that wakes `duration` from now. A count of the sleepers says less: the timer that expires
+    /// requests sleeps on this clock too.
+    func sleeps(for duration: Duration) -> Bool {
+        state.withLock { s in s.sleepers.contains { $0.due == s.now + duration } }
+    }
+
+    /// Waits, without a wall-clock limit, for such a task.
+    func waitForSleeper(of duration: Duration) async {
+        while !sleeps(for: duration) { await Task.yield() }
     }
 }
 
@@ -392,7 +398,7 @@ private struct World {
         }
         let removal = try #require(
             world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
-        await world.clock.waitForSleepers(1)
+        await world.clock.waitForSleeper(of: AccessRule.onceLimit)
         world.clock.advance(by: .seconds(599))
         #expect(world.rules.all.count == 1)
         world.clock.advance(by: .seconds(1))
@@ -429,7 +435,7 @@ private struct World {
         }
         let removal = try #require(
             world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
-        await world.clock.waitForSleepers(1)
+        await world.clock.waitForSleeper(of: AccessRule.onceLimit)
         await world.access.runEnded(runID)
         await removal.value
         world.clock.advance(by: .seconds(601))
@@ -445,7 +451,8 @@ private struct World {
             return
         }
         #expect(world.access.answers.removal(run: runID.rawValue, ruleId: rule.id) == nil)
-        #expect(world.clock.sleeping == 0)
+        world.clock.advance(by: .seconds(601))
+        #expect(world.rules.all == [.addForRun(rule)])
     }
 
     // MARK: Project
@@ -637,7 +644,7 @@ private struct World {
         }
         let removal = try #require(
             world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
-        await world.clock.waitForSleepers(1)
+        await world.clock.waitForSleeper(of: AccessRule.onceLimit)
         world.clock.advance(by: AccessRule.onceLimit)
         // Without a retry the removal ends here; with one, it sleeps until the next try.
         let ended = Collected<Bool>()
@@ -645,7 +652,9 @@ private struct World {
             await removal.value
             ended.append(true)
         }
-        while world.clock.sleeping == 0, ended.all.isEmpty { await Task.yield() }
+        while !world.clock.sleeps(for: AccessRule.removeRetryDelay), ended.all.isEmpty {
+            await Task.yield()
+        }
         #expect(world.clock.sleeping == 1)
         #expect(world.rules.all == [.addForRun(rule)])
         world.clock.advance(by: AccessRule.removeRetryDelay)
@@ -663,7 +672,8 @@ private struct World {
             return
         }
         #expect(world.access.answers.removal(run: runID.rawValue, ruleId: rule.id) == nil)
-        #expect(world.clock.sleeping == 0)
+        world.clock.advance(by: .seconds(601))
+        #expect(world.rules.all == [.addForRun(rule)])
     }
 
     @Test func overTheBoundOneDropEventIsWritten() async {
@@ -920,7 +930,7 @@ private struct World {
     @Test func anAgentRequestIsDeniedOnExpiry() async throws {
         let world = World()
         let (task, _) = try await open(world, Self.asked("api.example.com"))
-        await world.clock.waitForSleepers(1)
+        await world.clock.waitForSleeper(of: AccessRequests.answerLimit)
         world.clock.advance(by: .seconds(119))
         await Task.yield()
         #expect(await world.access.open(run: runID).count == 1)
@@ -1103,7 +1113,12 @@ private struct World {
         var asked = Self.ask
         asked.target = ".vscode/tasks.json"
         let (task, request) = try await open(world, asked)
-        let all = await world.access.open(run: nil)
+        // The run enters the list of all runs a moment after its request is in the book.
+        var all = await world.access.open(run: nil)
+        for _ in 0..<1200 where all.isEmpty {
+            try await Task.sleep(for: .milliseconds(25))
+            all = await world.access.open(run: nil)
+        }
         #expect(all.map(\.id) == [request.id])
         let data = try XPCEnvelope.encode(all)
         let back = try XPCEnvelope.decode([AccessRequest].self, from: data)

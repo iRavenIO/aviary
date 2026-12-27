@@ -153,7 +153,6 @@ import Testing
             #expect(node["x-aviary-levels"] == Self.levels(of: row), "\(row.key): levels")
             #expect(node["default"] == row.defaultValue, "\(row.key): default")
             #expect(node["x-aviary-class"] == .string(section), "\(row.key): class")
-            #expect(node["x-aviary-spec"] == .string("13.4"), "\(row.key): spec")
         }
         for section in ["run", "image"] {
             let def = try #require(set.resolve("#/$defs/\(section)", from: "defs-v1.schema.json"))

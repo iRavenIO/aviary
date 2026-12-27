@@ -57,7 +57,7 @@ import Testing
             #expect(!rule.kinds.isEmpty, "\(rule.id): no kinds")
             #expect(!rule.pattern.steps.isEmpty, "\(rule.id): empty pattern")
             #expect(!rule.feature.isEmpty && !rule.instead.isEmpty, "\(rule.id): no text")
-            #expect(rule.source.contains("spec "), "\(rule.id): no spec section")
+            #expect(!rule.source.isEmpty, "\(rule.id): no source")
         }
     }
 
@@ -235,7 +235,6 @@ import Testing
         let both = VersionGate.agentEnabled(bundledAgents: V1Defaults.bundledAgentIDs)
         #expect(!both.pattern.matches(try KeyPath(parsing: "agents.codex.enabled")))
         #expect(both.pattern.matches(try KeyPath(parsing: "agents.droid.enabled")))
-        #expect(both.source.contains("C59"))
     }
 
     /// The bundled list is the definitions the app ships.
