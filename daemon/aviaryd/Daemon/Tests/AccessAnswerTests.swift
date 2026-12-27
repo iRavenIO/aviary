@@ -213,6 +213,14 @@ private struct World {
         }
     }
 
+    /// Whether a request is open and its `raised` event is written. The event follows a moment after the request is in
+    /// the book, and an answer given in between would be written first.
+    var isAsking: Bool {
+        let raised = events.all.compactMap { AccessRequestEvent(event: $0) }
+            .filter { $0.step == .raised }.map(\.requestId)
+        return access.book.open(run: runID.rawValue).contains { raised.contains($0.id) }
+    }
+
     func raise(_ host: String, port: Int? = nil) async -> AccessRequest? {
         if case .open(let request)? = await access.raiseRefused(run: runID, host: host, port: port)
         {
@@ -239,7 +247,7 @@ private struct World {
                     GuestAccessRequest(id: "g", kind: .ssh, target: "key", port: 0, reason: "r")))
         }
         // A request that opened would wait for the person: see it, rather than hang.
-        while ended.all.isEmpty, world.access.book.open(run: runID.rawValue).isEmpty {
+        while ended.all.isEmpty, !world.isAsking {
             await Task.yield()
         }
         #expect(ended.all == [.deny])
@@ -555,7 +563,7 @@ private struct World {
         let task = Task {
             await access.askForAgent(run: runID, AgentAccessRequestTests.asked("api.example.com"))
         }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         while !access.book.hasWaiter(run: runID.rawValue, id: request.id) { await Task.yield() }
         let waitingDuringAdd = Collected<Bool>()
@@ -578,7 +586,7 @@ private struct World {
         let task = Task {
             await access.askForAgent(run: runID, AgentAccessRequestTests.asked("api.example.com"))
         }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         await #expect(throws: AviaryError.self) {
             _ = try await access.answer(run: runID, id: request.id, answer: .session)
@@ -596,7 +604,7 @@ private struct World {
             await access.askForAgent(
                 run: runID, AgentAccessRequestTests.asked("/Users/test/src", kind: .folder))
         }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         await #expect(throws: AviaryError.self) {
             _ = try await access.answer(run: runID, id: request.id, answer: .session)
@@ -621,7 +629,7 @@ private struct World {
                 run: runID, AgentAccessRequestTests.asked("api.example.com"))
             answered.append(allowed)
         }
-        while answered.all.isEmpty, await access.open(run: runID).isEmpty { await Task.yield() }
+        while answered.all.isEmpty, !world.isAsking { await Task.yield() }
         #expect(await access.open(run: runID).isEmpty)
         // A dialog that was raised anyway is ended, so the test fails instead of waiting.
         if answered.all.isEmpty { await access.runEnded(runID) }
@@ -885,7 +893,7 @@ private struct World {
     {
         let access = world.access
         let task = Task { await access.askForAgent(run: runID, asked) }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         return (task, request)
     }
@@ -977,7 +985,7 @@ private struct World {
     {
         let access = world.access
         let task = Task { await access.answerForAgent(run: runID, asked) }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         return (task, request)
     }
@@ -1102,7 +1110,7 @@ private struct World {
     {
         let access = world.access
         let task = Task { await access.answerForAgent(run: runID, asked) }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         return (task, request)
     }
@@ -1113,12 +1121,7 @@ private struct World {
         var asked = Self.ask
         asked.target = ".vscode/tasks.json"
         let (task, request) = try await open(world, asked)
-        // The run enters the list of all runs a moment after its request is in the book.
-        var all = await world.access.open(run: nil)
-        for _ in 0..<1200 where all.isEmpty {
-            try await Task.sleep(for: .milliseconds(25))
-            all = await world.access.open(run: nil)
-        }
+        let all = await world.access.open(run: nil)
         #expect(all.map(\.id) == [request.id])
         let data = try XPCEnvelope.encode(all)
         let back = try XPCEnvelope.decode([AccessRequest].self, from: data)
@@ -1207,7 +1210,7 @@ private struct World {
     {
         let access = world.access
         let task = Task { await access.answerForAgent(run: runID, asked) }
-        while await access.open(run: runID).isEmpty { await Task.yield() }
+        while !world.isAsking { await Task.yield() }
         let request = try #require(await access.open(run: runID).first)
         return (task, request)
     }
