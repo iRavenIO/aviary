@@ -108,7 +108,7 @@ targets:
           cp "${SRCROOT}"/sandbox/*.sb "${app}/Resources/sandbox/"
           cp "${SRCROOT}"/apps/Aviary/Resources/rules/*.json "${app}/Resources/rules/"
           # The licence and its notice, shown under Settings > About.
-          cp "${SRCROOT}/LICENSE" "${SRCROOT}/NOTICE" "${app}/Resources/"
+          cp "${SRCROOT}/LICENSE" "${SRCROOT}/NOTICE" "${SRCROOT}/THIRD-PARTY-LICENSES.txt" "${app}/Resources/"
           # The country table aviaryd reads for run.network.blockCountries, beside
           # Contents/MacOS/aviaryd. The app reads its own copy from the asset catalog.
           cp "${SRCROOT}/apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin" "${app}/Resources/geoip.bin"

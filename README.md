@@ -169,4 +169,5 @@ VM scenarios boot machines and need `AVIARY_ALLOW_VM=1`; see [tests/README.md](t
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). The licences of the libraries in Aviary are in
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

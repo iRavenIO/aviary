@@ -20,6 +20,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `install-aviary.sh` | Builds when needed, makes the disk image and opens it | `.build/`; refuses while Aviary is installed | Signs |
 | `install-preview.sh` | Copies the built Debug app into place | **Replaces `/Applications/Aviary.app`**, removes the copy in `~/Applications`, links `~/.local/bin/aviary` | A built app |
 | `make-app-icon.sh` | Makes the app icon set and the menu bar icon from the drawings in `packaging/artwork` | The two icon sets in the source tree | Swift tools |
+| `third-party-licences.py` | Writes `THIRD-PARTY-LICENSES.txt` after a library changes | That file | Python 3, Go, the sources of the Swift packages |
 | `svg-to-png.swift` | Draws one SVG file into PNG files of the sizes asked for; `make-app-icon.sh` calls it | The files named | Swift tools |
 | `make-dmg.sh` | Signs a copy of the built app and makes the disk image | `.build/installer/premium/` | `APPLE_SIGNING_IDENTITY`, Finder for the window layout, 10 GB free |
 | `make-package.sh` | Signs a copy of the built app and makes an installer package | `.build/installer/premium/` | `APPLE_SIGNING_IDENTITY`, `APPLE_INSTALLER_IDENTITY` |

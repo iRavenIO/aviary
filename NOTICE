@@ -12,3 +12,6 @@ app's bundle.
 The app contains data of DB-IP: IP Geolocation by DB-IP (https://db-ip.com), licensed under the
 Creative Commons Attribution 4.0 International License. Its map is made from Natural Earth data
 (https://www.naturalearthdata.com), which is in the public domain.
+
+The libraries that are built into Aviary stand in THIRD-PARTY-LICENSES.txt, each with its licence.
+The file is also in the app's bundle, in Contents/Resources.
