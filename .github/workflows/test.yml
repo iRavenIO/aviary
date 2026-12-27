@@ -148,7 +148,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   app:
-    name: App build and view tests
+    name: Lint, app build and view tests
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -161,6 +161,9 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: '**/go.sum'
+      # Here and not in a job of its own: Macs are scarce.
+      - name: Lint (Swift format, READMEs, names, design values)
+        run: make lint-swift lint-readmes lint-agent-names lint-design-values
       - name: Get XcodeGen
         run: scripts/ci-xcodegen.sh "$RUNNER_TEMP/xcodegen" >> "$GITHUB_PATH"
       - name: Build the app and run the Xcode tests
@@ -172,19 +175,6 @@ jobs:
             echo "- the map's city file (make geo-data): views show countries"
             echo "- nobody looks at the pictures that the view tests draw"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-
-  lint:
-    name: Lint (Swift format, READMEs, names, design values)
-    runs-on: xcode-27
-    timeout-minutes: 15
-    env:
-      # The same swift-format as the sources are formatted with.
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: make lint-swift lint-readmes lint-agent-names lint-design-values
 
   # The whole way to a disk image without any secret, so that a change that breaks it shows before
   # a tag. The image is signed ad hoc and not notarised: a Mac refuses to open it as downloaded.

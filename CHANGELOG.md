@@ -2,6 +2,11 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## 0.14.2
+
+- The first version that GitHub builds from the public code. Its release has an attestation: a signed statement of the
+  commit and the workflow that made the file.
+
 ## 0.14.1
 
 The first version with a public download.

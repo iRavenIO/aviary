@@ -20,6 +20,11 @@ jobs:
     name: Check the tag and the secrets
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       # Only whether each secret is there, never its value.
       - name: The secrets of the release are set
@@ -49,13 +54,27 @@ jobs:
           declared=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
           [ "$declared" = "$GITHUB_REF_NAME" ] || fail "project.yml says $declared, the tag says $GITHUB_REF_NAME"
           scripts/ci-release-notes.sh "$GITHUB_REF_NAME" > /dev/null
+      # The complete test has passed on main for this very commit: it is not run a second time.
+      - name: Look for a complete test of this commit
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success -q .total_count)
+          if [ "$count" -gt 0 ]; then tested=true; else tested=false; fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
 
   test:
     needs: tag
+    if: needs.tag.outputs.tested != 'true'
     uses: ./.github/workflows/test.yml
 
   release:
     needs: [tag, test]
+    if: >-
+      !cancelled() && needs.tag.result == 'success' && (needs.test.result == 'success'
+      || (needs.test.result == 'skipped' && needs.tag.outputs.tested == 'true'))
     runs-on: xcode-27
     timeout-minutes: 90
     environment: release
@@ -136,6 +155,7 @@ jobs:
 
   publish:
     needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
