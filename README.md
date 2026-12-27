@@ -19,7 +19,7 @@ One choice is yours: a new run may reach any public host until you give it a lis
 
 ## State
 
-The first public version is 0.14.0. **There is no download yet**; until then, build it from source.
+The first public download is 0.14.1, a preview: <https://aviary.iraven.io/docs/install/>. You can also build it from source.
 
 | Part | State |
 |---|---|

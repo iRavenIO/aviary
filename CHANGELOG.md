@@ -4,12 +4,14 @@ What each version brings for a person who uses Aviary, newest first.
 
 ## 0.14.1
 
+The first version with a public download.
+
 - A run that waits for the base image keeps its place. Before, the app gave up after five minutes and the run ended
   as "Interrupted".
 
 ## 0.14.0
 
-The first public version.
+The first version with public source code.
 
 ### What it does
 
