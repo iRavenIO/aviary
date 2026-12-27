@@ -240,7 +240,7 @@ public struct ImageManifest: Sendable, Equatable, Codable {
         // type does not know, or a null.
         guard try read.jsonValue() == given else {
             throw AviaryError(
-                .internal, message: "The image manifest holds a field that is not.")
+                .internal, message: "The image manifest holds a field that is not part of its format.")
         }
         var sorted = read
         sorted.sortLists()
