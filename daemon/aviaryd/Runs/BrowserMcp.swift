@@ -17,7 +17,14 @@ import Foundation
 enum BrowserMcp {
     static let serverName = "aviary-browser"
     static let command = "chrome-devtools-mcp"
-    static let arguments = ["--browserUrl", "http://127.0.0.1:9222"]
+    static let arguments = [
+        "--browserUrl", "http://127.0.0.1:9222", "--no-usage-statistics",
+    ]
+    /// By itself the program sends usage statistics to Google and asks npm for a newer version.
+    static let environment = [
+        (key: "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS", text: "1"),
+        (key: "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS", text: "1"),
+    ]
     /// The mode of an agent's own server file.
     static let serversMode = "0644"
     static let strictSwitch = "--strict-mcp-config"
@@ -27,7 +34,10 @@ enum BrowserMcp {
     }
 
     private static var serverEntries: AgentFileFormat.Entries {
-        [(key: "command", value: .text(command)), (key: "args", value: .list(arguments))]
+        [
+            (key: "command", value: .text(command)), (key: "args", value: .list(arguments)),
+            (key: "env", value: .names(environment)),
+        ]
     }
 
     /// An MCP file that holds the server only.

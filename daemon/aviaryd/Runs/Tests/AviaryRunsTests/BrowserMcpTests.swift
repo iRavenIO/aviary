@@ -11,6 +11,10 @@ import Testing
         mcpArgs: ["--strict-mcp-config", "--mcp-config={file}"])
     static let oldGuest = GuestProtocol.firstBrowserProtocol - 1
     static let newGuest = GuestProtocol.firstBrowserProtocol
+    static let quiet = [
+        "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
+        "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1",
+    ]
 
     static func text(_ file: RunHomeFile?) -> String {
         String(decoding: file?.data ?? [], as: UTF8.self)
@@ -24,7 +28,13 @@ import Testing
         let toml = Self.text(plan.ownFile)
         #expect(toml.contains("[mcp_servers.aviary-browser]"))
         #expect(toml.contains("command = \"chrome-devtools-mcp\""))
-        #expect(toml.contains("args = [\"--browserUrl\", \"http://127.0.0.1:9222\"]"))
+        #expect(
+            toml.contains(
+                "args = [\"--browserUrl\", \"http://127.0.0.1:9222\", \"--no-usage-statistics\"]"))
+        #expect(
+            toml.contains(
+                "env = { CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = \"1\", "
+                    + "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = \"1\" }"))
         #expect(plan.file == nil && plan.extraArguments.isEmpty)
     }
 
@@ -39,7 +49,8 @@ import Testing
         let server = (json?["mcpServers"] as? [String: Any])?["aviary-browser"] as? [String: Any]
         #expect(server?["command"] as? String == "chrome-devtools-mcp")
         #expect(
-            server?["args"] as? [String] == ["--browserUrl", "http://127.0.0.1:9222"])
+            server?["args"] as? [String] == BrowserMcp.arguments)
+        #expect(server?["env"] as? [String: String] == Self.quiet)
         let guide = plan.desktopFiles.first { $0.path == ".claude/CLAUDE.md" }
         #expect(Self.text(guide).hasPrefix("<!-- aviary-browser -->\n"))
         #expect(Self.text(guide).hasSuffix("<!-- /aviary-browser -->\n"))
@@ -65,7 +76,8 @@ import Testing
         let servers = json?["mcpServers"] as? [String: Any]
         let server = servers?["aviary-browser"] as? [String: Any]
         #expect(server?["command"] as? String == "chrome-devtools-mcp")
-        #expect(server?["args"] as? [String] == ["--browserUrl", "http://127.0.0.1:9222"])
+        #expect(server?["args"] as? [String] == BrowserMcp.arguments)
+        #expect(server?["env"] as? [String: String] == Self.quiet)
         #expect(plan.file?.path == McpConfig.homeRelativePath)
     }
 

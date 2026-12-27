@@ -10,6 +10,18 @@ import Foundation
 enum AgentFileValue: Equatable {
     case text(String)
     case list([String])
+    /// Names with a text each, in the order they are written.
+    case names([(key: String, text: String)])
+
+    static func == (a: AgentFileValue, b: AgentFileValue) -> Bool {
+        switch (a, b) {
+        case (.text(let x), .text(let y)): return x == y
+        case (.list(let x), .list(let y)): return x == y
+        case (.names(let x), .names(let y)):
+            return x.map(\.key) == y.map(\.key) && x.map(\.text) == y.map(\.text)
+        default: return false
+        }
+    }
 }
 
 enum AgentFileFormat {
@@ -25,6 +37,9 @@ enum AgentFileFormat {
             case .text(let text): return "\(quoted(entry.key)):\(quoted(text))"
             case .list(let list):
                 return "\(quoted(entry.key)):[\(list.map(quoted).joined(separator: ","))]"
+            case .names(let names):
+                let members = names.map { "\(quoted($0.key)):\(quoted($0.text))" }
+                return "\(quoted(entry.key)):{\(members.joined(separator: ","))}"
             }
         }
         return "{\(members.joined(separator: ","))}"
@@ -59,6 +74,9 @@ enum AgentFileFormat {
             case .list(let list):
                 lines.append(
                     "\(tomlKey(entry.key)) = [\(list.map(quoted).joined(separator: ", "))]")
+            case .names(let names):
+                let members = names.map { "\(tomlKey($0.key)) = \(quoted($0.text))" }
+                lines.append("\(tomlKey(entry.key)) = { \(members.joined(separator: ", ")) }")
             }
         }
         return Array((lines.joined(separator: "\n") + "\n").utf8)
