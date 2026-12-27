@@ -225,6 +225,11 @@ func (p *Place) echo(line net.Conn, from io.Reader, at int) {
 			Frame(line, 0x86, number([]byte{1}, at))
 			Frame(line, 0x87, []byte(`{"reason":"exited","exit_status":0}`))
 			p.End()
+			// A close with bytes still unread resets the connection on Linux, and the exit is then lost: the client
+			// closes first.
+			_ = line.SetReadDeadline(time.Now().Add(5 * time.Second))
+			for range frames {
+			}
 			return
 		}
 		select {
