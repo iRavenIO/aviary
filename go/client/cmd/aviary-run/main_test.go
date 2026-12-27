@@ -269,7 +269,7 @@ func TestFollowOfAProgramThatEnded(t *testing.T) {
 		"before the attach":       {func(p *stand.Place) { p.NotYet, p.Status = 1<<30, 7; p.End() }, 7, "is not kept on the cluster; its record and files are."},
 		"during the attach":       {func(p *stand.Place) { p.NotYet, p.EndFirst, p.Status = 1<<30, true, 3 }, 3, "is not kept on the cluster; its record and files are."},
 		"by a signal":             {func(p *stand.Place) { p.NotYet, p.Signal = 1<<30, "SIGKILL"; p.End() }, 137, "signal SIGKILL"},
-		"failed before the start": {func(p *stand.Place) { p.Fails = true; p.End() }, exitFailed, "start_failed"},
+		"failed before the start": {func(p *stand.Place) { p.NotYet, p.Fails = 1<<30, true; p.End() }, exitFailed, "start_failed"},
 	} {
 		p := stand.New(t, fixtures)
 		p.Stdout = "0123456789"
