@@ -209,6 +209,10 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
         return try await perform(limit: 60, retry: false) { try await $0.deleteRun(request) }
     }
 
+    /// The limit of a start. A run waits while its image is built, which can take over an hour, and
+    /// the daemon ends a waiting run whose caller is gone.
+    static let startLimit: TimeInterval = 6 * 3600
+
     /// The new run starts detached: the Terminal tab attaches to it. The run's
     /// working folder is sent as the project root too; the daemon finds the project's root
     /// from it, as for `aviary run` in that folder. Not sent again after a failure: a second
@@ -217,7 +221,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
         let request = StartRunRequest(
             agentId: run.agentId, projectRoot: run.cwd, workingFolder: run.cwd, detached: true,
             resumeOf: run.id)
-        return try await perform(limit: Self.writeLimit, retry: false) { connection in
+        return try await perform(limit: Self.startLimit, retry: false) { connection in
             let started = try await connection.startRun(request)
             try? started.terminal?.close()
             return started.reply.runId
@@ -232,7 +236,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
             throw AviaryError(
                 .configInvalid, message: choice.startBlocker ?? "The run cannot start.")
         }
-        return try await perform(limit: Self.writeLimit, retry: false) { connection in
+        return try await perform(limit: Self.startLimit, retry: false) { connection in
             let started = try await connection.startRun(request)
             try? started.terminal?.close()
             return started.reply.runId
