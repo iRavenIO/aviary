@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1002,6 +1003,25 @@ func (f *fixture) reconnectControl(h *host) (*host, proto.Hello) {
 	}
 }
 
+// answersMarked waits until the agent noted every kept answer as written. The
+// host can read one, and answer, before that; the answer is then kept.
+func (f *fixture) answersMarked() {
+	f.t.Helper()
+	deadline := time.Now().Add(wait)
+	for {
+		f.agent.answersMu.Lock()
+		marked := !slices.ContainsFunc(f.agent.answers, func(a heldAnswer) bool { return a.sentOn == nil })
+		f.agent.answersMu.Unlock()
+		if marked {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatal("an answer was not written")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // An answer the host read is still sent again after a reconnect
 // until a later host message shows the host has it. The hello's NextAnswer
 // says where the answers sent again start, so the host can drop those it
@@ -1020,6 +1040,7 @@ func TestAnAnswerIsSentAgainUntilTheHostSendsMore(t *testing.T) {
 		t.Fatalf("NextAnswer %d, want 1", hello.NextAnswer)
 	}
 	h.stepResult(1) // sent again
+	f.answersMarked()
 
 	// The next request confirms answer 1. Its answer is 2.
 	h.send(proto.ProvisionStep{Index: 2, Name: "two", TimeoutMs: 60_000, Script: "true\n"})
@@ -1029,10 +1050,12 @@ func TestAnAnswerIsSentAgainUntilTheHostSendsMore(t *testing.T) {
 		t.Fatalf("NextAnswer %d, want 2", hello.NextAnswer)
 	}
 	h.stepResult(2)
+	f.answersMarked()
 
 	// Once confirmed, an answer is not sent again.
 	h.send(proto.CleanImage{})
 	h.status(StateCleaned)
+	f.answersMarked()
 	h.send(proto.ConfigureBuild{BuildID: "b"})
 	if m := h.next(); m.Type() != "ready" {
 		t.Fatalf("got %s", m.Type())

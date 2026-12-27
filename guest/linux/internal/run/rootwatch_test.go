@@ -194,7 +194,7 @@ func TestGivesFullRoot(t *testing.T) {
 		{[]string{"/bin/echo", "--file=" + mine}, true},
 		{[]string{"/bin/echo", "-f" + mine}, true},
 		{[]string{"/bin/echo", "./x"}, true},
-		{[]string{"/bin/echo", "/private/tmp/aviary-no-such-file"}, true},
+		{[]string{"/bin/echo", "/tmp/aviary-no-such-file"}, true},
 	} {
 		if got := givesFullRoot(c.argv, uid, gid); got != c.want {
 			t.Errorf("%q: %v, want %v", c.argv, got, c.want)

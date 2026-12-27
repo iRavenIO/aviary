@@ -30,6 +30,19 @@ func (runHost) MkdirOwned(string, fs.FileMode, int, int) error       { return ni
 func (runHost) ReadDir(string) ([]fs.DirEntry, error)                { return nil, nil }
 func (runHost) IsDir(string) (bool, error)                           { return false, nil }
 
+// noFlush stops no process: the real flush would stop every process of the
+// user who runs the test.
+type noFlush struct{}
+
+func (noFlush) Processes() ([]run.ProcInfo, error) { return nil, nil }
+func (noFlush) StartTime(int) (uint64, error)      { return 0, nil }
+func (noFlush) Stop(int) error                     { return nil }
+func (noFlush) Syncfs(string) error                { return nil }
+func (noFlush) Now() time.Time                     { return time.Now() }
+
+// The real one starts services with systemctl where Podman is installed.
+func noUserManager(int, string) {}
+
 // plainSpawner starts the agent without the user switch, as the tests do not
 // run as root.
 type plainSpawner struct{}
@@ -43,10 +56,12 @@ func (plainSpawner) Start(s run.Spec) (run.Process, error) {
 func withRun(mountErr error) func(*Config) {
 	return func(c *Config) {
 		c.Run = run.New(run.Config{
-			GitHTTPS: func(bool) error { return nil },
-			Host:     runHost{mountErr: mountErr},
-			Spawner:  plainSpawner{},
-			Log:      func(string, ...any) {},
+			GitHTTPS:    func(bool) error { return nil },
+			Host:        runHost{mountErr: mountErr},
+			Spawner:     plainSpawner{},
+			Flush:       noFlush{},
+			UserManager: noUserManager,
+			Log:         func(string, ...any) {},
 		})
 	}
 }
@@ -223,7 +238,7 @@ func TestAMissingAgentFormRefusesTheRun(t *testing.T) {
 	form := filepath.Join(t.TempDir(), "form.json")
 	f := newFixture(t, func(c *Config) {
 		c.Run = run.New(run.Config{
-			GitHTTPS: func(bool) error { return nil }, Host: runHost{}, Spawner: plainSpawner{},
+			GitHTTPS: func(bool) error { return nil }, Host: runHost{}, Spawner: plainSpawner{}, Flush: noFlush{}, UserManager: noUserManager,
 			Log: func(string, ...any) {}, AgentForm: form,
 		})
 	})

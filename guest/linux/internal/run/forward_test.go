@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,7 +57,8 @@ func (h *hostForward) refusedWith(t *testing.T, want proto.ForwardRefusal) {
 func (h *hostForward) closed(t *testing.T) {
 	t.Helper()
 	_ = h.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if n, err := io.Copy(io.Discard, h.conn); err != nil || n != 0 {
+	// Linux resets a socket that is closed with bytes still unread.
+	if n, err := io.Copy(io.Discard, h.conn); n != 0 || err != nil && !errors.Is(err, syscall.ECONNRESET) {
 		t.Fatalf("after the answer: %d bytes, %v", n, err)
 	}
 	select {

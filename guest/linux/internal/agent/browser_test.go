@@ -83,6 +83,8 @@ func TestBrowserPortRefusedWithoutRun(t *testing.T) {
 	if !allowed() {
 		t.Fatal("the agent endpoint is refused in a run")
 	}
+	// The guest closes a connection before it frees the port for the next.
+	f.portFree(proto.PortBrowser)
 	c := f.dial(proto.PortBrowser, agenttest.HostCID)
 	endedBeforeAnyByte(t, c) // the fake closes it after counting
 	if hosts, _, _ := fb.counts(); hosts != 1 {
@@ -98,5 +100,22 @@ func TestBrowserPortRefusedInBuildVM(t *testing.T) {
 	<-fb.served
 	if hosts, _, allowed := fb.counts(); hosts != 0 || allowed() {
 		t.Fatal("a build VM served the browser")
+	}
+}
+
+func (f *fixture) portFree(port uint32) {
+	f.t.Helper()
+	deadline := time.Now().Add(wait)
+	for {
+		f.agent.mu.Lock()
+		taken := f.agent.slots[port]
+		f.agent.mu.Unlock()
+		if !taken {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatalf("port %d stays taken", port)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
