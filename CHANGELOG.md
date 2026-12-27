@@ -10,6 +10,7 @@ What each version brings for a person who uses Aviary, newest first.
   free, and Aviary works fully without one.
 - The browser helper inside the machine no longer asks to send usage statistics to Google or to look for a newer
   version of itself.
+- A Keychain that does not answer no longer slows the background service down.
 
 ## 0.14.1
 

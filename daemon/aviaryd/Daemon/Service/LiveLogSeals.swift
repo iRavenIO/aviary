@@ -273,6 +273,19 @@ extension SealMarkRefusal {
     }
 }
 
+/// Runs a task on a queue of its own. A Keychain call can wait for a person; on the shared threads of Swift, which are
+/// as few as the cores, it would hold up everything else.
+final class BlockingWorkExecutor: TaskExecutor {
+    private let queue: DispatchQueue
+
+    init(label: String) { queue = DispatchQueue(label: label) }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
 /// Loads the seal keys and the marks off the daemon's start path.
 enum SealKeyLoader {
     /// The time the Keychain gets before seals are reported unavailable.
@@ -301,7 +314,8 @@ enum SealKeyLoader {
                     + "runs are not sealed until it does.")
             await note(reason, database: database)
         }
-        return Task.detached {
+        let executor = BlockingWorkExecutor(label: "aviary.seal-keys")
+        return Task.detached(executorPreference: executor) {
             var noted = false
             while true {
                 do {

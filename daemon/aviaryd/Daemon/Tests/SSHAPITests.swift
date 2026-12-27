@@ -9,7 +9,14 @@ import Testing
 /// The XPC call `openSSH`: a socket whose bytes the daemon
 /// relays to the guest's SSH gate in both directions until either side closes.
 @Suite struct SSHAPITests {
-    private func readSome(_ descriptor: Int32, timeout: Int32 = 5000) -> [UInt8]? {
+    /// On a thread of its own: the daemon under test needs the few threads that the tests run on.
+    private func readSome(_ descriptor: Int32) async -> [UInt8]? {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async { done.resume(returning: Self.blockingRead(descriptor)) }
+        }
+    }
+
+    private static func blockingRead(_ descriptor: Int32, timeout: Int32 = 30_000) -> [UInt8]? {
         var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
         guard poll(&poller, 1, timeout) > 0 else { return nil }
         var buffer = [UInt8](repeating: 0, count: 65_536)
@@ -29,14 +36,14 @@ import Testing
         let guest = try #require(fixture.runs.sshGuests.withLock { $0.first })
         // Client to guest.
         try ssh.write(contentsOf: Data("SSH-2.0-client".utf8))
-        #expect(readSome(guest) == Array("SSH-2.0-client".utf8))
+        #expect(await readSome(guest) == Array("SSH-2.0-client".utf8))
         // Guest to client.
         _ = "SSH-2.0-guest".withCString { Darwin.write(guest, $0, 13) }
-        #expect(try ssh.read(upToCount: 13) == Data("SSH-2.0-guest".utf8))
+        #expect(await readSome(ssh.fileDescriptor) == Array("SSH-2.0-guest".utf8))
         // The daemon kept no copy of the client's end: its close reaches the guest.
         try ssh.close()
         var ended = false
-        while let chunk = readSome(guest) {
+        while let chunk = await readSome(guest) {
             if chunk.isEmpty {
                 ended = true
                 break
@@ -58,7 +65,7 @@ import Testing
         let ssh = try await client.openSSH(started.reply.runId)
         let guest = try #require(fixture.runs.sshGuests.withLock { $0.first })
         Darwin.close(guest)
-        #expect(readSome(ssh.fileDescriptor) == [])
+        #expect(await readSome(ssh.fileDescriptor) == [])
         try started.terminal?.close()
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
