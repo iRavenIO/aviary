@@ -124,8 +124,7 @@ jobs:
       - name: Test
         run: |
           export AV_REMOTE="$PWD/.build/go/av-remote"
-          swift test > "$RUNNER_TEMP/swift.log" 2>&1 || { cat "$RUNNER_TEMP/swift.log"; exit 1; }
-          tail -n 20 "$RUNNER_TEMP/swift.log"
+          scripts/ci-swift-test.sh 40 "$RUNNER_TEMP/swift.log"
           echo "Skipped by the tests themselves:"
           # Swift Testing marks a skipped test with an arrow, XCTest says it of the test case.
           grep -E '^➜ |^Test Case .* skipped' "$RUNNER_TEMP/swift.log" || echo "nothing"

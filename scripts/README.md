@@ -13,6 +13,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `chart-release.sh` | Writes the content of the chart's own repository for a version (`chart-release.sh 1.2.3 <folder>`); tests: `test_chart_release.py` | The named folder | Nothing |
 | `ci-keychain.sh` | Imports the signing certificate into a keychain of one release run, and removes it. For a runner, not for a person's Mac | The given folder, the keychain search list | The release secrets |
 | `ci-release-notes.sh` | Prints the notes of one version from the changelog | Nothing | Nothing |
+| `ci-swift-test.sh` | Runs the Swift tests with a time limit; names a test that hangs, with the stacks of its process | The given log file | Nothing |
 | `ci-verify-dmg.sh` | Checks a released disk image and the app in it: signature, Gatekeeper, ticket, version | Nothing; mounts the image | A notarized image |
 | `ci-xcodegen.sh` | Downloads the pinned XcodeGen and checks its hash | The given folder | Network |
 | `clean-reinstall.sh` | Removes every installed Aviary, then calls `install-aviary.sh` | Installed app, jobs, caches, preview data, shell block; `--all`: also real data, the caches and preference files of the tests, and Aviary's Keychain items with the keys of the sealed log. Prints `sudo` commands for root's files | Signs (through the disk image step) |
