@@ -52,10 +52,12 @@ func (h sessionFS) RemoveFolder(p string) error {
 func withSession(keep bool) func(*Config) {
 	return func(c *Config) {
 		c.Run = run.New(run.Config{
-			GitHTTPS: func(bool) error { return nil },
-			Host:     sessionFS{root: c.Root, keep: keep},
-			Spawner:  plainSpawner{},
-			Log:      func(string, ...any) {},
+			GitHTTPS:    func(bool) error { return nil },
+			Host:        sessionFS{root: c.Root, keep: keep},
+			Spawner:     plainSpawner{},
+			Flush:       noFlush{},
+			UserManager: noUserManager,
+			Log:         func(string, ...any) {},
 		})
 	}
 }

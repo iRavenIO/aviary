@@ -32,7 +32,9 @@ func (p *pod) wantEnd(good bool) {
 func TestARunFromStartToEnd(t *testing.T) {
 	p := startPod(t, &fakeMachine{drops: 3}, nil)
 	k := p.keeper.greet().configure()
-	if k.hello != (link.Hello{Contract: link.ContractVersion, Version: "test"}) {
+	// The kernel and the boot id are empty where /proc has none.
+	kernel, boot := link.ThisKernel()
+	if k.hello != (link.Hello{Contract: link.ContractVersion, Version: "test", Kernel: kernel, BootID: boot}) {
 		t.Errorf("hello: %+v", k.hello)
 	}
 	m := shell(link.MainExec, `read a; echo "got $a $B"; echo bad >&2; exit 7`)

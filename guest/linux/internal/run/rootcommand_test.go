@@ -12,6 +12,11 @@ import (
 // sudoers rule would mean any argument).
 func TestRootCommandRule(t *testing.T) {
 	owners := rootOwners()
+	// A bare name is found as sudo finds it: /usr/bin before /bin.
+	found := "/bin/echo"
+	if _, err := os.Stat("/usr/bin/echo"); err == nil {
+		found = "/usr/bin/echo"
+	}
 	for _, c := range []struct {
 		argv        []string
 		shown, rule string
@@ -23,7 +28,7 @@ func TestRootCommandRule(t *testing.T) {
 			`agent ALL=(root) NOPASSWD: /bin/echo a\,b c\:d e\=f g\#h` + "\n"},
 		{[]string{"/bin/echo", "it's", "$HOME", "a|b"}, `/bin/echo 'it'\''s' '$HOME' 'a|b'`,
 			"agent ALL=(root) NOPASSWD: /bin/echo it's $HOME a|b\n"},
-		{[]string{"echo", "x"}, "/bin/echo x", "agent ALL=(root) NOPASSWD: /bin/echo x\n"},
+		{[]string{"echo", "x"}, found + " x", "agent ALL=(root) NOPASSWD: " + found + " x\n"},
 	} {
 		cmd, err := parseRootCommand(c.argv, owners)
 		if err != nil {
@@ -64,7 +69,7 @@ func TestRootCommandRefusals(t *testing.T) {
 // program in a closed folder is taken.
 func TestRootCommandTrustedPath(t *testing.T) {
 	owners := rootOwners()
-	dir := t.TempDir()
+	dir := closedTempDir(t)
 	prog := filepath.Join(dir, "tool")
 	if err := os.WriteFile(prog, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -125,4 +130,31 @@ func TestShellQuote(t *testing.T) {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
+}
+
+// closedTempDir is a temporary folder that nobody else can write, nor any
+// folder above it. Linux's /tmp is open to all, so there it is in the home.
+func closedTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for p := dir; p != filepath.Dir(p); p = filepath.Dir(p) {
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm()&0o022 == 0 {
+			continue
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, err = os.MkdirTemp(home, "aviary-test-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		break
+	}
+	return dir
 }

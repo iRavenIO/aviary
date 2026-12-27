@@ -305,7 +305,7 @@ func TestLargeScriptRuns(t *testing.T) {
 func TestScriptFileIsPrivateAndRemoved(t *testing.T) {
 	r := newRunner(t)
 	var c capture
-	res := r.Run(context.Background(), step(9, "stat -f %Lp \"$0\" 2>/dev/null || stat -c %a \"$0\"\n", time.Minute), nil, c.out)
+	res := r.Run(context.Background(), step(9, "stat -c %a \"$0\" 2>/dev/null || stat -f %Lp \"$0\"\n", time.Minute), nil, c.out)
 	if res.ExitCode != 0 {
 		t.Fatalf("result %+v, stderr %q", res, c.text(proto.StreamStderr))
 	}

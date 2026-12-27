@@ -139,10 +139,14 @@ func newEnv(t *testing.T, edit func(*Config)) *env {
 		Terminals: e.terms,
 		Spawner:   e.spawn,
 		Kill:      e.kills.kill,
-		GroupFile: filepath.Join(t.TempDir(), "group"),
-		Log:       func(f string, a ...any) { t.Logf(f, a...) },
-		DrainWait: 5 * time.Second,
-		ExitWait:  5 * time.Second,
+		// The real flush would stop every process of the user who runs the test.
+		Flush: &fakeFlush{},
+		// The real one starts services with systemctl where Podman is installed.
+		UserManager: func(int, string) {},
+		GroupFile:   filepath.Join(t.TempDir(), "group"),
+		Log:         func(f string, a ...any) { t.Logf(f, a...) },
+		DrainWait:   5 * time.Second,
+		ExitWait:    5 * time.Second,
 	}
 	if edit != nil {
 		edit(&cfg)

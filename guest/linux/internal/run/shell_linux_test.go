@@ -38,6 +38,8 @@ func newLinuxShellEnv(t *testing.T) (*Runner, string) {
 		Host:            &fakeHost{base: t.TempDir()},
 		Terminals:       ptys{},
 		Spawner:         linuxShellSpawner{},
+		Flush:           &fakeFlush{},
+		UserManager:     func(int, string) {},
 		GroupFile:       filepath.Join(t.TempDir(), "group"),
 		Log:             func(f string, a ...any) { t.Logf(f, a...) },
 		ShellHangupWait: 500 * time.Millisecond,
@@ -85,7 +87,7 @@ func TestRealShellHoldsOnlyItsOwnDescriptors(t *testing.T) {
 		}
 	}
 	send(proto.TerminalResize{Rows: 24, Columns: 80})
-	send(proto.TerminalData{Bytes: []byte(`echo "FDS $(ls /proc/$$/fd | tr '\n' ' ')END"; exit 7` + "\n")})
+	send(proto.TerminalData{Bytes: []byte(`printf 'FDS '; ls /proc/$$/fd | tr '\n' ' '; echo END; exit 7` + "\n")})
 
 	_ = hostEnd.SetReadDeadline(time.Now().Add(wait))
 	rd := proto.NewTerminalReader(hostEnd)
