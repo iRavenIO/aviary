@@ -26,7 +26,7 @@ The first public download is 0.14.1, a preview: <https://aviary.iraven.io/docs/i
 | The Mac app and the command, with Claude Code and Codex | Works. Needs no account |
 | Rules for a Mac from a policy file | Works |
 | Signing in to an Odin server of your own, with rules from it | Works when the server knows the app; rules need Odin 0.6.0 or later ([docs/server.md](docs/server.md)). An account is optional |
-| Signing in to aviary.iraven.io from the app | Comes in a later version |
+| Signing in to aviary.iraven.io from the app | Preview, from 0.14.2. The account is free and gives nothing more today |
 | Runs on a Kubernetes cluster ([`chart/`](chart/README.md)) | Preview. The container images are not published, so you build them yourself |
 
 Aviary sends no error reports.

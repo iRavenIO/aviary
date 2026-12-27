@@ -7,6 +7,8 @@ import Foundation
 public enum ServerDefaults {
     /// The server of a person who set none. No other place in the programs holds it.
     public static let address = "https://aviary.iraven.io"
+    /// The client of the app at that server. It is public, no secret.
+    public static let clientId = "cli_aviary_app"
 }
 
 public enum ServerSource: String, Sendable, Equatable {
@@ -33,7 +35,8 @@ public struct ServerSetting: Sendable, Equatable {
         notices: [Diagnostic] = []
     ) {
         self.address = address
-        self.clientId = clientId
+        self.clientId =
+            clientId ?? (address == ServerDefaults.address ? ServerDefaults.clientId : nil)
         self.source = source
         self.signInRequired = signInRequired
         self.problem = problem

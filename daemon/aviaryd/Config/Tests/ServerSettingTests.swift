@@ -81,6 +81,13 @@ import Testing
         #expect(set.clientId == nil)
     }
 
+    @Test func theDefaultServerBringsItsClient() {
+        #expect(ServerSetting().clientId == ServerDefaults.clientId)
+        #expect(ServerSetting(address: Self.mine).clientId == nil)
+        #expect(ServerSetting(clientId: "own").clientId == "own")
+        #expect(ServerSettingSource.isClientId(ServerDefaults.clientId))
+    }
+
     @Test(arguments: [(UInt32(501), 0o644), (UInt32(0), 0o664), (UInt32(0), 0o646)])
     func aFileThatIsNotRootsAloneIsIgnoredWithANotice(owner: UInt32, mode: Int) {
         let box = Box()

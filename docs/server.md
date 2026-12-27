@@ -12,10 +12,10 @@ Aviary reads the first of these that names one:
 |---|---|---|---|
 | 1 | `/Library/Application Support/Aviary/managed.yaml` | An administrator | `server.address`, `server.clientId`, `server.signInRequired` |
 | 2 | `~/.aviary-preview/config.yaml` | You | `server.address`, `server.clientId` |
-| 3 | Built into Aviary | | `https://aviary.iraven.io`, no client id |
+| 3 | Built into Aviary | | `https://aviary.iraven.io` with the client id of the app |
 
-The server is an Odin server, the sign-in server of iRaven, that knows the app. aviary.iraven.io takes no sign-in
-from the app yet, so today you need a server of your own. Aviary works fully without an account.
+The server is an Odin server, the sign-in server of iRaven, that knows the app. aviary.iraven.io knows it
+from version 0.14.2 on. Aviary works fully without an account.
 
 The address and the client id always come from the same place. A managed address never goes with
 your client id. No project file, run flag, environment variable or policy changes the server.

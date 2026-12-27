@@ -6,6 +6,10 @@ What each version brings for a person who uses Aviary, newest first.
 
 - The first version that GitHub builds from the public code. Its release has an attestation: a signed statement of the
   commit and the workflow that made the file.
+- You can sign in to aviary.iraven.io from the app, in Setup or in Settings, Account. It is a preview, the account is
+  free, and Aviary works fully without one.
+- The browser helper inside the machine no longer asks to send usage statistics to Google or to look for a newer
+  version of itself.
 
 ## 0.14.1
 
