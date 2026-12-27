@@ -1,0 +1,43 @@
+js/node_modules/express/index.js:11:module.exports = require('./lib/express');
+js/node_modules/express/History.md:3581:    the exports from this module are cached after the first require().
+js/node_modules/express/lib/response.js:46: * Module exports.
+js/node_modules/express/lib/response.js:50:module.exports = res
+js/node_modules/express/lib/view.js:32: * Module exports.
+js/node_modules/express/lib/view.js:36:module.exports = View;
+js/node_modules/express/lib/utils.js:35:exports.etag = createETagGenerator({ weak: false })
+js/node_modules/express/lib/utils.js:46:exports.wetag = createETagGenerator({ weak: true })
+js/node_modules/express/lib/utils.js:56:exports.isAbsolute = function(path){
+js/node_modules/express/lib/utils.js:70:exports.flatten = deprecate.function(flatten,
+js/node_modules/express/lib/utils.js:81:exports.normalizeType = function(type){
+js/node_modules/express/lib/utils.js:95:exports.normalizeTypes = function(types){
+js/node_modules/express/lib/utils.js:99:    ret.push(exports.normalizeType(types[i]));
+js/node_modules/express/lib/utils.js:114:exports.contentDisposition = deprecate.function(contentDisposition,
+js/node_modules/express/lib/utils.js:150:exports.compileETag = function(val) {
+js/node_modules/express/lib/utils.js:160:      fn = exports.wetag;
+js/node_modules/express/lib/utils.js:165:      fn = exports.etag;
+js/node_modules/express/lib/utils.js:182:exports.compileQueryParser = function compileQueryParser(val) {
+js/node_modules/express/lib/utils.js:215:exports.compileTrust = function(val) {
+js/node_modules/express/lib/utils.js:246:exports.setCharset = function setCharset(type, charset) {
+js/node_modules/express/lib/router/layer.js:27: * Module exports.
+js/node_modules/express/lib/router/layer.js:31:module.exports = Layer;
+js/node_modules/express/lib/application.js:45:var app = exports = module.exports = {};
+js/node_modules/express/lib/router/index.js:43:var proto = module.exports = function(options) {
+js/node_modules/express/lib/express.js:28:exports = module.exports = createApplication;
+js/node_modules/express/lib/express.js:63:exports.application = proto;
+js/node_modules/express/lib/express.js:64:exports.request = req;
+js/node_modules/express/lib/express.js:65:exports.response = res;
+js/node_modules/express/lib/express.js:71:exports.Route = Route;
+js/node_modules/express/lib/express.js:72:exports.Router = Router;
+js/node_modules/express/lib/express.js:78:exports.json = bodyParser.json
+js/node_modules/express/lib/express.js:79:exports.query = require('./middleware/query');
+js/node_modules/express/lib/express.js:80:exports.raw = bodyParser.raw
+js/node_modules/express/lib/express.js:81:exports.static = require('serve-static');
+js/node_modules/express/lib/express.js:82:exports.text = bodyParser.text
+js/node_modules/express/lib/express.js:83:exports.urlencoded = bodyParser.urlencoded
+js/node_modules/express/lib/express.js:110:  Object.defineProperty(exports, name, {
+js/node_modules/express/lib/middleware/query.js:25:module.exports = function query(options) {
+js/node_modules/express/lib/router/route.js:30: * Module exports.
+js/node_modules/express/lib/router/route.js:34:module.exports = Route;
+js/node_modules/express/lib/middleware/init.js:28:exports.init = function(app){
+js/node_modules/express/lib/request.js:34: * Module exports.
+js/node_modules/express/lib/request.js:38:module.exports = req

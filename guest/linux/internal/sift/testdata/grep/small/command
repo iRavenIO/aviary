@@ -1,0 +1,1 @@
+grep -rn 'low stock' pyf

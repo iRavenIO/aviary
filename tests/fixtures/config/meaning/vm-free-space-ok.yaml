@@ -1,0 +1,7 @@
+schema: 1
+kind: Global
+vm:
+  freeSpaceStartGB: 10
+  freeSpacePauseGB: 10
+# Equal marks are allowed.
+# expect: none

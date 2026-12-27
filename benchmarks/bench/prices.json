@@ -1,0 +1,33 @@
+{
+  "note": "Dollars for a million tokens. claude-spike is the stand-in's model and no real price. claude-haiku-5-5 is the price of its long prompts, the higher one, as apps/Aviary/Core/Sources/ModelPrices.swift holds it; the 1-hour write is taken as twice the input. The rows of the gates' own models are empty: no file of this repository holds their prices. Fill them from the provider's pricing page; an empty row is no price and the driver starts nothing.",
+  "models": {
+    "claude-spike": {
+      "input": "2",
+      "output": "10",
+      "cacheRead": "0.2",
+      "cacheWrite5m": "2.5",
+      "cacheWrite1h": "4"
+    },
+    "claude-haiku-5-5": {
+      "input": "0.50",
+      "output": "2.50",
+      "cacheRead": "0.05",
+      "cacheWrite5m": "0.625",
+      "cacheWrite1h": "1.00"
+    },
+    "claude-sonnet-5-6": {
+      "input": "",
+      "output": "",
+      "cacheRead": "",
+      "cacheWrite5m": "",
+      "cacheWrite1h": ""
+    },
+    "claude-opus-5-6": {
+      "input": "",
+      "output": "",
+      "cacheRead": "",
+      "cacheWrite5m": "",
+      "cacheWrite1h": ""
+    }
+  }
+}

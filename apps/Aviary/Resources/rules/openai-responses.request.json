@@ -1,0 +1,99 @@
+{
+  "id": "openai-responses",
+  "checkedOn": "2026-12-24",
+  "method": "POST",
+  "path": "/v1/responses",
+  "fields": {
+    "model": { "type": ["string"], "required": true },
+    "input": { "type": ["string", "array"], "required": true, "check": "input" },
+    "instructions": { "check": "instructions" },
+    "tools": { "type": ["array"], "check": "responses-tools" },
+    "tool_choice": { "type": ["string", "object"] },
+    "parallel_tool_calls": { "type": ["boolean"] },
+    "reasoning": { "type": ["object", "null"] },
+    "store": { "type": ["boolean"] },
+    "stream": { "type": ["boolean"] },
+    "include": { "type": ["array"], "items": "string" },
+    "prompt_cache_key": { "type": ["string"] },
+    "text": { "type": ["object"] },
+    "service_tier": { "type": ["string"] },
+    "metadata": { "type": ["object"] },
+    "client_metadata": {
+      "type": ["object"], "check": "metadata-tree",
+      "deniedMembers": ["model", "store", "include", "service_tier"]
+    },
+    "stream_options": {
+      "type": ["object", "null"], "check": "metadata-tree",
+      "members": ["reasoning_summary_delivery"]
+    },
+    "previous_response_id": { "type": ["string", "null"] },
+    "max_output_tokens": { "type": ["number", "null"] }
+  },
+  "deniedFields": ["background", "conversation", "prompt"],
+  "input": {
+    "itemTypes": [
+      "message",
+      "function_call",
+      "function_call_output",
+      "custom_tool_call",
+      "custom_tool_call_output",
+      "local_shell_call",
+      "local_shell_call_output",
+      "reasoning",
+      "additional_tools",
+      "configuration_update",
+      "tool_search_call",
+      "tool_search_output"
+    ],
+    "deniedItemTypes": [
+      "item_reference",
+      "file_search_call",
+      "web_search_call",
+      "computer_call",
+      "computer_call_output",
+      "code_interpreter_call",
+      "image_generation_call",
+      "mcp_call",
+      "mcp_list_tools",
+      "mcp_approval_request",
+      "mcp_approval_response"
+    ],
+    "messageRoles": ["user", "assistant", "system", "developer"],
+    "contentParts": ["input_text", "output_text", "refusal", "input_image"],
+    "deniedContentParts": ["input_file"],
+    "fileKeys": ["file_id"],
+    "imageURLSchemes": ["data"],
+    "itemMembers": {
+      "additional_tools": ["type", "id", "role", "tools"],
+      "configuration_update": ["type", "reasoning"],
+      "tool_search_call": [
+        "type", "id", "call_id", "status", "execution", "arguments",
+        "internal_chat_message_metadata_passthrough"
+      ],
+      "tool_search_output": [
+        "type", "id", "call_id", "status", "execution", "tools",
+        "internal_chat_message_metadata_passthrough"
+      ]
+    },
+    "flatItemTypes": ["configuration_update", "tool_search_call", "tool_search_output"],
+    "reasoningMembers": ["effort"]
+  },
+  "responsesTools": {
+    "types": ["function", "custom", "local_shell", "namespace", "tool_search"],
+    "toolMembers": {
+      "function": ["type", "name", "description", "strict", "parameters", "defer_loading"],
+      "custom": ["type", "name", "description", "format"],
+      "local_shell": ["type"],
+      "namespace": ["type", "name", "description", "tools"],
+      "tool_search": ["type", "execution", "description", "parameters"]
+    },
+    "deniedPrefixes": [
+      "web_search",
+      "file_search",
+      "code_interpreter",
+      "mcp",
+      "image_generation",
+      "computer_use"
+    ]
+  }
+}

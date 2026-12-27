@@ -1,0 +1,4 @@
+~/.aviary/projects/web-app-91c2e0/config.yaml:12:5: error: run.network.quic has no effect with run.network.mode: allowlist (line 9)
+  hint: remove run.network.quic, or use network mode open
+~/.aviary/projects/web-app-91c2e0/config.yaml:12:11: error: run.network.quic: true is not available in this version (QUIC; it is blocked and recorded)
+  hint: set false, or remove it

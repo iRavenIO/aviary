@@ -1,0 +1,236 @@
+{{- /* The three rules of the cluster. They need no service of ours, so none of them can be down. */ -}}
+# Our own kinds, and nothing else. When it cannot decide, it refuses. It stays when the chart goes, since the
+# kinds stay too: what is made without it is not trusted later.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aviary-runs
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: [aviary.iraven.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [runs, runs/status, runaccesses, clusterpolicies, clusterpolicies/status]
+  variables:
+    # A request without a subresource has no such member at all.
+    - name: created
+      expression: "request.operation == 'CREATE' && !has(request.subResource) ? request.resource.resource : ''"
+    - name: stopped
+      expression: "has(object.spec.stop) && object.spec.stop"
+    - name: stoppedBefore
+      expression: "request.operation == 'UPDATE' && has(oldObject.spec.stop) && oldObject.spec.stop"
+    # The Kubernetes Secrets that a new Run names.
+    - name: secrets
+      expression: >-
+        variables.created != 'runs' ? [] :
+        (has(object.spec.inputs) && has(object.spec.inputs.prompt) && has(object.spec.inputs.prompt.kubernetesSecret)
+          ? [object.spec.inputs.prompt.kubernetesSecret.name] : [])
+        + (has(object.spec.inputs) && has(object.spec.inputs.environment) && has(object.spec.inputs.environment.kubernetesSecret)
+          ? [object.spec.inputs.environment.kubernetesSecret.name] : [])
+        + (has(object.spec.inputs) && has(object.spec.inputs.files) && has(object.spec.inputs.files.kubernetesSecret)
+          ? [object.spec.inputs.files.kubernetesSecret.name] : [])
+        + (has(object.spec.secrets)
+          ? object.spec.secrets.filter(s, has(s.source)).map(s, s.source.kubernetesSecret.name) : [])
+  validations:
+    - expression: "!(variables.created in ['runs', 'runaccesses']) || object.spec.createdBy == request.userInfo.username"
+      message: spec.createdBy is not the name of the caller.
+    - expression: "!has(request.subResource) || request.userInfo.username == '{{ include "aviary.operatorName" . }}'"
+      message: Only the operator of Aviary writes a status.
+    # A client seals a secret to the run that has its name and the digest of its request. The core signs both.
+    - expression: >-
+        variables.created != 'runs' || !has(object.spec.requestDigest) || object.spec.requestDigest == ''
+        || object.spec.requestDigest.matches('^sha384:[0-9a-f]{96}$')
+      message: spec.requestDigest is not a SHA-384.
+    - expression: >-
+        request.operation != 'UPDATE' || request.resource.resource != 'runs'
+        || (object.spec.createdBy == oldObject.spec.createdBy
+          && has(object.spec.requestDigest) == has(oldObject.spec.requestDigest)
+          && (!has(object.spec.requestDigest) || object.spec.requestDigest == oldObject.spec.requestDigest))
+      message: Nobody changes who created a Run, or the digest of its request.
+    - expression: >-
+        request.operation != 'UPDATE' || request.resource.resource != 'runs' || has(request.subResource)
+        || request.userInfo.username == '{{ include "aviary.operatorName" . }}'
+        || !has(oldObject.metadata.finalizers) || !('aviary.iraven.io/remove-run' in oldObject.metadata.finalizers)
+        || (has(object.metadata.finalizers) && 'aviary.iraven.io/remove-run' in object.metadata.finalizers)
+      message: Only the operator of Aviary takes the finalizer off a Run.
+    # A run is taken back once, only while it has not begun, and nothing else of its request changes with it.
+    - expression: >-
+        request.resource.resource != 'runs' || has(request.subResource) || variables.stopped == variables.stoppedBefore
+        || (request.operation == 'UPDATE' && variables.stopped
+          && (!has(oldObject.status) || !has(oldObject.status.state) || oldObject.status.state in ['', 'preparing', 'waiting'])
+          && object.spec.all(k, k == 'stop' || (k in oldObject.spec && object.spec[k] == oldObject.spec[k]))
+          && oldObject.spec.all(k, k in object.spec))
+      message: Only a Run that has not begun is taken back, once, and nothing else of it changes.
+    # Taking a run back is for its creator. Another person needs the verb `stopothers` on it (README.md).
+    - expression: >-
+        request.resource.resource != 'runs' || has(request.subResource) || variables.stopped == variables.stoppedBefore
+        || oldObject.spec.createdBy == request.userInfo.username
+        || authorizer.group('aviary.iraven.io').resource('runs').namespace(request.namespace).name(oldObject.metadata.name).check('stopothers').allowed()
+      message: Only who created a Run takes it back, or who has the right `stopothers` on it.
+    - expression: "variables.created != 'runaccesses' || !has(object.spec.endedRun) || request.namespace == 'aviary-system'"
+      message: An access to an ended run lies in aviary-system.
+    - expression: >-
+        variables.created != 'runaccesses' || object.spec.role != 'use' || !has(object.spec.run)
+        || authorizer.group('aviary.iraven.io').resource('runs').namespace(request.namespace).name(object.spec.run.name).check('use').allowed()
+      message: The caller lacks the right `use` on this Run.
+    - expression: >-
+        variables.created != 'runaccesses' || object.spec.role != 'delete'
+        || authorizer.group('aviary.iraven.io').resource('runs').namespace(request.namespace).name(has(object.spec.run) ? object.spec.run.name : '').check('deleterecords').allowed()
+      message: The caller lacks the right `deleterecords` on this Run.
+    # An expression may ask for two rights at most before it costs too much, so there is one for each Secret.
+    - expression: size(variables.secrets) <= 16
+      message: A Run names a Kubernetes Secret in at most 16 places.
+    {{- range $i := until 16 }}
+    - expression: >-
+        size(variables.secrets) <= {{ $i }}
+        || authorizer.group('').resource('secrets').namespace(request.namespace).name(variables.secrets[{{ $i }}]).check('get').allowed()
+      message: The caller has no right to read a Secret that the Run names.
+    {{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aviary-runs
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  policyName: aviary-runs
+  validationActions: [Deny]
+---
+# The operator makes and removes namespaces of runs, and no others. It matches this one account.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aviary-namespaces
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [namespaces]
+  matchConditions:
+    - name: the-operator
+      expression: "request.userInfo.username == '{{ include "aviary.operatorName" . }}'"
+  variables:
+    - name: subject
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+    - expression: "request.operation != 'UPDATE'"
+      message: The operator of Aviary changes no namespace.
+    - expression: >-
+        variables.subject.metadata.name.matches('^aviary-run-[0-9a-f]{32}$')
+        && has(variables.subject.metadata.labels)
+        && 'aviary.iraven.io/managed' in variables.subject.metadata.labels
+        && variables.subject.metadata.labels['aviary.iraven.io/managed'] == 'true'
+      message: The operator of Aviary makes and removes only the namespaces of runs.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aviary-namespaces
+spec:
+  policyName: aviary-namespaces
+  validationActions: [Deny]
+---
+# The operator writes only into namespaces of runs, and its few own things into aviary-system. It matches
+# this one account. A test holds the list of resources against the rights of the operator.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: aviary-operator
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    matchPolicy: Equivalent
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [pods, pods/*, services, configmaps, secrets, events]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [networkpolicies]
+      - apiGroups: [coordination.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [leases]
+      - apiGroups: [events.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [events]
+  matchConditions:
+    - name: the-operator
+      expression: "request.userInfo.username == '{{ include "aviary.operatorName" . }}'"
+  variables:
+    - name: pod
+      expression: "request.operation != 'DELETE' && request.resource.resource == 'pods' && !has(request.subResource)"
+  validations:
+    - expression: >-
+        (request.namespace.matches('^aviary-run-[0-9a-f]{32}$')
+          && has(namespaceObject.metadata.labels)
+          && 'aviary.iraven.io/managed' in namespaceObject.metadata.labels
+          && namespaceObject.metadata.labels['aviary.iraven.io/managed'] == 'true')
+        || (request.namespace == 'aviary-system'
+          && (request.resource.resource in ['leases', 'events']
+            || (request.resource.resource == 'configmaps'
+              && (request.name == 'place' || request.name.matches('^run-[0-9a-f-]{36}$')))))
+        {{- if include "aviary.vmClass" . }}
+        || (request.namespace == 'aviary-check' && request.resource.resource == 'pods')
+        {{- end }}
+      message: The operator of Aviary writes only into the namespaces of runs.
+    - expression: "!has(request.subResource)"
+      message: The operator of Aviary writes no subresource.
+    # What a pod of a run is. A new need of the operator has to be named here.
+    - expression: >-
+        !variables.pod || (
+          (!has(object.spec.hostNetwork) || !object.spec.hostNetwork)
+          && (!has(object.spec.hostPID) || !object.spec.hostPID)
+          && (!has(object.spec.hostIPC) || !object.spec.hostIPC))
+      message: A pod of a run shares nothing with its node.
+    - expression: >-
+        !variables.pod || (has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken)
+      message: A pod of a run has no token of the API server.
+    - expression: >-
+        !variables.pod || !has(object.spec.volumes)
+        || object.spec.volumes.all(v, has(v.secret) || has(v.emptyDir))
+      message: A pod of a run mounts only a Secret or an empty folder.
+    - expression: >-
+        !variables.pod || ((!has(object.spec.initContainers) || size(object.spec.initContainers) == 0)
+          && (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0))
+      message: A pod of a run has no init container and no ephemeral container.
+    - expression: >-
+        !variables.pod || object.spec.containers.all(c,
+          has(c.securityContext)
+          && (!has(c.securityContext.privileged) || !c.securityContext.privileged)
+          && !has(c.securityContext.windowsOptions)
+          && (!has(c.securityContext.procMount) || c.securityContext.procMount == 'Default')
+          && (!has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0)))
+      message: A container of a run is not privileged and has no port of its node.
+    - expression: >-
+        !variables.pod || object.spec.containers.all(c,
+          has(c.securityContext) && has(c.securityContext.capabilities)
+          && has(c.securityContext.capabilities.drop) && 'ALL' in c.securityContext.capabilities.drop
+          && (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0
+            || (object.metadata.name == 'agent' && c.name == 'agent'
+              && c.securityContext.capabilities.add.all(a, a in ['NET_ADMIN', 'MKNOD', 'SETUID', 'SETGID']
+                {{- with include "aviary.vmClass" . }}
+                // What a package manager needs, for root in a machine that is a VM of its own.
+                || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == '{{ . }}'
+                  && a in ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'SETFCAP', 'KILL', 'SETPCAP'])
+                {{- end }}))))
+      message: Only the container of the program gets capabilities, and only the four it needs, and more only for root in a VM.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: aviary-operator
+spec:
+  policyName: aviary-operator
+  validationActions: [Deny]

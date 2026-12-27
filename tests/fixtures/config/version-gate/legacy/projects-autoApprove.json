@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "projects": {
+    "web-app-91c2e0": {
+      "autoApprove": true
+    }
+  }
+}

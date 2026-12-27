@@ -1,0 +1,94 @@
+{
+    "id": "codex",
+    "name": "Codex",
+    "command": "codex",
+    "color": "#A3C9E4",
+    "install": {
+        "script": "/usr/local/libexec/aviary-install-codex ${version}",
+        "version": "0.180.0",
+        "verify": "codex --version"
+    },
+    "launch": {
+        "argv": [
+            "codex", "--sandbox", "danger-full-access",
+            "-c", "analytics.enabled=false",
+            "-c", "feedback.enabled=false",
+            "-c", "features.responses_websockets=false",
+            "-c", "features.responses_websockets_v2=false",
+            "-c", "check_for_update_on_startup=false",
+            "-c", "web_search=\"disabled\""
+        ],
+        "skipPermissionsArgs": ["--ask-for-approval", "never"],
+        "resumeArgs": ["resume", "{session}"],
+        "continueArgs": ["resume", "--last"],
+        "modelArgs": ["--model", "{model}"],
+        "models": [],
+        "effortArgs": ["-c", "model_reasoning_effort={effort}"],
+        "effortLevels": ["minimal", "low", "medium", "high", "xhigh"],
+        "promptArgs": ["--", "{prompt}"],
+        "headless": {
+            "argv": [
+                "codex", "exec", "--json", "--skip-git-repo-check",
+                "--sandbox", "danger-full-access",
+                "-c", "analytics.enabled=false",
+                "-c", "feedback.enabled=false",
+                "-c", "features.responses_websockets=false",
+                "-c", "features.responses_websockets_v2=false",
+                "-c", "check_for_update_on_startup=false",
+                "-c", "web_search=\"disabled\""
+            ],
+            "result": "codex-events",
+            "skipPermissionsArgs": ["-c", "approval_policy=never"]
+        }
+    },
+    "sessions": {
+        "root": "~/.codex/sessions",
+        "pattern": "{digits:4}/{digits:2}/{digits:2}/rollout-{stamp}-{session}.jsonl"
+    },
+    "guests": ["linux"],
+    "credentials": [
+        { "slot": "openai", "schema": "openai-responses", "hosts": ["api.openai.com"], "choices": [
+            { "id": "api-key", "title": "API key", "env": "OPENAI_API_KEY", "header": "Authorization", "format": "Bearer {secret}",
+              "setup": { "paste": true }, "hint": "Paste an API key from the OpenAI platform.",
+              "launchArgs": [
+                  "-c", "model_provider=\"aviary\"",
+                  "-c", "model_providers.aviary={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"OPENAI_API_KEY\",wire_api=\"responses\"}"
+              ] }
+        ] },
+        { "slot": "openai-chatgpt", "schema": "openai-chatgpt", "hosts": ["chatgpt.com"], "choices": [
+            { "id": "chatgpt-mac", "title": "Codex on this Mac (ChatGPT subscription)", "env": "AVIARY_CODEX_CHATGPT_PLACEHOLDER",
+              "header": "Authorization", "format": "Bearer {secret}",
+              "signInFile": { "path": ".codex/auth.json", "form": "openai-chatgpt-auth" },
+              "setup": { "hostFile": "~/.codex/auth.json", "tokenPath": "tokens.access_token", "accountPath": "tokens.account_id", "tokenPrefix": "eyJ" },
+              "hint": "Use the Codex sign-in of this Mac; Aviary reads it at each run start and keeps no copy.",
+              "launchArgs": ["-c", "features.enable_request_compression=false"] }
+        ] }
+    ],
+    "rules": ["openai-responses", "openai-chatgpt"],
+    "decoder": "openai-responses",
+    "turnEnd": ["gateway"],
+    "persist": ["~/.codex/sessions", "~/.aviary/task"],
+    "context": { "sift": "wrap" },
+    "guidePath": "~/.codex/AGENTS.md",
+    "files": {
+        "notebook": { "path": "~/.codex/AGENTS.md" },
+        "servers": { "path": "~/.codex/config.toml", "format": "toml", "table": "mcp_servers" }
+    },
+    "mcp": { "onMac": { "path": "~/.codex/config.toml", "key": "mcp_servers" } },
+    "hooks": {
+        "file": "/etc/codex/hooks.json",
+        "moments": { "beforeTool": "PreToolUse" },
+        "tools": { "shell": "Bash" },
+        "payload": {
+            "event": "hook_event_name", "tool": "tool_name", "input": "tool_input",
+            "mode": "permission_mode", "cwd": "cwd"
+        },
+        "neverAsks": "bypassPermissions",
+        "commandRules": {
+            "system": ["/etc/codex/rules", "/etc/codex/requirements.toml"],
+            "home": [".codex/rules"], "project": [".codex/rules"],
+            "env": "CODEX_HOME", "envPaths": ["rules"]
+        },
+        "coversSubagents": true
+    }
+}

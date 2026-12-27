@@ -1,0 +1,372 @@
+{
+  "about": "A pipeline runs its tests in a machine: one command, nobody there, one further program beside it.",
+  "exchanges": [
+    {
+      "operation": "getPlace",
+      "status": 200,
+      "response": {
+        "name": "build-cluster",
+        "api_version": "v1alpha1",
+        "engine_version": "0.16.0",
+        "levels": ["vm", "container"],
+        "default_level": "vm",
+        "images": [{ "name": "base", "architectures": ["arm64", "amd64"] }, { "name": "agents", "architectures": ["arm64", "amd64"] }],
+        "agents": ["claude-code", "codex"],
+        "lives": ["task", "session"],
+        "interactions": ["terminal", "none"],
+        "sizes": { "max_cpus": 4, "max_memory": "8 GB" },
+        "live_settings": ["run.network.allow", "run.network.deny", "run.network.mode"],
+        "features": {
+          "notify": { "offered": false, "reason": "This version sends no notice. Follow the events." },
+          "network_rules": { "offered": false, "reason": "Use the keys run.network.* in settings." },
+          "push": { "offered": false, "reason": "This version pushes no branch. Take the patch." },
+          "resume": { "offered": true },
+          "clone": { "offered": true },
+          "containers": { "offered": false, "reason": "Containers inside a run are off on a cluster." }
+        },
+        "limits": {
+          "runs_at_once": 4,
+          "execs_at_once": 16,
+          "streams_per_run": 32,
+          "output_buffer_bytes": 4194304,
+          "part_bytes": 67108864,
+          "archive_bytes": 2147483648,
+          "unpacked_bytes": 8589934592,
+          "file_bytes": 1073741824,
+          "idle_minutes": 30,
+          "result_days": 30
+        },
+        "seal_key_ids": [
+          "sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305",
+          "sha384:0b2f65bfec3bc6f0b1a776fe32d92ebff29494e1c137ab59c043c8ac0fcc0f1128e420372ebe4eb598c89ff641c56403"
+        ]
+      }
+    },
+    {
+      "operation": "createRun",
+      "headers": { "idempotency-key": "build-4711-tests-first" },
+      "request": {
+        "title": "Tests of build 4711",
+        "labels": { "pipeline": "main", "build": "4711" },
+        "program": { "kind": "command", "argv": ["make", "test"], "cwd": "/workspace" },
+        "interaction": "none",
+        "life": "task",
+        "level": "vm",
+        "image": "base",
+        "inputs": {
+          "files": { "kind": "archive", "bytes": 15, "digest": "sha384:651641f067c08c6d6b8b2c721a6d428857523e4b17abcffd9348db3304d6c4ea0c37be8a613e7e8a2f5d6e85ab586c94" },
+          "environment": { "bytes": 82, "digest": "sha384:965dd868d34ad1fa4f8cf6fa31e97d713ac010cec102d464bc420ce9992d90fbff4f709b2ef828804c2cd43cf9c434b8" }
+        },
+        "secrets": [
+          {
+            "name": "registry-token",
+            "use": { "hosts": ["npm.example.com"], "header": "authorization", "format": "Bearer {secret}", "variable": "NPM_TOKEN" }
+          }
+        ],
+        "settings": { "run.maxMinutes": 30, "run.vm.cpus": 2, "run.network.mode": "allowlist", "run.network.allow": ["npm.example.com"] },
+        "results": { "outputs": ["/workspace/report.txt"] }
+      },
+      "status": 201,
+      "response": {
+        "id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E",
+        "title": "Tests of build 4711",
+        "labels": { "pipeline": "main", "build": "4711" },
+        "state": "preparing",
+        "state_since": "2026-12-24T09:59:50.000Z",
+        "created_at": "2026-12-24T09:59:50.000Z",
+        "created_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" },
+        "program": { "kind": "command", "argv": ["make", "test"], "cwd": "/workspace" },
+        "interaction": "none",
+        "life": "task",
+        "level": "vm",
+        "max_minutes": null
+      }
+    },
+    {
+      "about": "The same key with another command. Nothing is started.",
+      "operation": "createRun",
+      "headers": { "idempotency-key": "build-4711-tests-first" },
+      "request": {
+        "program": { "kind": "command", "argv": ["make", "release"] },
+        "interaction": "none",
+        "life": "task"
+      },
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "idempotency_conflict",
+          "message": "This idempotency key was used for another request.",
+          "request_id": "rqs_01K7ZC4Q8R2M5T9V3X6Y0B1D2F"
+        }
+      }
+    },
+    {
+      "about": "A wish that this file specifies and this version does not offer.",
+      "operation": "createRun",
+      "headers": { "idempotency-key": "build-4711-tests-notice" },
+      "request": {
+        "program": { "kind": "command", "argv": ["make", "test"] },
+        "interaction": "none",
+        "life": "task",
+        "notify": { "url": "https://ci.example.com/hooks/run", "when": ["ended"] }
+      },
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "not_offered",
+          "message": "This place sends no notice.",
+          "request_id": "rqs_01K7ZC4Q8R2M5T9V3X6Y0B1D2G",
+          "details": { "member": "notify", "reason": "This version sends no notice. Follow the events." }
+        }
+      }
+    },
+    {
+      "operation": "getRun",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E",
+        "title": "Tests of build 4711",
+        "labels": { "pipeline": "main", "build": "4711" },
+        "state": "waiting",
+        "state_since": "2026-12-24T10:00:02.000Z",
+        "created_at": "2026-12-24T09:59:50.000Z",
+        "created_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" },
+        "program": { "kind": "command", "argv": ["make", "test"], "cwd": "/workspace" },
+        "interaction": "none",
+        "life": "task",
+        "level": "vm",
+        "max_minutes": null,
+        "waiting_for": {
+          "inputs": [
+            { "input": "files", "state": "missing", "received_bytes": 0, "bytes": 15 },
+            { "input": "environment", "state": "missing", "received_bytes": 0, "bytes": 82 }
+          ],
+          "secrets": [{ "name": "registry-token", "state": "missing" }],
+          "until": "2026-12-24T10:05:02.000Z"
+        }
+      }
+    },
+    {
+      "about": "An id that is not this caller's. The answer is the same as for an id that never was.",
+      "operation": "getRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 404,
+      "response": {
+        "error": {
+          "code": "run_not_found",
+          "message": "There is no such run.",
+          "request_id": "rqs_01K7ZC4Q8R2M5T9V3X6Y0B1D2H"
+        }
+      }
+    },
+    {
+      "about": "The first part of the archive.",
+      "operation": "putInput",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "input": "files" },
+      "query": { "position": 0 },
+      "request_text": "example ",
+      "status": 200,
+      "response": { "input": "files", "state": "partial", "received_bytes": 8, "bytes": 15 }
+    },
+    {
+      "about": "The connection broke. The client asks where to go on.",
+      "operation": "getInput",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "input": "files" },
+      "status": 200,
+      "response": { "input": "files", "state": "partial", "received_bytes": 8, "bytes": 15 }
+    },
+    {
+      "operation": "putInput",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "input": "files" },
+      "query": { "position": 8 },
+      "request_text": "archive",
+      "status": 200,
+      "response": { "input": "files", "state": "complete", "received_bytes": 15, "bytes": 15 }
+    },
+    {
+      "operation": "putInput",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "input": "environment" },
+      "request_text": "{\"nonce\":\"grsUKmVPhUi+bUjaMS5InxrVs51hSBtjkJx0yDxMWxg=\",\"variables\":{\"CI\":\"true\"}}",
+      "status": 200,
+      "response": { "input": "environment", "state": "complete", "received_bytes": 82, "bytes": 82 }
+    },
+    {
+      "operation": "getSealingKey",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "status": 200,
+      "response": {
+        "statement": { "$zero_bytes": 2500 },
+        "signatures": [
+          {
+            "alg": "ML-DSA-87",
+            "key_id": "sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305",
+            "signature": { "$zero_bytes": 4627 }
+          },
+          {
+            "alg": "ECDSA-P384-SHA384",
+            "key_id": "sha384:0b2f65bfec3bc6f0b1a776fe32d92ebff29494e1c137ab59c043c8ac0fcc0f1128e420372ebe4eb598c89ff641c56403",
+            "signature": { "$zero_bytes": 96 }
+          }
+        ]
+      }
+    },
+    {
+      "about": "The last missing piece. The run now starts by itself.",
+      "operation": "putSecret",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "secret_name": "registry-token" },
+      "request": { "enc": { "$zero_bytes": 1665 }, "ciphertext": { "$zero_bytes": 56 } },
+      "status": 200,
+      "response": { "name": "registry-token", "state": "held" }
+    },
+    {
+      "operation": "followEvents",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "query": { "after": 0 },
+      "status": 200,
+      "content_type": "text/event-stream",
+      "response_text": "event: state\ndata: {\"state\":\"running\",\"since\":\"2026-12-24T10:00:10.000Z\"}\n\nid: 1\nevent: record\ndata: {\"actor\":{\"id\":\"system:serviceaccount:ci:build\",\"kind\":\"key\",\"vouched_by\":\"cluster\"},\"attrs\":{\"clock\":\"host-realtime\",\"heartbeatSeconds\":60,\"marker\":\"start\",\"policy\":\"none\",\"state\":\"running\"},\"device_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10\",\"event_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a11\",\"kind\":\"lifecycle\",\"origin\":\"host.vm\",\"outcome\":\"ok\",\"run_id\":\"run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E\",\"schema\":\"aviary-event/v1\",\"seq\":1,\"summary\":\"Run started\",\"trust\":\"host\",\"ts\":1798106410000000}\n\n"
+    },
+    {
+      "about": "The output of the command. It takes no input, because nobody is there.",
+      "operation": "attachTerminal",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "query": { "stdout_position": 0, "stderr_position": 0 },
+      "status": 101
+    },
+    {
+      "operation": "createExec",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "headers": { "idempotency-key": "build-4711-probe-0001" },
+      "request": { "kind": "exec", "argv": ["sh", "-s"], "cwd": "/workspace", "environment": { "LANG": "C.UTF-8" }, "stdin": true, "time_limit_seconds": 60 },
+      "status": 201,
+      "response": {
+        "id": "x1",
+        "kind": "exec",
+        "argv": ["sh", "-s"],
+        "cwd": "/workspace",
+        "user": "agent",
+        "state": "running",
+        "opened_at": "2026-12-24T10:00:20.000Z",
+        "opened_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" }
+      }
+    },
+    {
+      "operation": "attachExec",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "exec_id": "x1" },
+      "query": { "stdout_position": 0, "stderr_position": 0 },
+      "status": 101
+    },
+    {
+      "operation": "getExec",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "exec_id": "x1" },
+      "status": 200,
+      "response": {
+        "id": "x1",
+        "kind": "exec",
+        "argv": ["sh", "-s"],
+        "cwd": "/workspace",
+        "user": "agent",
+        "state": "closed",
+        "opened_at": "2026-12-24T10:00:20.000Z",
+        "opened_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" },
+        "closed_at": "2026-12-24T10:00:20.412Z",
+        "end": {
+          "reason": "exited",
+          "exit_status": 0,
+          "stdout": { "bytes": 3, "digest": "sha384:1b9ca5ca996f6891817137f12db2fbbbb78c5fab2da55fd939d821f17182a752d872c8bfe7b207bcc97117a82c605350" },
+          "stderr": { "bytes": 0 }
+        }
+      }
+    },
+    {
+      "about": "The exec is over, so there is nothing to signal.",
+      "operation": "signalExec",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "exec_id": "x1" },
+      "request": { "signal": "SIGTERM" },
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "wrong_state",
+          "message": "This exec has ended.",
+          "request_id": "rqs_01K7ZC4Q8R2M5T9V3X6Y0B1D2J",
+          "details": { "state": "closed" }
+        }
+      }
+    },
+    {
+      "operation": "getBlob",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "sha384": "1b9ca5ca996f6891817137f12db2fbbbb78c5fab2da55fd939d821f17182a752d872c8bfe7b207bcc97117a82c605350" },
+      "status": 200,
+      "content_type": "application/octet-stream",
+      "response_text": "ok\n"
+    },
+    {
+      "operation": "getResult",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "status": 200,
+      "response": {
+        "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E",
+        "complete": true,
+        "collected_at": "2026-12-24T10:03:12.000Z",
+        "from_machine": true,
+        "exit_status": 0,
+        "parts": [
+          { "part": "outputs", "bytes": 10, "digest": "sha384:77b0f3d62f8c163487553be71e1bfc8a15407b1b0f80afe2a30c9e751ff802b366cb79d3cd48f34f9564963481dcfbde" }
+        ]
+      }
+    },
+    {
+      "about": "In place of a real archive the example has ten bytes of text.",
+      "operation": "getResultPart",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E", "part": "outputs" },
+      "status": 200,
+      "content_type": "application/gzip",
+      "response_text": "42 passed\n"
+    },
+    {
+      "about": "The run has ended. A stop changes nothing and returns it.",
+      "operation": "stopRun",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E",
+        "title": "Tests of build 4711",
+        "labels": { "pipeline": "main", "build": "4711" },
+        "state": "completed",
+        "state_since": "2026-12-24T10:03:13.000Z",
+        "created_at": "2026-12-24T09:59:50.000Z",
+        "started_at": "2026-12-24T10:00:10.000Z",
+        "ended_at": "2026-12-24T10:03:13.000Z",
+        "created_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" },
+        "program": { "kind": "command", "argv": ["make", "test"], "cwd": "/workspace" },
+        "interaction": "none",
+        "life": "task",
+        "level": "vm",
+        "image": { "name": "base", "digest": "sha256:cfa5c4526386239681bc6cdb4563c86551da2ef1325ecc9c20b48ae2cf97df9a" },
+        "max_minutes": 30,
+        "policies": [],
+        "end": { "reason": "exited", "exit_status": 0 },
+        "log": {
+          "device_id": "0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10",
+          "head": { "seq": 41, "hash": "sha384:8ae64730c9d5a8c2d952f02daa829aec6e72085eecdc5e09254715bd253a692f652a2a3e20fb845ada8c6e5b767b8027" }
+        }
+      }
+    },
+    {
+      "about": "A pipeline has the role use. Removing needs the role delete.",
+      "operation": "removeRun",
+      "path": { "run_id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E" },
+      "request": { "reason": "The project is closed." },
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "forbidden",
+          "message": "This needs the role delete.",
+          "request_id": "rqs_01K7ZC4Q8R2M5T9V3X6Y0B1D2K",
+          "details": { "role": "delete" }
+        }
+      }
+    }
+  ]
+}

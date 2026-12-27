@@ -1,0 +1,608 @@
+=== RUN   TestCase1
+=== RUN   TestCase1/sub
+    x_test.go:3: value 1
+--- PASS: TestCase1 (0.00s)
+    --- PASS: TestCase1/sub (0.00s)
+=== RUN   TestCase2
+=== RUN   TestCase2/sub
+    x_test.go:4: value 2
+--- PASS: TestCase2 (0.00s)
+    --- PASS: TestCase2/sub (0.00s)
+=== RUN   TestCase3
+=== RUN   TestCase3/sub
+    x_test.go:5: value 3
+--- PASS: TestCase3 (0.00s)
+    --- PASS: TestCase3/sub (0.00s)
+=== RUN   TestCase4
+=== RUN   TestCase4/sub
+    x_test.go:6: value 4
+--- PASS: TestCase4 (0.00s)
+    --- PASS: TestCase4/sub (0.00s)
+=== RUN   TestCase5
+=== RUN   TestCase5/sub
+    x_test.go:7: value 5
+--- PASS: TestCase5 (0.00s)
+    --- PASS: TestCase5/sub (0.00s)
+=== RUN   TestCase6
+=== RUN   TestCase6/sub
+    x_test.go:8: value 6
+--- PASS: TestCase6 (0.00s)
+    --- PASS: TestCase6/sub (0.00s)
+=== RUN   TestCase7
+=== RUN   TestCase7/sub
+    x_test.go:9: value 7
+--- PASS: TestCase7 (0.00s)
+    --- PASS: TestCase7/sub (0.00s)
+=== RUN   TestCase8
+=== RUN   TestCase8/sub
+    x_test.go:10: value 8
+--- PASS: TestCase8 (0.00s)
+    --- PASS: TestCase8/sub (0.00s)
+=== RUN   TestCase9
+=== RUN   TestCase9/sub
+    x_test.go:11: value 9
+--- PASS: TestCase9 (0.00s)
+    --- PASS: TestCase9/sub (0.00s)
+=== RUN   TestCase10
+=== RUN   TestCase10/sub
+    x_test.go:12: value 10
+--- PASS: TestCase10 (0.00s)
+    --- PASS: TestCase10/sub (0.00s)
+=== RUN   TestCase11
+=== RUN   TestCase11/sub
+    x_test.go:13: value 11
+--- PASS: TestCase11 (0.00s)
+    --- PASS: TestCase11/sub (0.00s)
+=== RUN   TestCase12
+=== RUN   TestCase12/sub
+    x_test.go:14: value 12
+--- PASS: TestCase12 (0.00s)
+    --- PASS: TestCase12/sub (0.00s)
+=== RUN   TestCase13
+=== RUN   TestCase13/sub
+    x_test.go:15: value 13
+--- PASS: TestCase13 (0.00s)
+    --- PASS: TestCase13/sub (0.00s)
+=== RUN   TestCase14
+=== RUN   TestCase14/sub
+    x_test.go:16: value 14
+--- PASS: TestCase14 (0.00s)
+    --- PASS: TestCase14/sub (0.00s)
+=== RUN   TestCase15
+=== RUN   TestCase15/sub
+    x_test.go:17: value 15
+--- PASS: TestCase15 (0.00s)
+    --- PASS: TestCase15/sub (0.00s)
+=== RUN   TestCase16
+=== RUN   TestCase16/sub
+    x_test.go:18: value 16
+--- PASS: TestCase16 (0.00s)
+    --- PASS: TestCase16/sub (0.00s)
+=== RUN   TestCase17
+=== RUN   TestCase17/sub
+    x_test.go:19: value 17
+--- PASS: TestCase17 (0.00s)
+    --- PASS: TestCase17/sub (0.00s)
+=== RUN   TestCase18
+=== RUN   TestCase18/sub
+    x_test.go:20: value 18
+--- PASS: TestCase18 (0.00s)
+    --- PASS: TestCase18/sub (0.00s)
+=== RUN   TestCase19
+=== RUN   TestCase19/sub
+    x_test.go:21: value 19
+--- PASS: TestCase19 (0.00s)
+    --- PASS: TestCase19/sub (0.00s)
+=== RUN   TestCase20
+=== RUN   TestCase20/sub
+    x_test.go:22: value 20
+--- PASS: TestCase20 (0.00s)
+    --- PASS: TestCase20/sub (0.00s)
+=== RUN   TestCase21
+=== RUN   TestCase21/sub
+    x_test.go:23: value 21
+--- PASS: TestCase21 (0.00s)
+    --- PASS: TestCase21/sub (0.00s)
+=== RUN   TestCase22
+=== RUN   TestCase22/sub
+    x_test.go:24: value 22
+--- PASS: TestCase22 (0.00s)
+    --- PASS: TestCase22/sub (0.00s)
+=== RUN   TestCase23
+=== RUN   TestCase23/sub
+    x_test.go:25: value 23
+--- PASS: TestCase23 (0.00s)
+    --- PASS: TestCase23/sub (0.00s)
+=== RUN   TestCase24
+=== RUN   TestCase24/sub
+    x_test.go:26: value 24
+--- PASS: TestCase24 (0.00s)
+    --- PASS: TestCase24/sub (0.00s)
+=== RUN   TestCase25
+=== RUN   TestCase25/sub
+    x_test.go:27: value 25
+--- PASS: TestCase25 (0.00s)
+    --- PASS: TestCase25/sub (0.00s)
+=== RUN   TestCase26
+=== RUN   TestCase26/sub
+    x_test.go:28: value 26
+--- PASS: TestCase26 (0.00s)
+    --- PASS: TestCase26/sub (0.00s)
+=== RUN   TestCase27
+=== RUN   TestCase27/sub
+    x_test.go:29: value 27
+--- PASS: TestCase27 (0.00s)
+    --- PASS: TestCase27/sub (0.00s)
+=== RUN   TestCase28
+=== RUN   TestCase28/sub
+    x_test.go:30: value 28
+--- PASS: TestCase28 (0.00s)
+    --- PASS: TestCase28/sub (0.00s)
+=== RUN   TestCase29
+=== RUN   TestCase29/sub
+    x_test.go:31: value 29
+--- PASS: TestCase29 (0.00s)
+    --- PASS: TestCase29/sub (0.00s)
+=== RUN   TestCase30
+=== RUN   TestCase30/sub
+    x_test.go:32: value 30
+--- PASS: TestCase30 (0.00s)
+    --- PASS: TestCase30/sub (0.00s)
+PASS
+ok  	example.test/shop/a	0.009s
+=== RUN   TestCase1
+=== RUN   TestCase1/sub
+    x_test.go:3: value 1
+--- PASS: TestCase1 (0.00s)
+    --- PASS: TestCase1/sub (0.00s)
+=== RUN   TestCase2
+=== RUN   TestCase2/sub
+    x_test.go:4: value 2
+--- PASS: TestCase2 (0.00s)
+    --- PASS: TestCase2/sub (0.00s)
+=== RUN   TestCase3
+=== RUN   TestCase3/sub
+    x_test.go:5: value 3
+--- PASS: TestCase3 (0.00s)
+    --- PASS: TestCase3/sub (0.00s)
+=== RUN   TestCase4
+=== RUN   TestCase4/sub
+    x_test.go:6: value 4
+--- PASS: TestCase4 (0.00s)
+    --- PASS: TestCase4/sub (0.00s)
+=== RUN   TestCase5
+=== RUN   TestCase5/sub
+    x_test.go:7: value 5
+--- PASS: TestCase5 (0.00s)
+    --- PASS: TestCase5/sub (0.00s)
+=== RUN   TestCase6
+=== RUN   TestCase6/sub
+    x_test.go:8: value 6
+--- PASS: TestCase6 (0.00s)
+    --- PASS: TestCase6/sub (0.00s)
+=== RUN   TestCase7
+=== RUN   TestCase7/sub
+    x_test.go:9: value 7
+--- PASS: TestCase7 (0.00s)
+    --- PASS: TestCase7/sub (0.00s)
+=== RUN   TestCase8
+=== RUN   TestCase8/sub
+    x_test.go:10: value 8
+--- PASS: TestCase8 (0.00s)
+    --- PASS: TestCase8/sub (0.00s)
+=== RUN   TestCase9
+=== RUN   TestCase9/sub
+    x_test.go:11: value 9
+--- PASS: TestCase9 (0.00s)
+    --- PASS: TestCase9/sub (0.00s)
+=== RUN   TestCase10
+=== RUN   TestCase10/sub
+    x_test.go:12: value 10
+--- PASS: TestCase10 (0.00s)
+    --- PASS: TestCase10/sub (0.00s)
+=== RUN   TestCase11
+=== RUN   TestCase11/sub
+    x_test.go:13: value 11
+--- PASS: TestCase11 (0.00s)
+    --- PASS: TestCase11/sub (0.00s)
+=== RUN   TestCase12
+=== RUN   TestCase12/sub
+    x_test.go:14: value 12
+--- PASS: TestCase12 (0.00s)
+    --- PASS: TestCase12/sub (0.00s)
+=== RUN   TestCase13
+=== RUN   TestCase13/sub
+    x_test.go:15: value 13
+--- PASS: TestCase13 (0.00s)
+    --- PASS: TestCase13/sub (0.00s)
+=== RUN   TestCase14
+=== RUN   TestCase14/sub
+    x_test.go:16: value 14
+--- PASS: TestCase14 (0.00s)
+    --- PASS: TestCase14/sub (0.00s)
+=== RUN   TestCase15
+=== RUN   TestCase15/sub
+    x_test.go:17: value 15
+--- PASS: TestCase15 (0.00s)
+    --- PASS: TestCase15/sub (0.00s)
+=== RUN   TestCase16
+=== RUN   TestCase16/sub
+    x_test.go:18: value 16
+--- PASS: TestCase16 (0.00s)
+    --- PASS: TestCase16/sub (0.00s)
+=== RUN   TestCase17
+=== RUN   TestCase17/sub
+    x_test.go:19: value 17
+--- PASS: TestCase17 (0.00s)
+    --- PASS: TestCase17/sub (0.00s)
+=== RUN   TestCase18
+=== RUN   TestCase18/sub
+    x_test.go:20: value 18
+--- PASS: TestCase18 (0.00s)
+    --- PASS: TestCase18/sub (0.00s)
+=== RUN   TestCase19
+=== RUN   TestCase19/sub
+    x_test.go:21: value 19
+--- PASS: TestCase19 (0.00s)
+    --- PASS: TestCase19/sub (0.00s)
+=== RUN   TestCase20
+=== RUN   TestCase20/sub
+    x_test.go:22: value 20
+--- PASS: TestCase20 (0.00s)
+    --- PASS: TestCase20/sub (0.00s)
+=== RUN   TestCase21
+=== RUN   TestCase21/sub
+    x_test.go:23: value 21
+--- PASS: TestCase21 (0.00s)
+    --- PASS: TestCase21/sub (0.00s)
+=== RUN   TestCase22
+=== RUN   TestCase22/sub
+    x_test.go:24: value 22
+--- PASS: TestCase22 (0.00s)
+    --- PASS: TestCase22/sub (0.00s)
+=== RUN   TestCase23
+=== RUN   TestCase23/sub
+    x_test.go:25: value 23
+--- PASS: TestCase23 (0.00s)
+    --- PASS: TestCase23/sub (0.00s)
+=== RUN   TestCase24
+=== RUN   TestCase24/sub
+    x_test.go:26: value 24
+--- PASS: TestCase24 (0.00s)
+    --- PASS: TestCase24/sub (0.00s)
+=== RUN   TestCase25
+=== RUN   TestCase25/sub
+    x_test.go:27: value 25
+--- PASS: TestCase25 (0.00s)
+    --- PASS: TestCase25/sub (0.00s)
+=== RUN   TestCase26
+=== RUN   TestCase26/sub
+    x_test.go:28: value 26
+--- PASS: TestCase26 (0.00s)
+    --- PASS: TestCase26/sub (0.00s)
+=== RUN   TestCase27
+=== RUN   TestCase27/sub
+    x_test.go:29: value 27
+--- PASS: TestCase27 (0.00s)
+    --- PASS: TestCase27/sub (0.00s)
+=== RUN   TestCase28
+=== RUN   TestCase28/sub
+    x_test.go:30: value 28
+--- PASS: TestCase28 (0.00s)
+    --- PASS: TestCase28/sub (0.00s)
+=== RUN   TestCase29
+=== RUN   TestCase29/sub
+    x_test.go:31: value 29
+--- PASS: TestCase29 (0.00s)
+    --- PASS: TestCase29/sub (0.00s)
+=== RUN   TestCase30
+=== RUN   TestCase30/sub
+    x_test.go:32: value 30
+--- PASS: TestCase30 (0.00s)
+    --- PASS: TestCase30/sub (0.00s)
+PASS
+ok  	example.test/shop/b	0.005s
+=== RUN   TestCase1
+=== RUN   TestCase1/sub
+    x_test.go:3: value 1
+--- PASS: TestCase1 (0.00s)
+    --- PASS: TestCase1/sub (0.00s)
+=== RUN   TestCase2
+=== RUN   TestCase2/sub
+    x_test.go:4: value 2
+--- PASS: TestCase2 (0.00s)
+    --- PASS: TestCase2/sub (0.00s)
+=== RUN   TestCase3
+=== RUN   TestCase3/sub
+    x_test.go:5: value 3
+--- PASS: TestCase3 (0.00s)
+    --- PASS: TestCase3/sub (0.00s)
+=== RUN   TestCase4
+=== RUN   TestCase4/sub
+    x_test.go:6: value 4
+--- PASS: TestCase4 (0.00s)
+    --- PASS: TestCase4/sub (0.00s)
+=== RUN   TestCase5
+=== RUN   TestCase5/sub
+    x_test.go:7: value 5
+--- PASS: TestCase5 (0.00s)
+    --- PASS: TestCase5/sub (0.00s)
+=== RUN   TestCase6
+=== RUN   TestCase6/sub
+    x_test.go:8: value 6
+--- PASS: TestCase6 (0.00s)
+    --- PASS: TestCase6/sub (0.00s)
+=== RUN   TestCase7
+=== RUN   TestCase7/sub
+    x_test.go:9: value 7
+--- PASS: TestCase7 (0.00s)
+    --- PASS: TestCase7/sub (0.00s)
+=== RUN   TestCase8
+=== RUN   TestCase8/sub
+    x_test.go:10: value 8
+--- PASS: TestCase8 (0.00s)
+    --- PASS: TestCase8/sub (0.00s)
+=== RUN   TestCase9
+=== RUN   TestCase9/sub
+    x_test.go:11: value 9
+--- PASS: TestCase9 (0.00s)
+    --- PASS: TestCase9/sub (0.00s)
+=== RUN   TestCase10
+=== RUN   TestCase10/sub
+    x_test.go:12: value 10
+--- PASS: TestCase10 (0.00s)
+    --- PASS: TestCase10/sub (0.00s)
+=== RUN   TestCase11
+=== RUN   TestCase11/sub
+    x_test.go:13: value 11
+--- PASS: TestCase11 (0.00s)
+    --- PASS: TestCase11/sub (0.00s)
+=== RUN   TestCase12
+=== RUN   TestCase12/sub
+    x_test.go:14: value 12
+--- PASS: TestCase12 (0.00s)
+    --- PASS: TestCase12/sub (0.00s)
+=== RUN   TestCase13
+=== RUN   TestCase13/sub
+    x_test.go:15: value 13
+--- PASS: TestCase13 (0.00s)
+    --- PASS: TestCase13/sub (0.00s)
+=== RUN   TestCase14
+=== RUN   TestCase14/sub
+    x_test.go:16: value 14
+--- PASS: TestCase14 (0.00s)
+    --- PASS: TestCase14/sub (0.00s)
+=== RUN   TestCase15
+=== RUN   TestCase15/sub
+    x_test.go:17: value 15
+--- PASS: TestCase15 (0.00s)
+    --- PASS: TestCase15/sub (0.00s)
+=== RUN   TestCase16
+=== RUN   TestCase16/sub
+    x_test.go:18: value 16
+--- PASS: TestCase16 (0.00s)
+    --- PASS: TestCase16/sub (0.00s)
+=== RUN   TestCase17
+=== RUN   TestCase17/sub
+    x_test.go:19: value 17
+--- PASS: TestCase17 (0.00s)
+    --- PASS: TestCase17/sub (0.00s)
+=== RUN   TestCase18
+=== RUN   TestCase18/sub
+    x_test.go:20: value 18
+--- PASS: TestCase18 (0.00s)
+    --- PASS: TestCase18/sub (0.00s)
+=== RUN   TestCase19
+=== RUN   TestCase19/sub
+    x_test.go:21: value 19
+--- PASS: TestCase19 (0.00s)
+    --- PASS: TestCase19/sub (0.00s)
+=== RUN   TestCase20
+=== RUN   TestCase20/sub
+    x_test.go:22: value 20
+--- PASS: TestCase20 (0.00s)
+    --- PASS: TestCase20/sub (0.00s)
+=== RUN   TestCase21
+=== RUN   TestCase21/sub
+    x_test.go:23: value 21
+--- PASS: TestCase21 (0.00s)
+    --- PASS: TestCase21/sub (0.00s)
+=== RUN   TestCase22
+=== RUN   TestCase22/sub
+    x_test.go:24: value 22
+--- PASS: TestCase22 (0.00s)
+    --- PASS: TestCase22/sub (0.00s)
+=== RUN   TestCase23
+=== RUN   TestCase23/sub
+    x_test.go:25: value 23
+--- PASS: TestCase23 (0.00s)
+    --- PASS: TestCase23/sub (0.00s)
+=== RUN   TestCase24
+=== RUN   TestCase24/sub
+    x_test.go:26: value 24
+--- PASS: TestCase24 (0.00s)
+    --- PASS: TestCase24/sub (0.00s)
+=== RUN   TestCase25
+=== RUN   TestCase25/sub
+    x_test.go:27: value 25
+--- PASS: TestCase25 (0.00s)
+    --- PASS: TestCase25/sub (0.00s)
+=== RUN   TestCase26
+=== RUN   TestCase26/sub
+    x_test.go:28: value 26
+--- PASS: TestCase26 (0.00s)
+    --- PASS: TestCase26/sub (0.00s)
+=== RUN   TestCase27
+=== RUN   TestCase27/sub
+    x_test.go:29: value 27
+--- PASS: TestCase27 (0.00s)
+    --- PASS: TestCase27/sub (0.00s)
+=== RUN   TestCase28
+=== RUN   TestCase28/sub
+    x_test.go:30: value 28
+--- PASS: TestCase28 (0.00s)
+    --- PASS: TestCase28/sub (0.00s)
+=== RUN   TestCase29
+=== RUN   TestCase29/sub
+    x_test.go:31: value 29
+--- PASS: TestCase29 (0.00s)
+    --- PASS: TestCase29/sub (0.00s)
+=== RUN   TestCase30
+=== RUN   TestCase30/sub
+    x_test.go:32: value 30
+--- PASS: TestCase30 (0.00s)
+    --- PASS: TestCase30/sub (0.00s)
+PASS
+ok  	example.test/shop/c	0.008s
+=== RUN   TestCase1
+=== RUN   TestCase1/sub
+    x_test.go:3: value 1
+--- PASS: TestCase1 (0.00s)
+    --- PASS: TestCase1/sub (0.00s)
+=== RUN   TestCase2
+=== RUN   TestCase2/sub
+    x_test.go:4: value 2
+--- PASS: TestCase2 (0.00s)
+    --- PASS: TestCase2/sub (0.00s)
+=== RUN   TestCase3
+=== RUN   TestCase3/sub
+    x_test.go:5: value 3
+--- PASS: TestCase3 (0.00s)
+    --- PASS: TestCase3/sub (0.00s)
+=== RUN   TestCase4
+=== RUN   TestCase4/sub
+    x_test.go:6: value 4
+--- PASS: TestCase4 (0.00s)
+    --- PASS: TestCase4/sub (0.00s)
+=== RUN   TestCase5
+=== RUN   TestCase5/sub
+    x_test.go:7: value 5
+--- PASS: TestCase5 (0.00s)
+    --- PASS: TestCase5/sub (0.00s)
+=== RUN   TestCase6
+=== RUN   TestCase6/sub
+    x_test.go:8: value 6
+--- PASS: TestCase6 (0.00s)
+    --- PASS: TestCase6/sub (0.00s)
+=== RUN   TestCase7
+=== RUN   TestCase7/sub
+    x_test.go:9: value 7
+--- PASS: TestCase7 (0.00s)
+    --- PASS: TestCase7/sub (0.00s)
+=== RUN   TestCase8
+=== RUN   TestCase8/sub
+    x_test.go:10: value 8
+--- PASS: TestCase8 (0.00s)
+    --- PASS: TestCase8/sub (0.00s)
+=== RUN   TestCase9
+=== RUN   TestCase9/sub
+    x_test.go:11: value 9
+--- PASS: TestCase9 (0.00s)
+    --- PASS: TestCase9/sub (0.00s)
+=== RUN   TestCase10
+=== RUN   TestCase10/sub
+    x_test.go:12: value 10
+--- PASS: TestCase10 (0.00s)
+    --- PASS: TestCase10/sub (0.00s)
+=== RUN   TestCase11
+=== RUN   TestCase11/sub
+    x_test.go:13: value 11
+--- PASS: TestCase11 (0.00s)
+    --- PASS: TestCase11/sub (0.00s)
+=== RUN   TestCase12
+=== RUN   TestCase12/sub
+    x_test.go:14: value 12
+--- PASS: TestCase12 (0.00s)
+    --- PASS: TestCase12/sub (0.00s)
+=== RUN   TestCase13
+=== RUN   TestCase13/sub
+    x_test.go:15: value 13
+--- PASS: TestCase13 (0.00s)
+    --- PASS: TestCase13/sub (0.00s)
+=== RUN   TestCase14
+=== RUN   TestCase14/sub
+    x_test.go:16: value 14
+--- PASS: TestCase14 (0.00s)
+    --- PASS: TestCase14/sub (0.00s)
+=== RUN   TestCase15
+=== RUN   TestCase15/sub
+    x_test.go:17: value 15
+--- PASS: TestCase15 (0.00s)
+    --- PASS: TestCase15/sub (0.00s)
+=== RUN   TestCase16
+=== RUN   TestCase16/sub
+    x_test.go:18: value 16
+--- PASS: TestCase16 (0.00s)
+    --- PASS: TestCase16/sub (0.00s)
+=== RUN   TestCase17
+=== RUN   TestCase17/sub
+    x_test.go:19: value 17
+--- PASS: TestCase17 (0.00s)
+    --- PASS: TestCase17/sub (0.00s)
+=== RUN   TestCase18
+=== RUN   TestCase18/sub
+    x_test.go:20: value 18
+--- PASS: TestCase18 (0.00s)
+    --- PASS: TestCase18/sub (0.00s)
+=== RUN   TestCase19
+=== RUN   TestCase19/sub
+    x_test.go:21: value 19
+--- PASS: TestCase19 (0.00s)
+    --- PASS: TestCase19/sub (0.00s)
+=== RUN   TestCase20
+=== RUN   TestCase20/sub
+    x_test.go:22: value 20
+--- PASS: TestCase20 (0.00s)
+    --- PASS: TestCase20/sub (0.00s)
+=== RUN   TestCase21
+=== RUN   TestCase21/sub
+    x_test.go:23: value 21
+--- PASS: TestCase21 (0.00s)
+    --- PASS: TestCase21/sub (0.00s)
+=== RUN   TestCase22
+=== RUN   TestCase22/sub
+    x_test.go:24: value 22
+--- PASS: TestCase22 (0.00s)
+    --- PASS: TestCase22/sub (0.00s)
+=== RUN   TestCase23
+=== RUN   TestCase23/sub
+    x_test.go:25: value 23
+--- PASS: TestCase23 (0.00s)
+    --- PASS: TestCase23/sub (0.00s)
+=== RUN   TestCase24
+=== RUN   TestCase24/sub
+    x_test.go:26: value 24
+--- PASS: TestCase24 (0.00s)
+    --- PASS: TestCase24/sub (0.00s)
+=== RUN   TestCase25
+=== RUN   TestCase25/sub
+    x_test.go:27: value 25
+--- PASS: TestCase25 (0.00s)
+    --- PASS: TestCase25/sub (0.00s)
+=== RUN   TestCase26
+=== RUN   TestCase26/sub
+    x_test.go:28: value 26
+--- PASS: TestCase26 (0.00s)
+    --- PASS: TestCase26/sub (0.00s)
+=== RUN   TestCase27
+=== RUN   TestCase27/sub
+    x_test.go:29: value 27
+--- PASS: TestCase27 (0.00s)
+    --- PASS: TestCase27/sub (0.00s)
+=== RUN   TestCase28
+=== RUN   TestCase28/sub
+    x_test.go:30: value 28
+--- PASS: TestCase28 (0.00s)
+    --- PASS: TestCase28/sub (0.00s)
+=== RUN   TestCase29
+=== RUN   TestCase29/sub
+    x_test.go:31: value 29
+--- PASS: TestCase29 (0.00s)
+    --- PASS: TestCase29/sub (0.00s)
+=== RUN   TestCase30
+=== RUN   TestCase30/sub
+    x_test.go:32: value 30
+--- PASS: TestCase30 (0.00s)
+    --- PASS: TestCase30/sub (0.00s)
+PASS
+ok  	example.test/shop/d	0.003s

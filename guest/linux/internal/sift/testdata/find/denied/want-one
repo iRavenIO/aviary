@@ -1,0 +1,978 @@
+/etc/sudoers.d/
+  README
+  aviary-run
+/etc/
+  ca-certificates.conf.dpkg-old
+  gitconfig
+  manpath.config
+/etc/cron.weekly/
+  man-db
+  .placeholder
+/etc/
+  group-
+  ld.so.conf
+/etc/logcheck/violations.d/mdadm
+/etc/logcheck/ignore.d.server/
+  mdadm
+  rsyslog
+  gpg-agent
+/etc/cron.monthly/.placeholder
+/etc/iscsi/
+  iscsid.conf
+  initiatorname.iscsi
+/etc/
+  sysctl.conf
+  logrotate.conf
+  passwd
+/etc/apt/sources.list.d/ubuntu.sources
+/etc/apt/sources.list
+/etc/apt/apt.conf.d/
+  20packagekit
+  99update-notifier
+  10periodic
+  99needrestart
+  01-vendor-ubuntu
+  15update-stamp
+  01autoremove
+  70debconf
+  50command-not-found
+  20archive
+  50appstream
+  20apt-esm-hook.conf
+/etc/apt/preferences.d/
+  ubuntu-pro-esm-infra
+  ubuntu-pro-esm-apps
+/etc/apt/trusted.gpg.d/
+  ubuntu-keyring-2018-archive.gpg
+  ubuntu-keyring-2012-cdimage.gpg
+/etc/adduser.conf
+/etc/cni/net.d/87-podman-bridge.conflist
+/etc/mdadm/mdadm.conf
+/etc/ldap/ldap.conf
+/etc/
+  overlayroot.local.conf
+  locale.conf
+  fuse.conf
+/etc/flash-kernel/dtbs/README.dtbs
+/etc/flash-kernel/bootscript/
+  bootscr.zynqmp.kria
+  bootscr.xgene
+  bootscr.uboot-generic
+  bootscr.mediatek-aiot
+  bootscr.xgene-mustang
+  bootscr.zynqmp
+  bootscr.exynos5
+  bootscr.rpi
+/etc/flash-kernel/db
+/etc/
+  gai.conf
+  sensors3.conf
+/etc/bash_completion.d/git-prompt
+/etc/grub.d/
+  10_linux_zfs
+  30_uefi-firmware
+  41_custom
+  05_debian_theme
+  35_fwupd
+  40_custom
+  README
+  20_linux_xen
+  30_os-prober
+  25_bli
+  10_linux
+  01_track_initrdless_boot_fallback
+  00_header
+/etc/default/
+  cryptdisks
+  mdadm
+  flash-kernel
+/etc/default/grub.d/
+  99-aviary-console.cfg
+  50-cloudimg-settings.cfg
+/etc/default/
+  ssh
+  apport
+  open-iscsi
+  motd-news
+  cron
+  ufw
+  networkd-dispatcher
+  sysstat
+  grub
+  useradd
+  keyboard
+  dbus
+  console-setup
+  rsync
+/etc/logrotate.d/
+  apt
+  cloud-init
+  wtmp
+  bootlog
+  ubuntu-pro-client
+  apport
+  ufw
+  btmp
+  dpkg
+  rsyslog
+  alternatives
+/etc/ssl/certs/ca-certificates.crt
+/etc/ssl/openssl.cnf
+/etc/
+  wgetrc
+  sudoers
+  .pwd.lock
+/etc/update-manager/release-upgrades.d/ubuntu-advantage-upgrades.cfg
+/etc/update-manager/
+  meta-release
+  release-upgrades
+/etc/
+  hdparm.conf
+  crontab
+  services
+/etc/sensors.d/.placeholder
+/etc/fonts/conf.avail/
+  57-dejavu-serif.conf
+  20-unhint-small-dejavu-lgc-sans.conf
+  57-dejavu-sans.conf
+  20-unhint-small-dejavu-sans.conf
+  20-unhint-small-dejavu-lgc-sans-mono.conf
+  20-unhint-small-dejavu-sans-mono.conf
+  58-dejavu-lgc-sans.conf
+  58-dejavu-lgc-serif.conf
+  57-dejavu-sans-mono.conf
+  20-unhint-small-dejavu-lgc-serif.conf
+  58-dejavu-lgc-sans-mono.conf
+  20-unhint-small-dejavu-serif.conf
+/etc/fonts/fonts.conf
+/etc/fonts/conf.d/README
+/etc/dhcp/dhclient-exit-hooks.d/timesyncd
+/etc/
+  debian_version
+  ucf.conf
+/etc/containers/registries.conf
+/etc/containers/registries.conf.d/
+  50-aviary-mirror.conf
+  shortnames.conf
+/etc/containers/
+  policy.json
+  libpod.conf
+/etc/nsswitch.conf
+/etc/ssh/
+  sshd_config
+  ssh_import_id
+  moduli
+/etc/ssh/sshd_config.d/60-cloudimg-settings.conf
+/etc/ssh/ssh_config
+/etc/
+  locale.alias
+  lsb-release
+/etc/libibverbs.d/
+  qedr.driver
+  mthca.driver
+  irdma.driver
+  hfi1verbs.driver
+  mlx4.driver
+  ocrdma.driver
+  erdma.driver
+  siw.driver
+  hns.driver
+  efa.driver
+  ipathverbs.driver
+  vmw_pvrdma.driver
+  rxe.driver
+  bnxt_re.driver
+  mana.driver
+  cxgb4.driver
+  mlx5.driver
+/etc/cron.daily/
+  man-db
+  logrotate
+  apt-compat
+  apport
+  sysstat
+  dpkg
+  .placeholder
+/etc/environment
+/etc/cloud/build.info
+/etc/cloud/cloud.cfg.d/
+  README
+  05_logging.cfg
+  90_dpkg.cfg
+/etc/cloud/cloud.cfg
+/etc/cloud/templates/
+  timesyncd.conf.tmpl
+  sources.list.debian.tmpl
+  sources.list.debian.deb822.tmpl
+  chef_client.rb.tmpl
+  chrony.conf.sle-micro.tmpl
+  chrony.conf.opensuse-leap.tmpl
+  hosts.freebsd.tmpl
+  chrony.conf.cloudlinux.tmpl
+  hosts.gentoo.tmpl
+  ntp.conf.sles.tmpl
+  hosts.photon.tmpl
+  chrony.conf.cos.tmpl
+  ntp.conf.debian.tmpl
+  chrony.conf.centos.tmpl
+  hosts.redhat.tmpl
+  ntp.conf.ubuntu.tmpl
+  hosts.mariner.tmpl
+  hosts.suse.tmpl
+  sources.list.ubuntu.deb822.tmpl
+  ntp.conf.freebsd.tmpl
+  hosts.alpine.tmpl
+  hosts.openeuler.tmpl
+  chrony.conf.opensuse-tumbleweed.tmpl
+  ntp.conf.alpine.tmpl
+  ntp.conf.photon.tmpl
+  hosts.arch.tmpl
+  ntp.conf.opensuse.tmpl
+  chrony.conf.opensuse-microos.tmpl
+  chrony.conf.ubuntu.tmpl
+  hosts.azurelinux.tmpl
+  ntp.conf.rhel.tmpl
+  chrony.conf.fedora.tmpl
+  chrony.conf.sles.tmpl
+  chrony.conf.almalinux.tmpl
+  hosts.aosc.tmpl
+  sources.list.ubuntu.tmpl
+  resolv.conf.tmpl
+  chrony.conf.rocky.tmpl
+  ntp.conf.rocky.tmpl
+  chrony.conf.alpine.tmpl
+  ntpd.conf.openbsd.tmpl
+  chrony.conf.debian.tmpl
+  ntp.conf.fedora.tmpl
+  chrony.conf.rhel.tmpl
+  chrony.conf.freebsd.tmpl
+  ntp.conf.cloudlinux.tmpl
+  hosts.debian.tmpl
+  chrony.conf.sle_hpc.tmpl
+  systemd.resolved.conf.tmpl
+  chrony.conf.photon.tmpl
+  chrony.conf.opensuse.tmpl
+  ntp.conf.almalinux.tmpl
+/etc/cloud/cloud-init.disabled
+/etc/initramfs-tools/
+  initramfs.conf
+  update-initramfs.conf
+  modules
+/etc/sos/sos.conf
+/etc/perl/Net/libnet.cfg
+/etc/.resolv.conf.systemd-resolved.bak
+/etc/apport/report-ignore/README.denylist
+/etc/apport/crashdb.conf
+/etc/modprobe.d/
+  blacklist-framebuffer.conf
+  blacklist-firewire.conf
+  disable-algif_aead.conf
+  blacklist-rare-network.conf
+  iwlwifi.conf
+  mdadm.conf
+  blacklist.conf
+  blacklist-ath_pci.conf
+/etc/pam.d/
+  common-password
+  passwd
+  chfn
+  chsh
+  login
+  runuser
+  su
+  chpasswd
+  runuser-l
+  vmtoolsd
+  common-session
+  cron
+  newusers
+  sshd
+  sudo
+  common-session-noninteractive
+  su-l
+  sudo-i
+  other
+  common-account
+  common-auth
+/etc/profile.d/
+  Z99-cloudinit-warnings.sh
+  aviary-containers.sh
+  gawk.csh
+  bash_completion.sh
+  gawk.sh
+  01-locale-fix.sh
+  Z99-cloud-locale-test.sh
+  Z97-byobu.sh
+/etc/pm/sleep.d/10_grub-common
+/etc/
+  ethertypes
+  netconfig
+  shadow-
+/etc/pki/fwupd-metadata/
+  LVFS-CA.pem
+  GPG-KEY-Linux-Vendor-Firmware-Service
+  GPG-KEY-Linux-Foundation-Metadata
+  LVFS-CA-2025PQ.pem
+/etc/pki/fwupd/
+  GPG-KEY-Linux-Foundation-Firmware
+  LVFS-CA.pem
+  GPG-KEY-Linux-Vendor-Firmware-Service
+  LVFS-CA-2025PQ.pem
+/etc/timezone
+/etc/udev/
+  iocost.conf
+  udev.conf
+/etc/python3/debian_config
+/etc/
+  rsyslog.conf
+  machine-id
+/etc/newt/
+  palette.ubuntu
+  palette.original
+/etc/
+  mime.types
+  multipath.conf
+/etc/vmware-tools/
+  poweroff-vm-default
+  vgauth.conf
+  tools.conf
+  tools.conf.example
+/etc/vmware-tools/vgauth/schemas/
+  saml-schema-assertion-2.0.xsd
+  XMLSchema-hasFacetAndProperty.xsd
+  xml.xsd
+  datatypes.dtd
+  XMLSchema.dtd
+  xenc-schema.xsd
+  catalog.xml
+  xmldsig-core-schema.xsd
+  XMLSchema.xsd
+  XMLSchema-instance.xsd
+/etc/vmware-tools/
+  poweron-vm-default
+  suspend-vm-default
+/etc/vmware-tools/scripts/vmware/network
+/etc/vmware-tools/
+  resume-vm-default
+  statechange.subr
+/etc/libnl-3/
+  classid
+  pktloc
+/etc/supercat/
+  spcrc-crontab-light
+  spcrc-crontab
+/etc/libblockdev/3/conf.d/00-default.cfg
+/etc/group
+/etc/sgml/xml-core.cat
+/etc/apparmor.d/tunables/
+  kernelvars
+  apparmorfs
+  securityfs
+  home
+/etc/apparmor.d/tunables/multiarch.d/site.local
+/etc/apparmor.d/tunables/xdg-user-dirs.d/site.local
+/etc/apparmor.d/tunables/
+  share
+  xdg-user-dirs
+  multiarch
+  sys
+  alias
+  dovecot
+  system
+  etc
+  global
+  run
+/etc/apparmor.d/tunables/home.d/
+  ubuntu
+  site.local
+/etc/apparmor.d/tunables/proc
+/etc/apparmor.d/
+  tuxedo-control-center
+  systemd-coredump
+  lxc-usernsexec
+  tup
+  unix-chkpwd
+  pageedit
+  sbuild-createchroot
+  ch-run
+  foliate
+  ipa_verify
+  lxc-create
+  sbuild-unhold
+  opam
+  qcam
+  lxc-attach
+  epiphany
+  steam
+  rootlesskit
+  mmdebstrap
+  flatpak
+  ubuntu_pro_apt_news
+  aviary-chrome
+  sbuild-abort
+  plasmashell
+  github-desktop
+  wpcom
+  brave
+  element-desktop
+  keybase
+  lxc-destroy
+  polypane
+  thunderbird
+  toybox
+  vpnns
+  vdens
+  scide
+  qutebrowser
+  kchmviewer
+  rssguard
+  sbuild-hold
+  lc-compliance
+/etc/apparmor.d/local/
+  ubuntu_pro_apt_news
+  README
+  lsb_release
+  ubuntu_pro_esm_cache
+  usr.bin.man
+  usr.bin.tcpdump
+  usr.sbin.rsyslogd
+  nvidia_modprobe
+/etc/apparmor.d/
+  lxc-stop
+  unprivileged_userns
+  virtiofsd
+  sbuild-clean
+  QtWebEngineProcess
+  vivaldi-bin
+  firefox
+  qmapshack
+/etc/apparmor.d/rsyslog.d/README
+/etc/apparmor.d/
+  sbuild-upgrade
+  sbuild-shell
+  lsb_release
+/etc/apparmor.d/abstractions/
+  authentication
+  opencl
+  mesa
+  likewise
+  freedesktop.org
+  openssl
+  vulkan
+  video
+  ubuntu-unity7-messaging
+  nis
+  svn-repositories
+  mdns
+  ubuntu-konsole
+  libpam-systemd
+  audio
+  php
+  dbus-network-manager-strict
+  fonts
+  ubuntu-unity7-base
+  recent-documents-write
+  opencl-mesa
+  crypto
+  snap_browsers
+  ubuntu-console-email
+  consoles
+  user-write
+  private-files
+  perl
+  dbus-strict
+  kde-language-write
+  private-files-strict
+  ubuntu-unity7-launcher
+  web-data
+  dbus-accessibility
+  gvfs-open
+  smbpass
+  X
+  transmission-common
+  dri-common
+/etc/apparmor.d/abstractions/apparmor_api/
+  examine
+  introspect
+  change_profile
+  find_mountpoint
+  is_enabled
+/etc/apparmor.d/abstractions/
+  opencl-intel
+  dbus-session
+  qt5
+  cups-client
+  ubuntu-feed-readers
+  dovecot-common
+  php-worker
+  opencl-nvidia
+  fcitx-strict
+  samba-rpcd
+  dbus-session-strict
+  orbit2
+  ubuntu-browsers
+  kde-globals-write
+/etc/apparmor.d/abstractions/ubuntu-browsers.d/
+  text-editors
+  multimedia
+  ubuntu-integration-xul
+  plugins-common
+  java
+  mailto
+  chromium-browser
+  user-files
+  productivity
+  kde
+  ubuntu-integration
+/etc/apparmor.d/abstractions/
+  qt5-compose-cache-write
+  ruby
+  ubuntu-email
+  user-mail
+  ssl_certs
+  opencl-common
+  xdg-desktop
+  hosts_access
+  fcitx
+  mysql
+  gio-open
+  nvidia
+  p11-kit
+  ubuntu-gnome-terminal
+  ldapclient
+  ubuntu-bittorrent-clients
+  apache2-common
+  ubuntu-console-browsers
+  ssl_keys
+  gnome
+  nss-systemd
+  winbind
+  opencl-pocl
+  php5
+  groff
+  kde-open5
+  python
+  xad
+  gnupg
+  enchant
+  kde
+  gtk
+  ibus
+  wayland
+  ubuntu-helpers
+  dbus
+  wutmp
+  qt5-settings-write
+  bash
+  mir
+  user-download
+  postfix-common
+  samba
+  kerberosclient
+  dbus-accessibility-strict
+  dri-enumerate
+  ubuntu-xterm
+  trash
+  user-tmp
+  aspell
+  ubuntu-media-players
+  kde-icon-cache-write
+  exo-open
+  dconf
+  xdg-open
+  user-manpages
+  nameservice
+  base
+  mozc
+/etc/apparmor.d/
+  ubuntu_pro_esm_cache
+  sbuild-destroychroot
+  usr.bin.man
+  wike
+  notepadqq
+  code
+  Discord
+  usr.bin.tcpdump
+  sbuild-checkpackages
+  MongoDB_Compass
+  signal-desktop
+  sbuild
+  buildah
+  devhelp
+  msedge
+  libcamerify
+  opera
+  ch-checkns
+  userbindmount
+  runc
+  1password
+  privacybrowser
+/etc/apparmor.d/abi/
+  3.0
+  4.0
+  kernel-5.4-outoftree-network
+  kernel-5.4-vanilla
+/etc/apparmor.d/
+  usr.sbin.rsyslogd
+  geary
+  nvidia_modprobe
+  lxc-unshare
+  podman
+  sbuild-apt
+  goldendict
+  sbuild-adduser
+  uwsgi-core
+  balena-etcher
+  slack
+  linux-sandbox
+  sbuild-update
+  slirp4netns
+  chrome
+  nautilus
+  crun
+  rpm
+  surfshark
+  evolution
+  loupe
+  stress-ng
+  cam
+  sbuild-distupgrade
+  trinity
+  obsidian
+  lxc-execute
+  transmission
+/etc/fstab
+/etc/claude-code/
+  CLAUDE.md
+  managed-settings.json
+/etc/claude-code/managed-settings.d/50-aviary-run.json
+/etc/
+  sudo_logsrvd.conf
+  ca-certificates.conf
+/etc/udisks2/
+  udisks2.conf
+  mount_options.conf.example
+/etc/e2scrub.conf
+/etc/ufw/
+  sysctl.conf
+  after.rules
+  after6.rules
+/etc/ufw/applications.d/openssh-server
+/etc/ufw/
+  user.rules
+  before.init
+  after.init
+  before.rules
+  before6.rules
+  ufw.conf
+  user6.rules
+/etc/
+  legal
+  subgid
+/etc/rsyslog.d/
+  21-cloudinit.conf
+  20-ufw.conf
+  50-default.conf
+/etc/lvm/
+  lvmlocal.conf
+  lvm.conf
+/etc/lvm/profile/
+  thin-generic.profile
+  cache-smq.profile
+  thin-performance.profile
+  metadata_profile_template.profile
+  lvmdbusd.profile
+  command_profile_template.profile
+  cache-mq.profile
+  vdo-small.profile
+/etc/
+  networks
+  ec2_version
+/etc/X11/Xsession.d/
+  90gpg-agent
+  20dbus_xdg-runtime
+/etc/ld.so.conf.d/
+  aarch64-linux-gnu.conf
+  libc.conf
+/etc/apparmor/parser.conf
+/etc/crypttab
+/etc/cron.yearly/.placeholder
+/etc/hosts.deny
+/etc/iproute2/
+  bpf_pinning
+  rt_tables
+  group
+  rt_realms
+/etc/iproute2/rt_protos.d/README
+/etc/iproute2/
+  rt_protos
+  rt_dsfield
+  ematch_map
+/etc/iproute2/rt_tables.d/README
+/etc/iproute2/
+  nl_protos
+  rt_scopes
+/etc/cron.d/
+  sysstat
+  e2scrub_all
+  .placeholder
+/etc/shadow
+/etc/ubuntu-advantage/uaclient.conf
+/etc/bash_completion
+/etc/aviary/image.json
+/etc/
+  gprofng.rc
+  subuid
+/etc/sysstat/
+  sysstat
+  sysstat.ioconf
+/etc/issue
+/etc/cryptsetup-initramfs/conf-hook
+/etc/
+  modules
+  mke2fs.conf
+  inputrc
+/etc/needrestart/
+  iucode.sh
+  notify.conf
+/etc/needrestart/hook.d/
+  10-dpkg
+  20-rpm
+  90-none
+/etc/needrestart/restart.d/
+  sysv-init
+  README.needrestart
+  systemd-manager
+  dbus.service
+/etc/needrestart/notify.d/
+  README.needrestart
+  600-mail
+  400-notify-send
+  200-write
+/etc/needrestart/needrestart.conf
+/etc/needrestart/conf.d/README.needrestart
+/etc/dbus-1/system.d/com.ubuntu.SoftwareProperties.conf
+/etc/tmpfiles.d/screen-cleanup.conf
+/etc/dpkg/dpkg.cfg.d/needrestart
+/etc/dpkg/origins/
+  ubuntu
+  debian
+/etc/dpkg/
+  shlibs.default
+  dpkg.cfg
+  shlibs.override
+/etc/depmod.d/ubuntu.conf
+/etc/netplan/60-aviary.yaml
+/etc/login.defs
+/etc/init.d/
+  cryptdisks
+  keyboard-setup.sh
+  cryptdisks-early
+  iscsid
+  ssh
+  uuidd
+  apport
+  open-iscsi
+  kmod
+  grub-common
+  cron
+  ufw
+  apparmor
+  sysstat
+  procps
+  open-vm-tools
+  plymouth-log
+  dbus
+  console-setup.sh
+  screen-cleanup
+  plymouth
+  rsync
+/etc/PackageKit/
+  PackageKit.conf
+  Vendor.conf
+/etc/host.conf
+/etc/initramfs/post-update.d/flash-kernel
+/etc/gnutls/config
+/etc/
+  issue.net
+  nanorc
+/etc/fwupd/bios-settings.d/README.md
+/etc/fwupd/remotes.d/
+  vendor-directory.conf
+  lvfs-testing.conf
+  lvfs.conf
+/etc/fwupd/fwupd.conf
+/etc/xdg/user-dirs.conf
+/etc/xdg/autostart/xdg-user-dirs.desktop
+/etc/xdg/user-dirs.defaults
+/etc/
+  hostname
+  .updated
+/etc/byobu/
+  backend
+  socketdir
+/etc/
+  subuid-
+  bash.bashrc
+  dhcpcd.conf
+  subgid-
+/etc/groff/
+  mdoc.local
+  man.local
+/etc/xml/
+  polkitd.xml
+  xml-core.xml
+  xml-core.xml.old
+  catalog
+  catalog.old
+  polkitd.xml.old
+/etc/skel/
+  .profile
+  .bashrc
+  .bash_logout
+/etc/
+  shells
+  gshadow
+  passwd-
+  protocols
+  sudo.conf
+  debconf.conf
+/etc/console-setup/
+  compose.ISO-8859-8.inc
+  compose.IBM1133.inc
+  compose.ISO-8859-10.inc
+  compose.ARMSCII-8.inc
+  cached_setup_keyboard.sh
+  compose.ISO-8859-13.inc
+  compose.TIS-620.inc
+  vtrgb.vga
+  compose.ISO-8859-16.inc
+  compose.CP1251.inc
+  compose.ISO-8859-14.inc
+  compose.KOI8-R.inc
+  compose.GEORGIAN-ACADEMY.inc
+  compose.ISO-8859-11.inc
+  compose.CP1256.inc
+  cached_setup_font.sh
+  compose.ISO-8859-9.inc
+  cached_UTF-8_del.kmap.gz
+  cached_Uni2-Fixed16.psf.gz
+  Uni2-Fixed16.psf.gz
+  cached_setup_terminal.sh
+  compose.KOI8-U.inc
+  cached_ISO-8859-1.acm.gz
+  compose.VISCII.inc
+  ISO-8859-1.acm
+  compose.ISO-8859-5.inc
+  vtrgb
+  compose.ISO-8859-4.inc
+  compose.ISO-8859-7.inc
+  compose.GEORGIAN-PS.inc
+  remap.inc
+  compose.ISO-8859-1.inc
+  compose.ISO-8859-6.inc
+  compose.ISO-8859-2.inc
+  compose.CP1255.inc
+  cached_ISO-8859-1_del.kmap.gz
+  compose.ISIRI-3342.inc
+  compose.ISO-8859-3.inc
+  compose.ISO-8859-15.inc
+/etc/
+  pam.conf
+  deluser.conf
+  ld.so.cache
+/etc/cron.hourly/.placeholder
+/etc/
+  hosts
+  bindresvport.blacklist
+  xattr.conf
+  zsh_command_not_found
+/etc/terminfo/README
+/etc/
+  usb_modeswitch.conf
+  gshadow-
+  hosts.allow
+/etc/systemd/
+  sleep.conf
+  networkd.conf
+  system.conf
+  journald.conf
+  user.conf
+  resolved.conf
+  logind.conf
+/etc/systemd/system/aviary-guest.service
+/etc/systemd/
+  pstore.conf
+  timesyncd.conf
+/etc/network/if-pre-up.d/ethtool
+/etc/network/if-up.d/ethtool
+/etc/alternatives/README
+/etc/kernel/postrm.d/
+  zz-update-grub
+  initramfs-tools
+  zz-flash-kernel
+/etc/kernel/postinst.d/
+  xx-update-initrd-links
+  zz-update-grub
+  initramfs-tools
+  zz-shim
+  zz-flash-kernel
+/etc/sysctl.d/
+  10-console-messages.conf
+  99-cloudimg-ipv6.conf
+  10-map-count.conf
+  10-bufferbloat.conf
+  10-ipv6-privacy.conf
+  README.sysctl
+  10-kernel-hardening.conf
+  10-magic-sysrq.conf
+  10-network-security.conf
+  10-zeropage.conf
+  10-ptrace.conf
+/etc/overlayroot.conf
+/etc/python3.12/sitecustomize.py
+/etc/
+  rpc
+  magic
+/etc/security/
+  namespace.init
+  sepermit.conf
+  capability.conf
+  limits.conf
+  group.conf
+  pwhistory.conf
+  namespace.conf
+  opasswd
+  access.conf
+  pam_env.conf
+  faillock.conf
+  time.conf
+/etc/update-motd.d/
+  00-header
+  50-motd-news
+  10-help-text
+  85-fwupd
+  91-contract-ua-esm-status
+  95-hwe-eol
+  98-reboot-required
+  97-overlayroot
+  90-updates-available
+  91-release-upgrade
+  98-fsck-at-reboot
+/etc/screenrc
+/etc/selinux/semanage.conf
+/etc/opt/chrome_for_testing/policies/managed/aviary.json
+/etc/
+  libaudit.conf
+  nftables.conf
+  locale.gen
+  profile
+/etc/vim/
+  vimrc
+  vimrc.tiny
+/etc/magic.mime
+find: ‘/etc/credstore’: Permission denied
+find: ‘/etc/ssl/private’: Permission denied
+find: ‘/etc/polkit-1/rules.d’: Permission denied
+find: ‘/etc/multipath’: Permission denied
+find: ‘/etc/credstore.encrypted’: Permission denied

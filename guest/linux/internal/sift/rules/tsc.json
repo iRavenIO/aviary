@@ -1,0 +1,9 @@
+{
+  "name": "tsc",
+  "family": "build",
+  "match": [{ "program": "tsc" }],
+  "off": ["--listFiles", "--listFilesOnly", "--listEmittedFiles", "--explainFiles", "--showConfig", "--traceResolution", "--diagnostics", "--extendedDiagnostics", "--watch", "-w", "-h", "--help"],
+  "dropLines": ["^ *[0-9]+ ", "^ *~+ *$", "^$"],
+  "keepBlocks": [{ "start": "^Found [0-9]+ errors?", "end": "^\\x00" }],
+  "always": ["^Found [0-9]+ errors?"]
+}

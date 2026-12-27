@@ -1,0 +1,13 @@
+schema: 1
+kind: Agent
+id: my-agent
+definition:
+  anything: goes
+  nested:
+    deeper: 3
+baseImage:
+  version: 0
+  tag: latest
+# The definition is open: any members. baseImage is closed.
+# expect: 9:12 baseImage.version
+# expect: 10:3 baseImage.tag

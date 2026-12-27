@@ -1,0 +1,1869 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/defs-v1.schema.json",
+  "x-aviary-note": "Shared definitions for configuration schema 1.",
+  "$defs": {
+    "size": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]* ?(MB|GB)$",
+      "x-aviary-note": "Binary units: 1 MB is 1024 * 1024 bytes, 1 GB is 1024 MB. Units are case-sensitive; one optional space before the unit.",
+      "x-aviary-hint": "write a whole number and MB or GB, for example 16GB or 20 MB"
+    },
+    "hostPattern": {
+      "type": "string",
+      "pattern": "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+      "x-aviary-note": "An exact host name, or *.example.com for every subdomain of example.com but not example.com itself.",
+      "x-aviary-hint": "write an exact host such as api.example.com, or *.example.com"
+    },
+    "pathPattern": {
+      "type": "string",
+      "pattern": "^/(([^/*\\s]+|\\*)/)*([^/*\\s]*|\\*|\\*\\*)$",
+      "x-aviary-note": "Matched against the canonical path. * matches exactly one segment; ** matches the remainder and may only end the pattern.",
+      "x-aviary-hint": "start with /; use * for one whole segment and ** only at the end"
+    },
+    "cidr": {
+      "type": "string",
+      "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))$",
+      "x-aviary-note": "An IPv4 or IPv6 range in prefix form. Whether it lies in the private ranges is checked in the meaning pass.",
+      "x-aviary-hint": "write a range such as 10.0.0.0/8 or fd00::/8"
+    },
+    "portMapping": {
+      "type": "string",
+      "pattern": "^[0-9]{1,5}(:[0-9]{1,5})?$",
+      "x-aviary-note": "A guest port, or a Mac port and a guest port joined by a colon. A bare guest port is forwarded from the same Mac port. Ranges and the Mac port's lower limit are checked in the meaning pass.",
+      "x-aviary-hint": "write a port such as 3000, or a Mac port and a guest port such as 8080:3000"
+    },
+    "blockedAddress": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$",
+      "x-aviary-note": "An IPv4 or IPv6 address, or a range in prefix form. Whether it is a real address with a prefix length in range is checked in the meaning pass.",
+      "x-aviary-hint": "write an address such as 2001:db8::1, or a range such as 203.0.113.0/24"
+    },
+    "mcpServerName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "x-aviary-note": "The name of an MCP server in the project's .mcp.json: 1 to 64 ASCII letters, digits, '-' and '_'.",
+      "x-aviary-hint": "write a server name such as github or my_server"
+    },
+    "countryCode": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}$",
+      "x-aviary-note": "An ISO 3166 two-letter country code in upper case. Whether the country table knows it is checked by the daemon.",
+      "x-aviary-hint": "write two upper-case letters such as KP"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{64}$",
+      "x-aviary-hint": "write the SHA-256 as 64 hexadecimal characters"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "x-aviary-note": "Rule ids, credential slot names and request schema names.",
+      "x-aviary-hint": "use lowercase letters, digits and hyphens"
+    },
+    "agentId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "x-aviary-note": "The name of a built-in agent, such as claude-code or codex."
+    },
+    "securityProfile": {
+      "type": "string",
+      "enum": [
+        "strict",
+        "open-network",
+        "direct",
+        "full-access"
+      ],
+      "x-aviary-hint": "use strict or open-network"
+    },
+    "vmProfileName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "x-aviary-note": "A name in vm.profiles.",
+      "x-aviary-hint": "use a profile name from vm.profiles, such as small, standard or large"
+    },
+    "foldMode": {
+      "type": "string",
+      "enum": [
+        "off",
+        "rules",
+        "model"
+      ],
+      "x-aviary-hint": "use off, rules or model"
+    },
+    "filesystemMode": {
+      "type": "string",
+      "enum": [
+        "isolated",
+        "direct"
+      ]
+    },
+    "networkMode": {
+      "type": "string",
+      "enum": [
+        "allowlist",
+        "open",
+        "blocked",
+        "agent-mcp"
+      ],
+      "x-aviary-hint": "deny-by-default is \"allowlist\""
+    },
+    "changeApply": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "automatic"
+      ]
+    },
+    "changeReview": {
+      "type": "string",
+      "enum": [
+        "run-end",
+        "turn-end"
+      ],
+      "x-aviary-note": "turn-end is reserved and refused in version 1."
+    },
+    "guestOS": {
+      "type": "string",
+      "enum": [
+        "linux",
+        "macos"
+      ]
+    },
+    "guestUser": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+      "x-aviary-note": "agent, root, or a name declared in image.users.",
+      "x-aviary-hint": "use agent, root or a user declared in image.users"
+    },
+    "folderName": {
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}$)[^/]+$",
+      "x-aviary-hint": "write a folder name without a slash"
+    },
+    "volumePath": {
+      "type": "string",
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])(?!.*/\\.{1,2}(/|$))(?!.*//)/[^/].*$",
+      "x-aviary-hint": "write an absolute Mac path such as /Users/me/shared, without . or .. parts"
+    },
+    "filePattern": {
+      "type": "string",
+      "pattern": "^\\S(.*\\S)?$",
+      "x-aviary-note": "A file pattern, such as .claude/** or *.pem."
+    },
+    "envMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "x-aviary-key-pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "macPath": {
+      "type": "string",
+      "pattern": "^(/|~/).*$",
+      "x-aviary-hint": "write an absolute path, or one that starts with ~/"
+    },
+    "guestPath": {
+      "type": "string",
+      "pattern": "^/.*$",
+      "x-aviary-hint": "write an absolute path in the guest"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https?://\\S+$"
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "keepRunning": {
+          "type": "boolean",
+          "default": false,
+          "x-aviary-levels": [
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off: a restart ends the run.",
+          "x-aviary-title": "Keep running",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Keeps a run up until you stop it, also across a restart of the Mac."
+        },
+        "restart": {
+          "type": "string",
+          "enum": [
+            "after-restart",
+            "always",
+            "never"
+          ],
+          "default": "after-restart",
+          "x-aviary-levels": [
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              "never",
+              "after-restart",
+              "always"
+            ]
+          ],
+          "x-aviary-order-why": "The run comes back in fewer cases.",
+          "x-aviary-title": "Restart rule",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "When a kept run comes back: after a restart, always or never."
+        },
+        "maxMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "x-aviary-note": "No default in the file: a session run has no limit and a task run ends after 120 minutes.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "The run ends sooner. Without a value a session has no limit.",
+          "x-aviary-title": "Longest run",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
+        },
+        "profile": {
+          "$ref": "#/$defs/securityProfile",
+          "default": "open-network",
+          "x-aviary-note": "Expands to the four dimensions.",
+          "x-aviary-levels": [
+            "G",
+            "A",
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              "strict",
+              "open-network",
+              "direct",
+              "full-access"
+            ]
+          ],
+          "x-aviary-order-why": "In each key it sets, a profile is at least as open as the last.",
+          "x-aviary-title": "Security profile",
+          "x-aviary-group": "Security",
+          "x-aviary-help": "Sets the security profile: strict, open-network or direct. Not full-access."
+        },
+        "filesystem": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/filesystemMode",
+              "default": "isolated",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": [
+                [
+                  "isolated",
+                  "direct"
+                ]
+              ],
+              "x-aviary-order-why": "isolated works on a copy, direct on the folder itself.",
+              "x-aviary-title": "Folder access",
+              "x-aviary-group": "Folders",
+              "x-aviary-help": "Sets how the agent reaches the project folder: a copy, or the folder itself."
+            },
+            "direct": {
+              "type": "object",
+              "properties": {
+                "snapshot": {
+                  "type": "boolean",
+                  "default": true,
+                  "x-aviary-note": "Start snapshot.",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "mac",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": [
+                    [
+                      true,
+                      false
+                    ]
+                  ],
+                  "x-aviary-order-why": "On: there is a copy to go back to.",
+                  "x-aviary-title": "Snapshot direct runs",
+                  "x-aviary-group": "Folders",
+                  "x-aviary-help": "Takes a snapshot before a run that works on the folder itself, so you can undo."
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            },
+            "vmLocal": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/folderName"
+              },
+              "default": [
+                "node_modules",
+                ".venv",
+                "venv",
+                "target",
+                ".gradle",
+                "DerivedData",
+                "__pycache__",
+                ".pytest_cache"
+              ],
+              "x-aviary-note": "Replaces the default list.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "VM-only paths",
+              "x-aviary-group": "Folders",
+              "x-aviary-help": "Lists paths that stay inside the VM and never sync back to the Mac."
+            },
+            "volumes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/volumePath"
+              },
+              "default": [],
+              "x-aviary-note": "Further folders of the Mac, cloned into the run and read-only in the VM at the same path. At most 8, each listed once; no folder may be or lie under another. The Run level's list replaces the Project's list.",
+              "x-aviary-levels": [
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "ceiling",
+              "x-aviary-applies": "mac",
+              "x-aviary-part": "run",
+              "x-aviary-order": "fewer",
+              "x-aviary-order-why": "Each entry is one more folder of the Mac in the machine.",
+              "x-aviary-title": "Further folders",
+              "x-aviary-group": "Folders",
+              "x-aviary-help": "Lists more Mac folders that the VM may mount."
+            },
+            "syncFromMac": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-note": "Files changed on the Mac during an isolated run reach the workspace when the agent has not changed them; a path changed on both sides is listed, not written.",
+              "x-aviary-levels": [
+                "G",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "Sync from the Mac",
+              "x-aviary-group": "Folders",
+              "x-aviary-help": "Copies files changed on the Mac into the workspace of an isolated run."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "guest": {
+          "type": "object",
+          "properties": {
+            "user": {
+              "$ref": "#/$defs/guestUser",
+              "default": "agent",
+              "x-aviary-note": "Linux only for values other than agent.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "This version takes only agent, so nothing tells two values apart.",
+              "x-aviary-title": "Guest user",
+              "x-aviary-group": "Access",
+              "x-aviary-help": "Names the user the agent runs as in the VM. Only agent works in this version."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "network": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/networkMode",
+              "default": "open",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": [
+                [
+                  "blocked",
+                  "allowlist",
+                  "open"
+                ],
+                [
+                  "blocked",
+                  "agent-mcp"
+                ]
+              ],
+              "x-aviary-order-why": "Each reaches more than the last; only agent-mcp opens ports of the Mac.",
+              "x-aviary-title": "Mode",
+              "x-aviary-group": "Network",
+              "x-aviary-help": "Sets the network mode: an allow list, or open with a block list."
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "$ref": "rule.schema.json"
+              },
+              "x-aviary-note": "Union across levels; Run adds with --allow host[:port].",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "ceiling",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "A rule opens a host in mode allowlist, but limits its host in mode open.",
+              "x-aviary-title": "Allowed hosts",
+              "x-aviary-group": "Network",
+              "x-aviary-help": "Lists the hosts the VM may reach in allow list mode."
+            },
+            "disable": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/identifier"
+              },
+              "x-aviary-note": "Union; lists allow-rule ids to drop; can't drop the agent definition's own rules.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "It takes rules away; see run.network.allow.",
+              "x-aviary-title": "Disabled rules",
+              "x-aviary-group": "Network",
+              "x-aviary-help": "Switches off built-in allow rules by name. It never removes a rule of a policy."
+            },
+            "deny": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/hostPattern"
+              },
+              "default": [],
+              "x-aviary-note": "Union; applies in both modes.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "add",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "more",
+              "x-aviary-order-why": "A listed host is never reached, in every mode.",
+              "x-aviary-title": "Blocked domains",
+              "x-aviary-group": "Firewall",
+              "x-aviary-help": "Lists domains the VM may never reach, whatever else is allowed."
+            },
+            "tlsPassthrough": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/hostPattern"
+              },
+              "default": [],
+              "x-aviary-note": "Union; the hosts whose TLS av-proxy does not end, port 443 only. In allowlist mode the host must also be allowed; deny and the firewall win.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "ceiling",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "fewer",
+              "x-aviary-order-why": "The traffic of a listed host is not read or checked.",
+              "x-aviary-title": "Bypass hosts",
+              "x-aviary-group": "Firewall",
+              "x-aviary-help": "Lists hosts whose encrypted traffic passes the proxy without inspection."
+            },
+            "allowPrivate": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/cidr"
+              },
+              "default": [],
+              "x-aviary-note": "Union; CIDR ranges within the private ranges.",
+              "x-aviary-levels": [
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "ceiling",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "fewer",
+              "x-aviary-order-why": "Private addresses are closed but for the listed ones.",
+              "x-aviary-title": "Private addresses",
+              "x-aviary-group": "Firewall",
+              "x-aviary-help": "Lists private network addresses the VM may reach. All others stay blocked."
+            },
+            "blockAddresses": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/blockedAddress"
+              },
+              "default": [],
+              "x-aviary-note": "Union; IPv4 or IPv6 addresses and ranges a run may not reach, at most 256. It only blocks; it never opens an address.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "add",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "more",
+              "x-aviary-order-why": "A listed address is never reached.",
+              "x-aviary-title": "Blocked addresses",
+              "x-aviary-group": "Firewall",
+              "x-aviary-help": "Lists addresses and CIDR ranges the VM may never reach."
+            },
+            "blockCountries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/countryCode"
+              },
+              "default": [
+                "KP"
+              ],
+              "x-aviary-note": "The countries whose addresses a run may not reach, at most 250. The highest level that sets the list wins, so an empty list lifts the default.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "add",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "more",
+              "x-aviary-order-why": "An address of a listed country is never reached.",
+              "x-aviary-title": "Blocked countries",
+              "x-aviary-group": "Firewall",
+              "x-aviary-help": "Lists countries by two-letter code. The VM may not reach hosts there."
+            },
+            "quic": {
+              "type": "boolean",
+              "default": false,
+              "x-aviary-note": "Open mode only.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "This version takes only false, so nothing tells two values apart.",
+              "x-aviary-title": "Allow QUIC",
+              "x-aviary-group": "Network",
+              "x-aviary-help": "Not used in this version. QUIC stays off and true is refused."
+            },
+            "recordBodies": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-note": "Metadata is always recorded.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "On keeps more proof, off less private text; each is strict for somebody.",
+              "x-aviary-title": "Record bodies",
+              "x-aviary-group": "Network",
+              "x-aviary-help": "Saves request and response bodies. Off keeps headers and the conversation."
+            },
+            "registry": {
+              "type": "object",
+              "properties": {
+                "cooldownDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 7,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "This version takes only 0, so nothing tells two values apart.",
+                  "x-aviary-title": "Package cooldown",
+                  "x-aviary-group": "Network",
+                  "x-aviary-help": "Not used in this version. Only 0 is accepted."
+                },
+                "installScripts": {
+                  "type": "boolean",
+                  "default": false,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "This version takes only true, so nothing tells two values apart.",
+                  "x-aviary-title": "Install scripts",
+                  "x-aviary-group": "Network",
+                  "x-aviary-help": "Not used in this version. Install scripts stay allowed; false is refused."
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portMapping"
+          },
+          "default": [],
+          "x-aviary-note": "Ports of the VM forwarded to 127.0.0.1 and ::1 of the Mac, at most 16, each Mac port at or above 1024 and listed once. The Run level's list replaces the Project's list.",
+          "x-aviary-levels": [
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-merge": "ceiling",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "fewer",
+          "x-aviary-order-why": "Each entry opens one port of the machine to the Mac.",
+          "x-aviary-title": "Ports",
+          "x-aviary-group": "Ports",
+          "x-aviary-help": "Lists ports forwarded from the VM to the Mac."
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "apply": {
+              "$ref": "#/$defs/changeApply",
+              "default": "manual",
+              "x-aviary-note": "Isolated workspace only.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "This version takes only manual, so nothing tells two values apart.",
+              "x-aviary-title": "Apply changes",
+              "x-aviary-group": "Changes",
+              "x-aviary-help": "Sets how changes apply. Only manual works in this version; you apply them."
+            },
+            "review": {
+              "$ref": "#/$defs/changeReview",
+              "default": "run-end",
+              "x-aviary-hint": "use run-end",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "This version takes only run-end, so nothing tells two values apart.",
+              "x-aviary-title": "Review changes",
+              "x-aviary-group": "Changes",
+              "x-aviary-help": "Sets when you review changes. Only run-end works in this version."
+            },
+            "openReviewWindow": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "Open review window",
+              "x-aviary-group": "Changes",
+              "x-aviary-help": "Not used in this version. Open the review window yourself from the app."
+            },
+            "protected": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filePattern"
+              },
+              "x-aviary-note": "Union, added to the defaults.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "add",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "more",
+              "x-aviary-order-why": "A listed file is changed only with an approval of its own.",
+              "x-aviary-title": "Protected files",
+              "x-aviary-group": "Changes",
+              "x-aviary-help": "Lists file patterns the agent may not change without your approval."
+            },
+            "protectedDefaults": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": [
+                [
+                  true,
+                  false
+                ]
+              ],
+              "x-aviary-order-why": "On: the built-in list of protected files holds too.",
+              "x-aviary-title": "Built-in protected files",
+              "x-aviary-group": "Changes",
+              "x-aviary-help": "Protects files such as .git and shell profiles. Off drops the built-in list."
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxFiles": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 200,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "Nothing in this version reads it.",
+                  "x-aviary-title": "Most files changed",
+                  "x-aviary-group": "Changes",
+                  "x-aviary-help": "Not used in this version. A limit is refused."
+                },
+                "maxBytes": {
+                  "$ref": "#/$defs/size",
+                  "default": "20 MB",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "Nothing in this version reads it.",
+                  "x-aviary-title": "Most bytes changed",
+                  "x-aviary-group": "Changes",
+                  "x-aviary-help": "Not used in this version. A limit is refused."
+                },
+                "maxDeletions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 50,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "Nothing in this version reads it.",
+                  "x-aviary-title": "Most deletions",
+                  "x-aviary-group": "Changes",
+                  "x-aviary-help": "Not used in this version. A limit is refused."
+                },
+                "maxDeletionPercent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "default": 20,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "Nothing in this version reads it.",
+                  "x-aviary-title": "Most deletion share",
+                  "x-aviary-group": "Changes",
+                  "x-aviary-help": "Not used in this version. A limit is refused."
+                }
+              },
+              "additionalProperties": false,
+              "default": {
+                "maxFiles": 200,
+                "maxBytes": "20 MB",
+                "maxDeletions": 50,
+                "maxDeletionPercent": 20
+              },
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "vm": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/vmProfileName",
+              "default": "standard",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "The sizes are names a person may define.",
+              "x-aviary-title": "Profile",
+              "x-aviary-group": "Virtual machine",
+              "x-aviary-help": "Picks the named VM size for the run."
+            },
+            "cpus": {
+              "type": "integer",
+              "minimum": 1,
+              "x-aviary-note": "Overrides the profile's value.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "lower",
+              "x-aviary-order-why": "The run gets less of the computer.",
+              "x-aviary-title": "CPUs",
+              "x-aviary-group": "Virtual machine",
+              "x-aviary-help": "Sets how many CPUs the VM gets."
+            },
+            "memory": {
+              "$ref": "#/$defs/size",
+              "x-aviary-note": "Overrides the profile's value.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "lower",
+              "x-aviary-order-why": "The run gets less of the computer.",
+              "x-aviary-title": "Memory",
+              "x-aviary-group": "Virtual machine",
+              "x-aviary-help": "Sets how much memory the VM gets."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "env": {
+          "$ref": "#/$defs/envMap",
+          "x-aviary-note": "Merged; never secrets, which belong in credential slots.",
+          "x-aviary-levels": [
+            "A",
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "Free text; two values of one variable cannot be compared.",
+          "x-aviary-title": "Environment variables",
+          "x-aviary-group": "Advanced",
+          "x-aviary-help": "Sets environment variables in the VM. A forced entry of a policy wins."
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "x-aviary-note": "Added before the user's own arguments.",
+              "x-aviary-levels": [
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "replace",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "Free text for the agent; what an argument opens only the agent knows.",
+              "x-aviary-title": "Agent arguments",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Sets the command line arguments passed to the agent."
+            },
+            "skipPermissions": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": [
+                [
+                  false,
+                  true
+                ]
+              ],
+              "x-aviary-order-why": "Off: the agent starts by asking before it acts.",
+              "x-aviary-title": "Permissions",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Lets the agent act without asking for each permission. The VM still limits it."
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The agent's model, passed through the agent definition's modelArgs. Letters, digits, '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.",
+              "x-aviary-levels": [
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "The models are names; none is stricter.",
+              "x-aviary-title": "Model",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Sets the model the agent uses."
+            },
+            "effort": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The agent's effort level, one of the agent definition's effortLevels; passed through its effortArgs.",
+              "x-aviary-levels": [
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "It changes the cost of a turn, not what the agent may do.",
+              "x-aviary-title": "Effort",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Sets how much effort the agent puts into each answer."
+            },
+            "importSettings": {
+              "type": "boolean",
+              "default": false,
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "mac",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "This version takes only false, so nothing tells two values apart.",
+              "x-aviary-title": "Import settings",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Not used in this version. True is refused."
+            },
+            "signIn": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "x-aviary-note": "The sign-in way of the run's agent: the id of a way in the credentials block of the agent's definition. Not set: the only way that has a stored credential, or the first in the definition's order when several have one.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "The ways are names in the definition of the agent.",
+              "x-aviary-title": "Sign-in",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Picks the way the agent signs in."
+            },
+            "hookSet": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The hook set of the agent's definition (context.hookSets) that Aviary adds to the run, or none. Not set: none. The guest runs it as the agent's managed hooks.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "The sets are names in the definition of the agent.",
+              "x-aviary-title": "Hook set",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Picks the set of hooks Aviary adds to the agent, or none."
+            },
+            "fold": {
+              "$ref": "#/$defs/foldMode",
+              "x-aviary-note": "How Aviary replaces the finished turns of a Claude Code conversation with a summary when the prompt cache has expired or the context is full: off, rules (a summary made by rules) or model (the agent writes a turn summary). Not set: off.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "It changes what the model reads, not what the agent may do.",
+              "x-aviary-title": "Fold turns",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Replaces finished turns with a summary to keep the context small."
+            },
+            "subagents": {
+              "type": "boolean",
+              "x-aviary-note": "Whether a Claude Code run gets Aviary's subagents and its work method. Not set: true.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "It adds files the agent reads, and no right.",
+              "x-aviary-title": "Subagents",
+              "x-aviary-group": "Agent",
+              "x-aviary-help": "Gives a Claude Code run Aviary's subagents and its work method."
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/mcpServerName"
+                  },
+                  "x-aviary-note": "The MCP servers of the project's .mcp.json the agent may load, at most 32. Not set: Aviary adds nothing and the agent loads what it has. An empty list: no MCP server at all. The Run level's list replaces the Project's list.",
+                  "x-aviary-levels": [
+                    "P",
+                    "R"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-merge": "ceiling",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "agent",
+                  "x-aviary-order": "fewer",
+                  "x-aviary-order-why": "Only listed servers are loaded. No list at all loads every server.",
+                  "x-aviary-title": "MCP servers",
+                  "x-aviary-group": "Agent",
+                  "x-aviary-help": "Lists the MCP servers of the project the agent may load."
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "context": {
+          "type": "object",
+          "properties": {
+            "sift": {
+              "enum": [
+                "off",
+                "cap",
+                "smart"
+              ],
+              "default": "off",
+              "x-aviary-note": "Sift on the agent's tool results, for an agent whose definition has context.sift. cap: cut a very long output; smart: shorten by rules as well.",
+              "x-aviary-levels": [
+                "G",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "agent",
+              "x-aviary-order": "none",
+              "x-aviary-order-why": "It shortens what the agent reads; the log keeps the whole.",
+              "x-aviary-title": "Output sifting",
+              "x-aviary-group": "Context",
+              "x-aviary-help": "Shortens long command output before the agent reads it."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "security": {
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filePattern"
+              },
+              "x-aviary-note": "Union, added to the built-in list.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "policy",
+              "x-aviary-merge": "add",
+              "x-aviary-applies": "both",
+              "x-aviary-part": "run",
+              "x-aviary-order": "more",
+              "x-aviary-order-why": "A listed file never enters the machine.",
+              "x-aviary-title": "Excluded files",
+              "x-aviary-group": "Security",
+              "x-aviary-help": "Lists file patterns Aviary keeps out of the VM."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "x-aviary-note": "Pins a retained Ready version (--image v3).",
+              "x-aviary-levels": [
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "Image",
+              "x-aviary-group": "Image",
+              "x-aviary-help": "Shows the image version the run booted."
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-class": "run",
+      "x-aviary-allowed-keys": {
+        "G": [
+          "run.context.sift",
+          "run.maxMinutes",
+          "run.profile",
+          "run.filesystem.mode",
+          "run.filesystem.direct.snapshot",
+          "run.filesystem.vmLocal",
+          "run.filesystem.syncFromMac",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.blockAddresses",
+          "run.network.blockCountries",
+          "run.network.quic",
+          "run.network.recordBodies",
+          "run.network.registry.cooldownDays",
+          "run.network.registry.installScripts",
+          "run.changes.apply",
+          "run.changes.review",
+          "run.changes.openReviewWindow",
+          "run.changes.protected",
+          "run.changes.protectedDefaults",
+          "run.changes.limits",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.agent.signIn",
+          "run.agent.hookSet",
+          "run.agent.fold",
+          "run.agent.subagents",
+          "run.security.exclude"
+        ],
+        "A": [
+          "run.profile",
+          "run.filesystem.mode",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.disable",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.blockAddresses",
+          "run.network.blockCountries",
+          "run.network.quic",
+          "run.changes.apply",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.agent.skipPermissions",
+          "run.agent.model",
+          "run.agent.effort",
+          "run.agent.importSettings",
+          "run.agent.signIn"
+        ],
+        "P": [
+          "run.context.sift",
+          "run.maxMinutes",
+          "run.profile",
+          "run.filesystem.mode",
+          "run.filesystem.direct.snapshot",
+          "run.filesystem.vmLocal",
+          "run.filesystem.syncFromMac",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.disable",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.allowPrivate",
+          "run.network.blockAddresses",
+          "run.network.blockCountries",
+          "run.network.quic",
+          "run.network.recordBodies",
+          "run.network.registry.cooldownDays",
+          "run.network.registry.installScripts",
+          "run.keepRunning",
+          "run.restart",
+          "run.ports",
+          "run.changes.apply",
+          "run.changes.review",
+          "run.changes.openReviewWindow",
+          "run.changes.protected",
+          "run.changes.limits",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.agent.skipPermissions",
+          "run.agent.model",
+          "run.agent.effort",
+          "run.agent.importSettings",
+          "run.agent.signIn",
+          "run.agent.hookSet",
+          "run.agent.fold",
+          "run.agent.subagents",
+          "run.agent.mcp.allow",
+          "run.security.exclude"
+        ],
+        "R": [
+          "run.context.sift",
+          "run.profile",
+          "run.filesystem.mode",
+          "run.filesystem.syncFromMac",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.blockAddresses",
+          "run.network.blockCountries",
+          "run.network.quic",
+          "run.keepRunning",
+          "run.restart",
+          "run.ports",
+          "run.changes.apply",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.agent.signIn",
+          "run.agent.mcp.allow",
+          "run.image.version"
+        ]
+      },
+      "x-aviary-note": "The run section shared by every kind. Each key carries the levels that may set it; a key set at another level is refused after the schema pass."
+    },
+    "mcpWay": {
+      "type": "string",
+      "enum": [
+        "off",
+        "copy",
+        "connect"
+      ],
+      "x-aviary-note": "off: the server stays on the Mac. copy: its entry goes into the VM and runs there. connect: the VM connects to the server, through the gateway.",
+      "x-aviary-hint": "use off, copy or connect"
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "servers": {
+          "type": "object",
+          "x-aviary-key-pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "way": {
+                "$ref": "#/$defs/mcpWay",
+                "default": "off",
+                "x-aviary-policy": "policy",
+                "x-aviary-applies": "both",
+                "x-aviary-part": "agent",
+                "x-aviary-order": [
+                  [
+                    "off",
+                    "copy"
+                  ],
+                  [
+                    "off",
+                    "connect"
+                  ]
+                ],
+                "x-aviary-order-why": "copy puts its secrets in the machine, connect opens a port of the Mac.",
+                "x-aviary-title": "MCP server way",
+                "x-aviary-group": "Integrations",
+                "x-aviary-help": "Sets how one MCP server is used: off, copied to the VM, or via the gateway."
+              },
+              "hosts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hostPattern"
+                },
+                "x-aviary-note": "The hosts the server reaches, at most 32. In way copy or connect they become rules of the run.",
+                "x-aviary-policy": "policy",
+                "x-aviary-merge": "ceiling",
+                "x-aviary-applies": "both",
+                "x-aviary-part": "agent",
+                "x-aviary-order": "none",
+                "x-aviary-order-why": "Each host becomes a rule of the run; see run.network.allow.",
+                "x-aviary-title": "MCP server hosts",
+                "x-aviary-group": "Integrations",
+                "x-aviary-help": "Lists the hosts one MCP server may reach."
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-aviary-note": "One entry per MCP server name of the project's .mcp.json or of the agent's own config on the Mac, at most 32. A server not listed is off. A Project file's entry overrides the Global entry key by key.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-note": "The way each MCP server of the Mac reaches a run."
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "os": {
+          "$ref": "#/$defs/guestOS",
+          "default": "linux",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Guest system",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Sets the operating system of the image. macOS is not available in this version."
+        },
+        "distro": {
+          "type": "string",
+          "enum": [
+            "ubuntu-24.04"
+          ],
+          "x-aviary-note": "Linux only.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Distribution",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Sets the Linux distribution of the image."
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "arm64"
+          ],
+          "x-aviary-note": "The only VM architecture; x86-64 binaries need image.rosetta.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Architecture",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Sets the CPU architecture of the image."
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "x-aviary-note": "A base definition name; its OS must equal image.os. Default: ubuntu-24.04, or the default macOS base.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "This version takes only ubuntu-24.04.",
+          "x-aviary-title": "Base image",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Names the base image. Only ubuntu-24.04 works in this version."
+        },
+        "disk": {
+          "$ref": "#/$defs/size",
+          "default": "100GB",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Disk size",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Sets the disk size of the image."
+        },
+        "rosetta": {
+          "type": "boolean",
+          "default": false,
+          "x-aviary-note": "Linux only. Holds from the next start of a run, a resume included. A build VM never gets Rosetta. On a Mac without Rosetta the run does not start; Aviary does not install it.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Rosetta",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Lets runs start Intel programs and containers. Needs Rosetta."
+        },
+        "packages": {
+          "type": "object",
+          "properties": {
+            "apt": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9+._@/-]*(=\\S+)?$"
+              },
+              "x-aviary-class": "image"
+            },
+            "brew": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9+._@/-]*(=\\S+)?$"
+              },
+              "x-aviary-class": "image"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-note": "Package names, optionally name=version.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Packages",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Lists the system packages to install in the image."
+        },
+        "runtimes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]*$"
+          },
+          "x-aviary-key-pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+          "x-aviary-note": "Map of mise tool names to exact versions.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Runtimes",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Not used in this version. Runtimes are refused."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "url": {
+                "$ref": "#/$defs/url"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "install": {
+                "$ref": "#/$defs/nonEmptyString"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "url",
+              "sha256",
+              "install"
+            ]
+          },
+          "x-aviary-note": "$DOWNLOAD holds the downloaded file's path.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Tools",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Not used in this version. Extra tools are refused."
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/guestUser"
+              },
+              "uid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sudo": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          },
+          "x-aviary-note": "agent and root always exist.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "This version takes only an empty list.",
+          "x-aviary-title": "Image users",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Not used in this version. Extra image users are refused."
+        },
+        "env": {
+          "$ref": "#/$defs/envMap",
+          "x-aviary-note": "Written to /etc/environment.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Image variables",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Not used in this version. Image variables are refused."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/macPath"
+              },
+              "to": {
+                "$ref": "#/$defs/guestPath"
+              },
+              "mode": {
+                "type": "string",
+                "pattern": "^[0-7]{3,4}$",
+                "x-aviary-hint": "quote the mode, for example \"0755\""
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "x-aviary-note": "Copied at build time; from can't be inside a project.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Image files",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Not used in this version. Image files are refused."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "run": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*(s|m|h)$",
+                "x-aviary-note": "Default 30 minutes.",
+                "x-aviary-hint": "write a duration such as 45m or 2h"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "run"
+            ]
+          },
+          "x-aviary-note": "Run as root, in order.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Build steps",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Lists commands the build runs in the image."
+        },
+        "verify": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          },
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Verify steps",
+          "x-aviary-group": "Image",
+          "x-aviary-help": "Lists commands that check the image after the build."
+        },
+        "build": {
+          "type": "object",
+          "properties": {
+            "network": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/networkMode",
+                  "default": "allowlist",
+                  "x-aviary-class": "image",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "mac",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "This version takes only allowlist for a build.",
+                  "x-aviary-title": "Build network mode",
+                  "x-aviary-group": "Image",
+                  "x-aviary-help": "Sets the network mode of the image build."
+                },
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "rule.schema.json"
+                  },
+                  "x-aviary-class": "image",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-merge": "ceiling",
+                  "x-aviary-applies": "mac",
+                  "x-aviary-part": "run",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "A rule opens a host in mode allowlist, but limits its host in mode open.",
+                  "x-aviary-title": "Build allowed hosts",
+                  "x-aviary-group": "Image",
+                  "x-aviary-help": "Lists the hosts the image build may reach."
+                }
+              },
+              "additionalProperties": false,
+              "default": {
+                "mode": "allowlist"
+              },
+              "x-aviary-note": "mode and allow as for runs. Defaults add the OS archive and the hosts of runtimes and tools.",
+              "x-aviary-levels": [
+                "P"
+              ],
+              "x-aviary-class": "image"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "image"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-class": "image",
+      "x-aviary-allowed-keys": {
+        "G": [],
+        "A": [],
+        "P": [
+          "image.os",
+          "image.distro",
+          "image.arch",
+          "image.base",
+          "image.disk",
+          "image.rosetta",
+          "image.packages",
+          "image.runtimes",
+          "image.tools",
+          "image.users",
+          "image.env",
+          "image.files",
+          "image.steps",
+          "image.verify",
+          "image.build.network"
+        ],
+        "R": []
+      },
+      "x-aviary-note": "Build settings, set only in a Project or BaseImage file."
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "standin": {
+    "paid": false,
+    "model": "claude-spike",
+    "effort": "max",
+    "sides": [
+      "A",
+      "B"
+    ],
+    "tasks": [
+      "one",
+      "two"
+    ],
+    "taskCount": [
+      1,
+      5
+    ],
+    "trials": 1,
+    "expectedPerTrialUsd": "0.001",
+    "trialCapUsd": "0.01",
+    "ceilingUsd": "1",
+    "seed": 20261224
+  },
+  "G2": {
+    "paid": true,
+    "model": "claude-sonnet-5-6",
+    "effort": "max",
+    "sides": [
+      "A",
+      "B"
+    ],
+    "tasks": [],
+    "taskCount": [
+      3,
+      3
+    ],
+    "trials": 1,
+    "expectedPerTrialUsd": "5.15",
+    "trialCapUsd": "10",
+    "ceilingUsd": "66",
+    "seed": 20261224
+  },
+  "G3": {
+    "paid": true,
+    "model": "claude-sonnet-5-6",
+    "effort": "max",
+    "sides": [
+      "A",
+      "B",
+      "C"
+    ],
+    "tasks": [],
+    "taskCount": [
+      10,
+      15
+    ],
+    "trials": 3,
+    "expectedPerTrialUsd": "5.15",
+    "trialCapUsd": "10",
+    "ceilingUsd": "1100",
+    "seed": 20261224
+  },
+  "G4": {
+    "paid": true,
+    "model": "claude-opus-5-6",
+    "effort": "max",
+    "sides": [],
+    "tasks": [],
+    "taskCount": [
+      56,
+      56
+    ],
+    "trials": 5,
+    "expectedPerTrialUsd": "11.2",
+    "trialCapUsd": "25",
+    "ceilingUsd": "11000",
+    "seed": 20261224
+  }
+}

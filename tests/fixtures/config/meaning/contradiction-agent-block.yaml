@@ -1,0 +1,22 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  filesystem:
+    mode: direct
+agents:
+  codex:
+    run:
+      changes:
+        apply: manual
+  claude:
+    run:
+      profile: open-network
+      changes:
+        apply: manual
+# agents.<id>.run (level 5) takes the file's run block (level 4) when it sets neither the mode
+# nor a profile. The claude block sets a profile with filesystem mode isolated, so it is fine.
+# expect: 14:9 agents.codex.run.changes.apply related 9

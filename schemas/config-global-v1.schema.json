@@ -1,0 +1,852 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-global-v1.schema.json",
+  "x-aviary-note": "The Global file, ~/.aviary/config.yaml.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Global"
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "launchAtLogin": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Launch at login",
+          "x-aviary-group": "App",
+          "x-aviary-help": "Not used in this version. Use Open at login in the app's own Settings instead."
+        },
+        "menuBarIcon": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Menu bar icon",
+          "x-aviary-group": "App",
+          "x-aviary-help": "Not used in this version. The app always shows its menu bar icon."
+        },
+        "terminalApp": {
+          "type": "string",
+          "enum": [
+            "terminal",
+            "iterm2"
+          ],
+          "default": "terminal",
+          "x-aviary-hint": "use terminal or iterm2",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Terminal app",
+          "x-aviary-group": "App",
+          "x-aviary-help": "Not used in this version. A run's shell opens in the Aviary app itself."
+        },
+        "banner": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Run banner",
+          "x-aviary-group": "App",
+          "x-aviary-help": "Shows a banner in the terminal while a run is active."
+        }
+      },
+      "additionalProperties": false
+    },
+    "run": {
+      "$ref": "defs-v1.schema.json#/$defs/run"
+    },
+    "mcp": {
+      "$ref": "defs-v1.schema.json#/$defs/mcp"
+    },
+    "images": {
+      "type": "object",
+      "properties": {
+        "autoRebuild": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Rebuild automatically",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Rebuilds an image in the background when its definition changes."
+        },
+        "maxAgeDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 14,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "An image is outdated sooner; images.autoRebuild then builds it again.",
+          "x-aviary-title": "Image age limit",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Sets the age in days at which Aviary rebuilds an image. Lower means fresher."
+        },
+        "keepVersions": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Versions to keep",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Sets how many old versions of an image stay on disk. A lower value frees space."
+        },
+        "concurrentBuilds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Parallel builds",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Sets how many images build at once. Only 1 works in this version."
+        },
+        "containerCacheLimitGiB": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 20,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Container cache size",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Sets the container image cache limit in GiB. The oldest content goes first."
+        },
+        "sessionIdleMinutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 480,
+          "default": 120,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "An idle image session ends sooner.",
+          "x-aviary-title": "Image session idle time",
+          "x-aviary-group": "Images",
+          "x-aviary-help": "Sets the idle minutes of an image session. Applies after Aviary restarts."
+        }
+      },
+      "additionalProperties": false
+    },
+    "vm": {
+      "type": "object",
+      "properties": {
+        "profiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "memory": {
+                "$ref": "defs-v1.schema.json#/$defs/size"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "cpus",
+              "memory"
+            ]
+          },
+          "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+          "default": {
+            "small": {
+              "cpus": 2,
+              "memory": "4GB"
+            },
+            "standard": {
+              "cpus": 4,
+              "memory": "12GB"
+            },
+            "large": {
+              "cpus": 8,
+              "memory": "24GB"
+            }
+          },
+          "x-aviary-note": "The built-in standard profile's memory is the smaller of 12GB and 40% of physical memory.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "VM profiles",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Defines named VM sizes with their CPUs and memory. A run picks one by name."
+        },
+        "memoryBudgetPercent": {
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 90,
+          "default": 75,
+          "x-aviary-hint": "use a value from 25 to 90",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Memory budget",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Sets the share of Mac memory all VMs may use. Runs wait when it is full."
+        },
+        "warm": {
+          "type": "object",
+          "properties": {
+            "linux": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 1,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "Warm Linux VMs",
+              "x-aviary-group": "Virtual machine",
+              "x-aviary-help": "Not used in this version. Only 0 is accepted."
+            },
+            "macos": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-policy": "preference",
+              "x-aviary-title": "Warm macOS VMs",
+              "x-aviary-group": "Virtual machine",
+              "x-aviary-help": "Not used in this version. Only 0 is accepted."
+            }
+          },
+          "additionalProperties": false
+        },
+        "standbyIdleSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 3600,
+          "default": 60,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "A sleeping VM saves power; it changes nothing a run may do.",
+          "x-aviary-title": "Standby wait",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Sets the idle seconds before a run's VM sleeps. Applies after Aviary restarts."
+        },
+        "freeSpacePauseGB": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 200,
+          "default": 2,
+          "x-aviary-note": "The floor of 2 GB keeps the disk from filling.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "higher",
+          "x-aviary-order-why": "Runs are paused while more space is free.",
+          "x-aviary-title": "Pause below free space",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Free GB to pause runs at; can only be raised. Applies after Aviary restarts."
+        },
+        "freeSpaceStartGB": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 500,
+          "default": 5,
+          "x-aviary-note": "The floor of 5 GB keeps the disk from filling. Not below vm.freeSpacePauseGB.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "higher",
+          "x-aviary-order-why": "A run needs more free space to start.",
+          "x-aviary-title": "Start needs free space",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Free GB to start a run; not below the pause mark. Applies after Aviary restarts."
+        }
+      },
+      "additionalProperties": false
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "terminalFilter": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              true,
+              false
+            ]
+          ],
+          "x-aviary-order-why": "On: control codes of the program do not reach the terminal.",
+          "x-aviary-title": "Terminal filter",
+          "x-aviary-group": "Security",
+          "x-aviary-help": "Removes control codes from agent output before it reaches your terminal."
+        },
+        "canaries": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "This version takes only false, so nothing tells two values apart.",
+          "x-aviary-title": "Canary files",
+          "x-aviary-group": "Security",
+          "x-aviary-help": "Not used in this version. True is refused."
+        },
+        "pauseOnCanary": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "This version takes only false, so nothing tells two values apart.",
+          "x-aviary-title": "Pause on canary",
+          "x-aviary-group": "Security",
+          "x-aviary-help": "Not used in this version. True is refused."
+        }
+      },
+      "additionalProperties": false
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "x-aviary-hint": "write the https address of a server of Aviary",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Server address",
+          "x-aviary-group": "App",
+          "x-aviary-help": "The server you sign in to. An administrator may set it for this Mac."
+        },
+        "clientId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$",
+          "x-aviary-hint": "write the client id the server gave you: letters, digits, _ and -",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Server client id",
+          "x-aviary-group": "App",
+          "x-aviary-help": "How this Mac names itself to the server you sign in to."
+        }
+      },
+      "additionalProperties": false
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "$ref": "defs-v1.schema.json#/$defs/macPath",
+          "default": "~/Library/Application Support/Aviary",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Storage folder",
+          "x-aviary-group": "Storage",
+          "x-aviary-help": "Sets the folder where Aviary keeps runs, images and logs."
+        },
+        "keepRunsDays": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "x-aviary-note": "0 keeps runs forever.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "Nothing in this version reads it.",
+          "x-aviary-title": "Keep runs for",
+          "x-aviary-group": "Storage",
+          "x-aviary-help": "Not used in this version. Finished runs stay until you delete them."
+        },
+        "bodyRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "Nothing in this version reads it.",
+          "x-aviary-title": "Keep bodies for",
+          "x-aviary-group": "Storage",
+          "x-aviary-help": "Not used in this version. Recorded bodies stay until you delete the run."
+        },
+        "workspaceRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Keep workspaces for",
+          "x-aviary-group": "Storage",
+          "x-aviary-help": "Not used in this version. No workspace is deleted because of its age."
+        },
+        "undoRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Keep undo data",
+          "x-aviary-group": "Storage",
+          "x-aviary-help": "Not used in this version. No undo data is deleted because of its age."
+        }
+      },
+      "additionalProperties": false
+    },
+    "agents": {
+      "type": "object",
+      "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "x-aviary-levels": [
+              "G"
+            ],
+            "x-aviary-policy": "policy",
+            "x-aviary-applies": "both",
+            "x-aviary-part": "agent",
+            "x-aviary-order": [
+              [
+                false,
+                true
+              ]
+            ],
+            "x-aviary-order-why": "Off: the agent starts no run.",
+            "x-aviary-title": "Agent enabled",
+            "x-aviary-group": "Features",
+            "x-aviary-help": "Turns one agent on or off. A disabled agent cannot start a run."
+          }
+        },
+        "additionalProperties": false
+      },
+      "x-aviary-note": "One entry per agent id, such as claude-code, codex or droid."
+    },
+    "integrations": {
+      "type": "object",
+      "properties": {
+        "otlpEndpoint": {
+          "$ref": "defs-v1.schema.json#/$defs/url",
+          "x-aviary-note": "Absent means events are not forwarded.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "none",
+          "x-aviary-order-why": "Nothing in this version reads it.",
+          "x-aviary-title": "OTLP endpoint",
+          "x-aviary-group": "Integrations",
+          "x-aviary-help": "Not used in this version. No run trace is sent anywhere."
+        }
+      },
+      "additionalProperties": false
+    },
+    "advanced": {
+      "type": "object",
+      "properties": {
+        "logLevel": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "debug"
+          ],
+          "default": "info",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Log level",
+          "x-aviary-group": "Advanced",
+          "x-aviary-help": "Not used in this version. The log always has the same detail."
+        },
+        "keepVM": {
+          "type": "boolean",
+          "default": false,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "preference",
+          "x-aviary-title": "Keep VM after run",
+          "x-aviary-group": "Advanced",
+          "x-aviary-help": "Keeps the VM after a run ends, so you can inspect it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "browser": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the agent browser's calls are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "agent",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off refuses every call of the feature.",
+          "x-aviary-title": "Agent browser",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets runs use the agent browser. Off refuses every browser call."
+        },
+        "containers": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the container calls of a run are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off refuses every call of the feature.",
+          "x-aviary-title": "Containers",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets runs show and control their containers. Off refuses every container call."
+        },
+        "desktopSSH": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the Desktop run and its calls are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "agent",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off starts no Desktop run.",
+          "x-aviary-title": "Claude Desktop over SSH",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets Claude Desktop work in a VM over SSH. Off does not start the Desktop run."
+        },
+        "memory": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the memory calls are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "agent",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off refuses every call of the feature.",
+          "x-aviary-title": "Memory",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets the person read and link the agent's memory. Off refuses every memory call."
+        },
+        "contextFiles": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the context file calls are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "agent",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off refuses every call of the feature.",
+          "x-aviary-title": "Context files",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets the person read a run's context files. Off refuses them."
+        },
+        "customImages": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-note": "Off: the image sessions and custom image changes are refused with a message that names the policy, and nothing of the feature starts.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              false,
+              true
+            ]
+          ],
+          "x-aviary-order-why": "Off starts no image session.",
+          "x-aviary-title": "Custom images",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Lets the person make custom images. Off does not start an image session."
+        }
+      },
+      "additionalProperties": false
+    },
+    "access": {
+      "type": "object",
+      "properties": {
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "host",
+              "port",
+              "folder",
+              "root",
+              "ssh",
+              "path"
+            ]
+          },
+          "default": [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ],
+          "x-aviary-note": "The kinds of access request the agent may raise. A kind not listed is denied at once, with an event that names the policy.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-merge": "replace",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "fewer",
+          "x-aviary-order-why": "A kind that is not listed is denied at once.",
+          "x-aviary-title": "Access request kinds",
+          "x-aviary-group": "Access",
+          "x-aviary-help": "Lists the kinds of access the agent may ask for. Other kinds are denied at once."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "once",
+              "session",
+              "project"
+            ]
+          },
+          "default": [
+            "once",
+            "session",
+            "project"
+          ],
+          "x-aviary-note": "The answers the access dialog offers. Deny is always offered; an answer not listed is not offered and is refused if sent.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-merge": "replace",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "fewer",
+          "x-aviary-order-why": "An answer that is not listed is not offered and is refused.",
+          "x-aviary-title": "Access answers",
+          "x-aviary-group": "Access",
+          "x-aviary-help": "Lists the answers the access dialog offers. Deny is always offered."
+        },
+        "answerTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 120,
+          "default": 120,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "An unanswered request ends as denied, sooner with less time.",
+          "x-aviary-note": "At most 120 s, as the agent in the VM waits 125 s and aviary-request 130 s; a longer wait needs the host to send it to the guest first.",
+          "x-aviary-title": "Access answer wait",
+          "x-aviary-group": "Access",
+          "x-aviary-help": "Sets the seconds to wait for an access answer. Applies after Aviary restarts."
+        }
+      },
+      "additionalProperties": false
+    },
+    "log": {
+      "type": "object",
+      "properties": {
+        "heartbeatSeconds": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 600,
+          "default": 60,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "Less time passes between two signed marks of the log.",
+          "x-aviary-title": "Log heartbeat",
+          "x-aviary-group": "Log",
+          "x-aviary-help": "Sets the seconds between signed log marks. Applies after Aviary restarts."
+        },
+        "sealPolicy": {
+          "type": "string",
+          "enum": [
+            "hybrid",
+            "pq"
+          ],
+          "default": "hybrid",
+          "x-aviary-note": "Hybrid needs ML-DSA-87 and ECDSA P-384; pq needs ML-DSA-87 only. aviary log verify --policy pq checks it.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              "hybrid",
+              "pq"
+            ]
+          ],
+          "x-aviary-order-why": "hybrid needs two signatures on a seal, pq one of the two.",
+          "x-aviary-title": "Log seal policy",
+          "x-aviary-group": "Log",
+          "x-aviary-help": "Sets the signatures a log seal needs. Applies after Aviary restarts."
+        }
+      },
+      "additionalProperties": false
+    },
+    "desktop": {
+      "type": "object",
+      "properties": {
+        "idleMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 480,
+          "default": 30,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "agent",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "An idle Desktop run ends sooner.",
+          "x-aviary-title": "Desktop idle time",
+          "x-aviary-group": "Features",
+          "x-aviary-help": "Sets the idle minutes before a Desktop run stops. Applies after Aviary restarts."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "kind"
+  ],
+  "additionalProperties": false
+}

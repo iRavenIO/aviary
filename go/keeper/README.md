@@ -1,0 +1,165 @@
+# keeper
+
+The program that drives one run on a cluster. It stands in the keeper pod, beside the three helpers of the
+gateway, and the machine of the run connects to it. The module joins three parts that know nothing of each
+other:
+
+| Part | From | Here |
+|---|---|---|
+| The states of a run and the order of its steps | [`go/run`](../run/README.md) | `keeper.go` gives it the interfaces it asks for |
+| The connection to the guest program | [`go/link`](../link/README.md) | `guest.go`, `output.go` |
+| The helpers `av-netstack`, `av-proxy`, `av-injector` | [`gateway/pod`](../../gateway/pod/README.md) | `helpers.go` |
+
+| File | What |
+|---|---|
+| `keeper.go` | `Config`, `New`, `Drive`; what this keeper refuses |
+| `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
+| `policy.go` | The fold of the policies of the cluster and of the client over the request |
+| `upload.go` | The files that a client sent: fetched from the core and given to the driver |
+| `guards.go` | The exceptions of the cluster, what stays closed for all of them, and the rule about a shared node |
+| `guest.go` | The machine: which message and which stream may come in which state |
+| `machine_files.go` | `machineFiles`: an upload, a clone, the base and the parts of the result, for one machine |
+| `output.go` | The output of the program, kept up to a limit |
+| `helpers.go` | Start and end of the helpers, their records, and the valve that packets pass |
+| `isolation.go` | The level `vm`: the guest's kernel held against the kernels of the nodes, and whether root is asked |
+| `walls.go` | The proof that the cluster's network rule holds, and the canary: a port only that rule closes, on which the machine and the probe wait until their rule is there. The keeper looks at it before the start only |
+| `probe.go` | The reports of the probe pod: how they are sent, and which one counts |
+| `settings.go` | The settings of a run that this keeper knows |
+| `exec.go` | A program or a shell that somebody runs beside the run's own, with its records |
+| `calls.go` | The calls of the run API that need the living machine, from the core alone: stop, extend, prompt and environment, execs and signals |
+| `stream.go`, `live.go`, `websocket.go` | The stream of a program for clients, what is kept of its output, and the WebSocket under it |
+| `store.go` | What the run, the helpers and the guest report, until it is safe; when the log is in danger |
+| `events.go` | The form of these records, as the Mac writes them |
+| `spool.go` | The records that the core does not have yet, on the keeper's disk |
+| `sender.go` | Gives the records and the files to the core, in order, and learns from it when the run must stop |
+| `successor.go` | A keeper that comes after a lost one: it starts nothing, fetches the files and writes the end of the run |
+| `file.go` | The file that tells the keeper its run |
+| [`archive/`](archive/README.md) | Unpacks an upload safely, and packs the changed files and the outputs |
+| [`files/`](files/README.md) | Asks the guest for files in and out, a clone, the base and the result |
+| [`tunnel/`](tunnel/README.md) | Carries the packets between the machine's tunnel stream and `av-netstack` |
+| [`cmd/aviary-keeper`](cmd/aviary-keeper/README.md) | The program |
+
+The pods are in [`deploy/pod`](../../deploy/pod/README.md).
+
+## The order
+
+1. Connect to the helpers. Get the certificate of `av-proxy`.
+2. Take the machine's connection. Send it the certificate, and the addresses it must not reach.
+3. Go on only if the machine reached none of them, the probe has reported the same with its own key, and nobody came
+   to the keeper's listeners. The operator has confirmed each address in the last ten minutes. The machine's own
+   node may answer; the record then says that wall 3 does not cover it.
+4. Give the helpers their rules and write the start marker. Then the files: an upload, or a clone, which uses the
+   network under two rules of its own that go away after it. Then the base for the changes. Then the program.
+5. At the end: the program, then the helpers with their last records, then the result and the end marker,
+   then the machine.
+
+## Rules
+
+- **A lost part ends the run.** A helper that dies, a record that a helper may not send, a guest that breaks the
+  protocol, a listener that is gone or that somebody reached, a probe that misses two reports: no packet passes
+  from then on, and the program is stopped. A wall that fell is an `alert` in the log.
+- **No root where wall 3 has a hole.** When the machine's own node answers, or nobody knows, `GrantRoot` refuses with
+  that reason: root could undo the pod's own filter, which alone closes that way.
+- **Output over its limit cuts the result, not the run.** The run goes on with its network, and the record says how
+  many bytes were kept.
+- **The end is always told.** A disk that hangs makes the log not whole, and the end does not wait for it. A log is not
+  whole either when the alert of a wall or the last records of a helper are missing.
+- **Closing the way out waits for nobody.** Not for a packet that `av-netstack` does not take, and not for a helper.
+- **No record, no network.** When a record cannot be kept or takes longer than 250 ms, the run is cut off: packets stop, and the helpers
+  refuse new requests. Connections that are already open in `av-proxy` cannot send anything more to the
+  machine, but they are not closed yet.
+- **The helpers get their stop from the outside in** (injector, proxy, netstack). A helper that sees its neighbour
+  go before its own stop reports a fault.
+- **A program goes on without its keeper for 20 seconds**, or for `resume_seconds` of the run's file (at most 600), and
+  without a network. Then the guest ends it: SIGTERM, 10 seconds, SIGKILL.
+- **A record is safe when it is on the keeper's disk**, and leaves it when the core has confirmed it. When the oldest one
+  waits for 60 seconds, the spool is full, or the core says so, the run is cut off until that is over.
+- **Only the core calls.** It opens the connection, proves itself with its seal keys and says who the caller is
+  (`Aviary-Actor`) and under which id it answers (`Aviary-Request-Id`). Whoever cannot prove it is not answered. The core
+  checks the access; the keeper writes the actor into the log before it acts, and refuses every call but `stop` when the
+  program is over.
+- **A client never holds a program up.** The keeper keeps the last 256 KiB of each output, for ten minutes after the end.
+  What is older is named as a gap.
+- **Files never take the room of the log.** `volume_bytes` in the file is the size of the keeper's volume. An upload, what
+  it unpacks to and the result get what the log and the output leave of it when they are full. Without the size, or
+  without room, the keeper does not begin.
+- **The end takes as long as the core goes on**, at most `KeeperGrace` of `go/run` less a reserve. That is the grace period of
+  the pod. A core that takes nothing for two minutes ends the wait.
+- **Nothing stands after the end marker**, and what the machine or the probe does at its end is no fall of a wall.
+- **A cut closes what is open.** The helpers get the mode `blocked`, which ends also the connections that nobody reads.
+- **A later keeper starts no program.** The run whose keeper died ends as `keeper_lost`. The guest has ended the program
+  with the link and waits for ten minutes. The later keeper has the same key for the link and another one for the core
+  (`core.certificate` in the file). It waits two minutes for the machine, lets it stop what is left, and fetches the
+  changes and outputs that were asked for. What it does not get is named in the end of the run. What only the last
+  keeper had, such as the output of the program, is lost, and the core says so.
+- **A clone gets two rules, only while it runs:** `GET …/info/refs` and `POST …/git-upload-pack` of the one repository.
+  For a private one the injector adds the login, from the file `files.git` of its `--given` folder. The keeper and the
+  machine never have it, and the injector wipes it when the rules go. The program
+  starts only after the injector has said so.
+- **The core has the last word.** When it refuses the keeper for good (`restored`, `gone`, `old-keeper`), the run ends.
+- **What only the guest said is marked**: `fromGuest` names the attributes, or the record has the trust `guest`.
+- **What the keeper cannot do is refused by name** (`not_offered`), before anything starts. A setting is never
+  dropped in silence.
+- **Every request about files has a new id and a limit of time:** `Limits.Start` for the inputs, for a clone at most 30
+  minutes, `Limits.Collect` for the result. A machine that says nothing does not hold the run.
+- **A clone brings the commit that was asked for, or the run fails.** Another one ends the link.
+- **A part of the result counts only when all of it was checked.** It is written once, while it comes; a part that breaks
+  off is thrown away. A part that fails takes no other with it. An
+  output that is not there is named as missing by its reason, not by its path.
+- **Nothing of the environment or of a secret is logged.**
+- **The files of a client** come from the core. The keeper asks for them until they are there, for 10 minutes, and the
+  driver holds size and digest against the request once more. The record of the files has the sender as its actor. After
+  the start marker the core is told to take the upload away.
+- **The policy of the cluster and of the client are folded** by [`go/policy`](../policy/README.md): the stricter value
+  holds, a document that cannot be read stops the run, and a key that this place cannot carry out is refused.
+- **No exception, whatever a document says:** the API server, the nodes, the core, the keeper itself, link-local and
+  metadata addresses, and `run.network.blockAddresses`. Without the address of the core a run with an exception stops.
+- **Below the level `vm`** the machine and its keeper are on one node only when `shared_node` says so.
+
+## The level `vm`
+
+Before the machine gets anything, its hello names the release and boot id of its kernel. The run fails when either is
+missing or is that of a node. This stops a cluster that gives an ordinary container where a VM was asked for. It does not
+stop an image that was made to deceive: a guest that lies can only be the image of the run itself. It also does not
+prove that the other kernel is a hardware VM.
+
+Root is given at the start only, and only when the file says `root`, the level is `vm` and the cluster's rule covers the
+machine's own node. Root can undo the tunnel and the pod's filter, so the keeper relies on neither then: the proof from
+outside (its listeners and the probe pod) stays.
+
+## Use
+
+```go
+k, err := keeper.New(config)
+if err != nil {
+	return err
+}
+defer k.Close()
+r, err := k.Drive(ctx) // r is the run at its end; err says what is missing in its log
+```
+
+## Test
+
+```
+cd go/keeper && GOWORK=off go test -race ./...
+```
+
+The guest is a stand-in that speaks the real link. Most tests have stand-ins for the helpers too.
+`real_test.go` builds the real helpers from `gateway/` and gives them open descriptors, as the Mac app does. The
+named sockets and the system call filter of a pod need Linux and are not tested here.
+
+## Not finished
+
+- No terminal, no agent, no sealed secrets. A secret whose source is a Kubernetes Secret passes: the gateway gets the slot
+  and the marked rules, the program a placeholder, and the keeper never has the value. A run with a private clone from the
+  host of a secret is refused.
+- **The notes of a result have no place yet:** the files that the machine left out of the changes or the outputs, with
+  the reason (a socket, a name that is not text). They are dropped. The result of a run needs a member for them.
+- The record of an upload or a clone has no `list` of the files, since a record of a run cannot hold a blob yet.
+- The bodies of requests and answers are not sent to the core: no policy asks for them yet.
+- Of the calls of the run API these are refused as `not_offered`: single files, secrets,
+  changes of settings, controls and access requests. An exec has no other user than the program.
+  `GET /runs/{id}/terminal` gives the output of the run's own program, which has no terminal, and takes no input.
+  It can be asked for from before the program starts until the run is over. Who asks before the start is written into
+  the log right before the program starts, and not at all for a run whose program never starts.
+- Never run on a cluster.

@@ -1,0 +1,156 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: aviary-operator, namespace: aviary-system}
+spec:
+  replicas: 1
+  selector: {matchLabels: {aviary.iraven.io/part: operator}}
+  template:
+    metadata: {labels: {aviary.iraven.io/part: operator}}
+    spec:
+      serviceAccountName: aviary-operator
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext: {{- include "aviary.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: operator
+          image: {{ .Values.image | quote }}
+          command: [/usr/local/bin/aviary-operator]
+          args:
+            - --system-namespace=aviary-system
+            - --keeper-image={{ .Values.keeperImage }}
+            - --max-runs={{ int .Values.maxRuns }}
+            {{- if include "aviary.vmClass" . }}
+            - --check-namespace=aviary-check
+            {{- end }}
+            {{- if .Values.runPullSecret }}
+            - --pull-login-file=/etc/aviary/registry/login.json
+            {{- end }}
+            {{- range .Values.network.clusterRanges }}
+            - --cluster-range={{ . }}
+            {{- end }}
+            {{- range .Values.network.apiServer.ranges }}
+            - --api-server-range={{ . }}
+            {{- end }}
+          securityContext: {{- include "aviary.containerSecurity" . | nindent 12 }}
+          livenessProbe: {httpGet: {path: /healthz, port: 8081}, periodSeconds: 20, timeoutSeconds: 10}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi{{ with $.Values.systemCPULimit }}, cpu: {{ . | quote }}{{ end }}}}
+          {{- if .Values.runPullSecret }}
+          volumeMounts: [{name: registry, mountPath: /etc/aviary/registry, readOnly: true}]
+      volumes:
+        - name: registry
+          secret:
+            secretName: {{ .Values.runPullSecret | quote }}
+            defaultMode: 0444
+            items: [{key: .dockerconfigjson, path: login.json}]
+          {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: aviary-relay, namespace: aviary-system}
+spec:
+  replicas: {{ int .Values.relay.replicas }}
+  selector: {matchLabels: {aviary.iraven.io/part: relay}}
+  template:
+    metadata: {labels: {aviary.iraven.io/part: relay}}
+    spec:
+      serviceAccountName: aviary-relay
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "aviary.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: relay
+          image: {{ .Values.image | quote }}
+          command: [/usr/local/bin/aviary-relay]
+          args:
+            - --listen=:8080
+            - --system-namespace=aviary-system
+            {{- range .Values.relay.clientRanges }}
+            - --client-range={{ . }}
+            {{- end }}
+          ports: [{name: session, containerPort: 8080}]
+          securityContext: {{- include "aviary.containerSecurity" . | nindent 12 }}
+          readinessProbe: {tcpSocket: {port: 8080}}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi{{ with $.Values.systemCPULimit }}, cpu: {{ . | quote }}{{ end }}}}
+---
+# A person reaches this one service through the proxy of the API server:
+# /api/v1/namespaces/aviary-system/services/relay:session/proxy/runs/<status.namespace of the Run>
+apiVersion: v1
+kind: Service
+metadata: {name: relay, namespace: aviary-system}
+spec:
+  selector: {aviary.iraven.io/part: relay}
+  ports: [{name: session, port: 80, targetPort: 8080}]
+---
+# The volume of the core: the log and the files of all runs. It stays after `helm uninstall`.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: aviary-core
+  namespace: aviary-system
+  annotations: {helm.sh/resource-policy: keep}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.core.volume.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.core.volume.size | quote }}}}
+---
+# One core at a time: two on one volume would write two logs, so the old one ends before a new one starts.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: aviary-core, namespace: aviary-system}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {aviary.iraven.io/part: core}}
+  template:
+    metadata: {labels: {aviary.iraven.io/part: core}}
+    spec:
+      serviceAccountName: aviary-core
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        {{- include "aviary.podSecurity" . | nindent 8 }}
+        fsGroup: 10010
+        fsGroupChangePolicy: OnRootMismatch
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: core
+          image: {{ .Values.image | quote }}
+          command: [/usr/local/bin/aviary-core]
+          args:
+            - --system-namespace=aviary-system
+            - --result-days={{ int .Values.core.resultDays }}
+          ports: [{name: records, containerPort: 8445}, {name: calls, containerPort: 8443}, {name: health, containerPort: 8081}]
+          securityContext: {{- include "aviary.containerSecurity" . | nindent 12 }}
+          startupProbe: {httpGet: {path: /healthz, port: health}, failureThreshold: 60}
+          livenessProbe: {httpGet: {path: /healthz, port: health}, periodSeconds: 20, timeoutSeconds: 10}
+          readinessProbe: {httpGet: {path: /readyz, port: health}}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 1Gi{{ with $.Values.systemCPULimit }}, cpu: {{ . | quote }}{{ end }}}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/aviary}
+            - {name: keys, mountPath: /etc/aviary/keys, readOnly: true}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: aviary-core}}
+        # Made by an administrator with `aviary-core make-keys`, so that no program of the cluster ever writes them.
+        - name: keys
+          secret:
+            secretName: {{ .Values.core.keysSecret | quote }}
+            defaultMode: 0440
+            items: [{key: ml-dsa-87, path: ml-dsa-87}, {key: ecdsa-p384, path: ecdsa-p384}, {key: store-key, path: store-key}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: core, namespace: aviary-system}
+spec:
+  selector: {aviary.iraven.io/part: core}
+  ports: [{name: session, port: 8443}, {name: records, port: 8445}]

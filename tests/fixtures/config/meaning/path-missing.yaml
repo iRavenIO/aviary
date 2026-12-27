@@ -1,0 +1,8 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/gone
+# project.path does not exist.
+# expect: 6:9 project.path

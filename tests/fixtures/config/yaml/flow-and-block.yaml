@@ -1,0 +1,15 @@
+# Flow collections, block scalars and explicit core tags: valid YAML that the small fixture
+# reader of the tests does not read.
+flow: {a: 1, b: [x, "y", 'z'], c: {}}
+literal: |
+  line one
+  &not-an-anchor *not-an-alias
+folded: >-
+  folded
+  text
+tagged-string: !!str 12
+non-specific: ! 12
+tagged-float: !!float 1
+text-with-marks: make all && make test
+glob: '*.log'
+mid-text: a &b *c

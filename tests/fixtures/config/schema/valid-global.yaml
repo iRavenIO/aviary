@@ -1,0 +1,14 @@
+schema: 1
+kind: Global
+run:
+  profile: strict
+  network:
+    mode: allowlist
+    deny:
+      - "*.tracker.example"
+  vm:
+    cpus: 4
+    memory: 8GB
+vm:
+  memoryBudgetPercent: 60
+# expect: none

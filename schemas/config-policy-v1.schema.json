@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-policy-v1.schema.json",
+  "x-aviary-note": "A Policy file, /Library/Application Support/Aviary/policy.yaml or ~/.aviary/policy.yaml. It is never a level of its own and never lives in a kind folder. `force` and `defaults` take the keys of the Global and Project files; that a key is of class policy (x-aviary-policy) is checked in code, not here.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Policy"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,63}$",
+      "x-aviary-hint": "use lower case letters, digits and -, 1 to 63 characters",
+      "x-aviary-note": "The policy's name, shown to the person."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "x-aviary-hint": "use a whole number of 1 or more",
+      "x-aviary-note": "Rises with each change of the policy."
+    },
+    "force": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "$ref": "config-global-v1.schema.json#/properties/app"
+        },
+        "run": {
+          "$ref": "defs-v1.schema.json#/$defs/run"
+        },
+        "mcp": {
+          "$ref": "defs-v1.schema.json#/$defs/mcp"
+        },
+        "images": {
+          "$ref": "config-global-v1.schema.json#/properties/images"
+        },
+        "vm": {
+          "$ref": "config-global-v1.schema.json#/properties/vm"
+        },
+        "security": {
+          "$ref": "config-global-v1.schema.json#/properties/security"
+        },
+        "server": {
+          "$ref": "config-global-v1.schema.json#/properties/server"
+        },
+        "storage": {
+          "$ref": "config-global-v1.schema.json#/properties/storage"
+        },
+        "agents": {
+          "$ref": "config-global-v1.schema.json#/properties/agents"
+        },
+        "integrations": {
+          "$ref": "config-global-v1.schema.json#/properties/integrations"
+        },
+        "advanced": {
+          "$ref": "config-global-v1.schema.json#/properties/advanced"
+        },
+        "features": {
+          "$ref": "config-global-v1.schema.json#/properties/features"
+        },
+        "access": {
+          "$ref": "config-global-v1.schema.json#/properties/access"
+        },
+        "log": {
+          "$ref": "config-global-v1.schema.json#/properties/log"
+        },
+        "desktop": {
+          "$ref": "config-global-v1.schema.json#/properties/desktop"
+        },
+        "failClosed": {
+          "$ref": "config-project-v1.schema.json#/properties/failClosed"
+        },
+        "image": {
+          "$ref": "defs-v1.schema.json#/$defs/image"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-note": "Values no level may change."
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "$ref": "config-global-v1.schema.json#/properties/app"
+        },
+        "run": {
+          "$ref": "defs-v1.schema.json#/$defs/run"
+        },
+        "mcp": {
+          "$ref": "defs-v1.schema.json#/$defs/mcp"
+        },
+        "images": {
+          "$ref": "config-global-v1.schema.json#/properties/images"
+        },
+        "vm": {
+          "$ref": "config-global-v1.schema.json#/properties/vm"
+        },
+        "security": {
+          "$ref": "config-global-v1.schema.json#/properties/security"
+        },
+        "server": {
+          "$ref": "config-global-v1.schema.json#/properties/server"
+        },
+        "storage": {
+          "$ref": "config-global-v1.schema.json#/properties/storage"
+        },
+        "agents": {
+          "$ref": "config-global-v1.schema.json#/properties/agents"
+        },
+        "integrations": {
+          "$ref": "config-global-v1.schema.json#/properties/integrations"
+        },
+        "advanced": {
+          "$ref": "config-global-v1.schema.json#/properties/advanced"
+        },
+        "features": {
+          "$ref": "config-global-v1.schema.json#/properties/features"
+        },
+        "access": {
+          "$ref": "config-global-v1.schema.json#/properties/access"
+        },
+        "log": {
+          "$ref": "config-global-v1.schema.json#/properties/log"
+        },
+        "desktop": {
+          "$ref": "config-global-v1.schema.json#/properties/desktop"
+        },
+        "failClosed": {
+          "$ref": "config-project-v1.schema.json#/properties/failClosed"
+        },
+        "image": {
+          "$ref": "defs-v1.schema.json#/$defs/image"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-note": "Values that replace the built-in defaults; the person may change them."
+    },
+    "allow": {
+      "type": "object",
+      "additionalProperties": true,
+      "x-aviary-note": "Per key path, what a lower level may choose: a list of values, a range with min and max, or for a ceiling list its patterns. The forms are checked in code, since the schema subset has no choice between types."
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "id",
+    "version"
+  ],
+  "additionalProperties": false
+}

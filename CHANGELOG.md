@@ -1,0 +1,46 @@
+# Changelog
+
+What each version brings for a person who uses Aviary, newest first.
+
+## 0.14.0
+
+The first public version.
+
+### What it does
+
+- **An agent in a machine of its own.** Claude Code and Codex run in a virtual machine on your Mac. Each run
+  gets a fresh one, and it is deleted at the end. You use the agent in your own terminal or in the app.
+- **Review before your files change.** The agent works on a copy of the project. At the end you see each
+  changed file, apply what you want and can undo it. The file mode `direct` shares the project folder itself.
+- **Network rules.** All traffic goes through a gateway on the Mac. Allow every public host, or only the hosts
+  on your list; a request to another host asks you first.
+- **Keys stay on the Mac.** The machine gets placeholders, and the gateway puts the real key into a request to
+  the host it belongs to.
+- **A trace of each run**: prompts, answers, commands, file changes and network requests, in the app and on the
+  command line.
+- **A sealed local log.** `aviary verify` checks it, and `aviary run export` writes one run to a file.
+- **Tasks without a person**: `aviary claude-code run --task "..."` gives one task and returns the answer or a
+  patch.
+- **Containers and a browser** inside the machine, for projects that need them.
+- **Policy files.** An administrator can force, limit or preset the settings of a Mac.
+- **An optional account.** Aviary works fully without one. With a server of your own (Odin) you can sign in,
+  and its rules hold together with those of the Mac; the stricter value wins.
+
+### Good to know
+
+- It needs a Mac with Apple silicon and macOS 26 or later.
+- A new run may reach any public host until you choose an allow list.
+- Rules from a server need Odin 0.6.0 or later. Signed in to an older one, no new run starts until you sign out.
+- Aviary has no updater. The steps by hand are in [docs/update-and-remove.md](docs/update-and-remove.md).
+- Aviary sends no error reports.
+- A shell that you open on the Mac from Aviary leaves no record. Only the run in the machine is recorded.
+- When two terminals show one run, the size of the text can follow the wrong window.
+
+### Preview
+
+- **Runs on a Kubernetes cluster**, with the Helm chart in [chart/](chart/README.md). It was tried on one test
+  cluster. The container images are not published.
+
+### Not yet
+
+- Signing in to aviary.iraven.io from the app comes in a later version.

@@ -1,0 +1,5 @@
+find: ‘/etc/credstore’: Permission denied
+find: ‘/etc/ssl/private’: Permission denied
+find: ‘/etc/polkit-1/rules.d’: Permission denied
+find: ‘/etc/multipath’: Permission denied
+find: ‘/etc/credstore.encrypted’: Permission denied

@@ -1,0 +1,9 @@
+--- stderr ---
+Enumerating objects: 43, done.
+Counting objects: 100% (43/43), done.
+Delta compression using up to 4 threads
+Compressing objects: 100% (10/10), done.
+Writing objects: 100% (24/24), 1.48 KiB | 1.48 MiB/s, done.
+Total 24 (delta 6), reused 0 (delta 0), pack-reused 0
+To /tmp/fx/remote.git
+   436ac54..e0dae89  main -> main

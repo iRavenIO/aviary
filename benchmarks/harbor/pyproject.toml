@@ -1,0 +1,17 @@
+[project]
+name = "aviary-harbor"
+version = "0.0.0"
+description = "Aviary as a place for Harbor, the runner of Terminal-Bench"
+requires-python = "==3.12.*"
+license = "Apache-2.0"
+# The version. Harbor's interface is internal and may change in any
+# release, so a new version is a change of this file, uv.lock and the tests together.
+dependencies = ["harbor==0.31.0"]
+
+[tool.uv]
+# The project is run from its folder and is never built or published.
+package = false
+# Only ready-made packages: a source package would run its own build code on the Mac.
+no-build = true
+# Nothing newer than Harbor's own release, so a new lock gives the same set.
+exclude-newer = "2026-12-23T00:00:00Z"

@@ -1,0 +1,7 @@
+--- stderr ---
+remote: Enumerating objects: 34, done.        
+remote: Counting objects: 100% (34/34), done.        
+remote: Compressing objects: 100% (4/4), done.        
+remote: Total 30 (delta 3), reused 0 (delta 0), pack-reused 0        
+From /tmp/fx/remote
+   e0dae89..fb7f849  main       -> origin/main

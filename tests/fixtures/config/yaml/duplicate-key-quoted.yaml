@@ -1,0 +1,4 @@
+run:
+  network:
+    mode: allowlist
+    "mode": open

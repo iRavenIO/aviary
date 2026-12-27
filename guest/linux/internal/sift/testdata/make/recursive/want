@@ -1,0 +1,4 @@
+make -C sub
+make[1]: Entering directory '/tmp/fx/mk2/sub'
+built
+make[1]: Leaving directory '/tmp/fx/mk2/sub'

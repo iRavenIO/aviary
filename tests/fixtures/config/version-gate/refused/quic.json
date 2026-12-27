@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "network": {
+      "mode": "open",
+      "quic": true
+    }
+  }
+}

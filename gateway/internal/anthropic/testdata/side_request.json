@@ -1,0 +1,2 @@
+{"model":"claude-haiku-4-5","max_tokens":64,"system":"Write a title of at most five words for this conversation.",
+ "messages":[{"role":"user","content":"List the files in the current folder."}]}

@@ -1,0 +1,2273 @@
+openapi: 3.1.0
+info:
+  title: Aviary run API
+  version: 1.0.0-alpha.1
+  summary: Start a program in an isolated machine, work with it, and take its result and its log.
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+  description: |
+    A run is one program in an isolated machine. Its only way out is a gateway that follows rules,
+    holds the real secrets and records what happens. The program is a coding agent or a plain command.
+
+    Status: `v1alpha1`. No server serves every call yet. A change can still break a client.
+
+    ## Who serves a call
+
+    `x-aviary-served-by` names the part. A client uses one address and does not choose.
+
+    | Part | What it is |
+    |---|---|
+    | `front` | The door of the place: the cluster itself, or a server in front of it |
+    | `keeper` | The one pod that drives this run. It is there from `waiting` to `ending` |
+    | `core` | The one writer of the cluster's log. It also keeps results, and the files of a run that waits |
+
+    On a cluster a client opens a session with the core alone. The core checks who calls and hands a call of
+    the keeper on to it.
+
+    On a cluster reached directly, the calls of the front are made on the Kubernetes objects `Run` and
+    `ClusterPolicy`. The other calls go through a session of their own, TLS 1.3, in which both ends
+    prove a key. The README beside this file has the table.
+
+    ## Who may call
+
+    `x-aviary-role` names the role a call needs.
+
+    | Role | Gives |
+    |---|---|
+    | `create` | Start runs and list one's own. On a cluster this is the Kubernetes right on `Run`, not a role in a `RunAccess` |
+    | `view` | Read a run |
+    | `control` | Act in a live run |
+    | `answer` | Answer an access request |
+    | `delete` | Remove the records of a run |
+
+    This version grants `use`, which is `view`, `control` and `answer` together, and `delete`. A request
+    for `view`, `control` or `answer` alone is refused with `not_offered`. The finer names are in this
+    file so that they can come later without a change for a client.
+
+    One cluster is for one person, or for one team whose members trust each other. This version
+    promises no separation between people on a cluster.
+
+    ## A caller who guesses the id of another run
+
+    A run id is not a secret and gives no right. The check comes before anything is looked up in the
+    run. A caller with no right on a run gets `404 run_not_found`, with the same body as for an id that
+    never was. `forbidden` is only for a caller who may see the run and lacks the role. `run_removed` is
+    only for a caller who could read the run before. The same holds for `resumes` and for the ids of
+    execs, access requests and blobs, which are looked up inside one run only. An access is bound to one
+    run: with it, every other id is not found.
+
+    ## A create that is sent twice
+
+    `createRun` and `createExec` need the header `Idempotency-Key`. The key belongs to the caller; for
+    `createExec` also to the run.
+
+    - Same key, same content, within 24 hours: the first answer again, with the header
+      `idempotent-replay: true`. Nothing is started. The answer shows the run as it was then; `getRun`
+      shows it as it is.
+    - Same key, other content: `409 idempotency_conflict`. Nothing is started and nothing changes. The
+      answer does not say what the first content was.
+    - Two at the same time: one of them starts a run. The other waits for that answer.
+    - An answer with the status 429 or 5xx is not kept, so the same key can be used again.
+
+    "Same content" means the same bytes of the body, since the core signs a digest of them with the keys of
+    the run. So a client keeps the bytes that it sent and repeats those, and does not write the JSON anew.
+    A run that ended or was removed for want of its inputs keeps its key for the full 24 hours. A late
+    repeat therefore never starts a second run.
+
+    Every other write names the state it wants, so a repeat does no harm. `signalExec` is the exception:
+    a repeat sends the signal again, so a client never repeats it by itself.
+
+    ## A client that vanishes
+
+    | It was | Then |
+    |---|---|
+    | Creating a run | The run exists. The same create with the same key finds it |
+    | Sending inputs or secrets | The run waits until `waiting_for.until`, then it ends as `failed` with `not_supplied` and its machine is removed |
+    | In a terminal or an exec | The program goes on. Its output is kept up to the limit of the place. The client attaches again with its positions |
+    | Following events | Nothing is lost. It goes on after the last `seq` it has |
+    | The only one who could answer an access request | The request is denied at the end of its time (`access.answerTimeoutSeconds`) |
+    | Gone for good | A `task` ends with its program or at its limit. A `session` ends when it is idle for `idle_minutes` |
+
+    A call that was accepted is carried out also when the caller has left. That matters most for a stop.
+
+    ## Text of the program, shown to a person
+
+    The program in the run is not trusted, and neither is what it writes. Fields that hold such text
+    have `x-aviary-text: program`. Text that another caller chose has `x-aviary-text: caller`. The
+    server passes both unchanged, because digests and the log are over the true bytes. Whoever shows
+    them must:
+
+    - show control, format and direction characters (Unicode Cc and Cf) and U+2028 and U+2029 as
+      escapes, for example `\u{202E}`. A line feed and a tab may stay in a text of several lines;
+    - never read them as HTML, Markdown or a link that opens by itself;
+    - pass terminal output through a filter that lets through only what draws, when
+      `terminal_filter` is true in the `attached` frame;
+    - say that the program wrote it. A last message that reads "all tests pass" is a claim.
+
+    Every answer has `x-content-type-options: nosniff`. An answer with bytes of the program has
+    `content-disposition: attachment` and `content-type: application/octet-stream` or `application/gzip`,
+    never a type a browser would draw. An archive from the machine can hold links and names such as
+    `../x`. A client unpacks it with code that never leaves the target folder.
+
+    `message` in an error is written by Aviary and holds no text of the program. Values are in `details`.
+
+    ## Secrets
+
+    A secret has a name in the request and never a value there. The value comes in one of two ways:
+    sealed to a key that only the memory of the run's injector holds (`putSecret`), or from a Kubernetes
+    Secret that itself allows the use. No call returns a value, sealed or open. No answer, error, record
+    or log line holds one. The program sees a placeholder.
+
+    Aviary cannot know a secret that a caller puts in the wrong place. `program.argv`, `argv` of an exec,
+    `title`, labels, settings and a clone address are kept in clear, and the arguments go into the log in
+    full. The environment is not recorded, but the program can read it. None of them is a place for a
+    secret.
+
+    ## Policy
+
+    The keeper folds the policy, not the client and not the front. So a run that was created can still
+    be refused: it ends as `failed`, and `failure` has the same codes as an error. Every change in a live
+    run passes the same check.
+
+    ## Conventions
+
+    JSON in UTF-8, members in `snake_case`. An unknown member in a request is refused. Times are RFC 3339
+    in UTC with milliseconds; inside a record they are microseconds, as the record contract says. Digests
+    are `sha384:` and 96 hex digits. Lists take `cursor` and `limit` (50, at most 200). Events are the
+    exception: their position is `seq`. Every answer has the header `aviary-request-id`. A JSON body has
+    at most 1 MiB, except for `createRun`.
+
+    The common errors in `x-aviary-common-errors` can come from every call. `x-aviary-errors` on a call
+    lists the others.
+
+servers:
+  - url: "{base}/v1alpha1"
+    description: The address of a place. Inside a direct session the base is empty.
+    variables:
+      base:
+        default: ""
+
+tags:
+  - name: runs
+    description: Create, see, stop and extend.
+  - name: waiting
+    description: What a run needs before it starts.
+  - name: live
+    description: Work with a program that runs.
+  - name: after
+    description: The log, the result, the export and the removal.
+  - name: place
+    description: What the place offers.
+
+# Two whole runs, call by call. `check.py` holds them against this file.
+x-aviary-examples:
+  - examples/command-run.json
+  - examples/agent-run.json
+
+x-aviary-common-errors:
+  [invalid_request, invalid_access, forbidden, rate_limited, internal_error, unavailable]
+
+# One code has one status and one meaning everywhere.
+x-aviary-error-codes:
+  invalid_request:
+    status: 400
+    meaning: The request breaks this file. `details.member` names the place.
+  invalid_access:
+    status: 401
+    meaning: There is no valid proof of who calls, or it is over, or it was taken back. The answer does not say which.
+  forbidden:
+    status: 403
+    meaning: The caller may see the run and lacks the role for this call.
+  policy_refused:
+    status: 403
+    meaning: A policy forbids it. `details.key` and `details.policy` name the rule.
+  run_not_found:
+    status: 404
+    meaning: There is no such run, or the caller has no right on it. The answer does not say which.
+  not_found:
+    status: 404
+    meaning: The run has no such exec, file, access request, blob, secret or part of a result.
+  idempotency_conflict:
+    status: 409
+    meaning: The key was used for another content.
+  wrong_state:
+    status: 409
+    meaning: The run or the exec is not in a state that allows this. `details.state` has the state.
+  wrong_position:
+    status: 409
+    meaning: The part of an upload does not begin where the last one ended. `details.received_bytes` says where.
+  limit_not_longer:
+    status: 409
+    meaning: The new limit is shorter than the present one.
+  already_answered:
+    status: 409
+    meaning: The access request has another answer, or its time is over.
+  log_faulty:
+    status: 409
+    meaning: The check of the run's log found a fault. `verifyRun` names it.
+  run_removed:
+    status: 410
+    meaning: The records of the run were removed. Only for a caller who could read them.
+  content_expired:
+    status: 410
+    meaning: The result or the body was kept for its time and is gone. The log still has its digest.
+  too_large:
+    status: 413
+    meaning: Over a limit of the place. `details.limit_bytes` has it.
+  position_out_of_range:
+    status: 416
+    meaning: The position is behind the end. `details.bytes` has the size.
+  not_offered:
+    status: 422
+    meaning: The place does not offer this. `details.member` names it, `details.reason` says why.
+  policy_conflict:
+    status: 422
+    meaning: Two policies force different values and none is stricter. `details.policies` names both.
+  digest_mismatch:
+    status: 422
+    meaning: The bytes do not have the declared digest. What was received is thrown away.
+  secret_unreadable:
+    status: 422
+    meaning: The sealed value does not open for this run, this name and these hosts.
+  rate_limited:
+    status: 429
+    meaning: Too many calls. The header `retry-after` says when to try again.
+  limit_reached:
+    status: 429
+    meaning: The most runs, execs or streams at once. `details.limit` names it.
+  internal_error:
+    status: 500
+    meaning: A fault of Aviary.
+  unavailable:
+    status: 503
+    meaning: The keeper or the core does not answer now. Try again.
+  log_unavailable:
+    status: 503
+    meaning: The act could not be recorded, so it was not done.
+
+# The states and their moves. The checker reads this and compares it with the schema RunState.
+x-aviary-run-states:
+  preparing: { ended: false, meaning: "The machine and the keeper are being made. At most 10 minutes." }
+  waiting: { ended: false, meaning: "Waits for files and secrets. At most 5 minutes from here." }
+  starting: { ended: false, meaning: "All is there. The files are put in place, the policy is folded, the program is started." }
+  running: { ended: false, meaning: "The program runs, or a `session` is open for execs." }
+  cut_off: { ended: false, meaning: "The log cannot be written or its quota is full. The program still runs, but its network, its terminal and its execs are closed." }
+  ending: { ended: false, meaning: "The program is over or is being ended. The result is collected." }
+  completed: { ended: true, meaning: "The program ended by itself, with any exit status." }
+  failed: { ended: true, meaning: "The run could not start or could not go on. `failure` says why." }
+  interrupted: { ended: true, meaning: "Somebody or a rule ended it." }
+
+x-aviary-run-moves:
+  - { from: preparing, to: waiting, when: "The keeper takes calls and an input or a sealed secret is missing." }
+  - { from: preparing, to: starting, when: "The keeper takes calls and nothing is missing." }
+  - { from: preparing, to: failed, when: "No room, no image, a level the place lacks, or 10 minutes are over." }
+  - { from: preparing, to: interrupted, when: "Stopped." }
+  - { from: waiting, to: starting, when: "The last input or secret arrived. There is no call for it." }
+  - { from: waiting, to: failed, when: "Five minutes are over (`not_supplied`)." }
+  - { from: waiting, to: interrupted, when: "Stopped, or the keeper was lost." }
+  - { from: starting, to: running, when: "The program runs. The log has its start marker." }
+  - { from: starting, to: failed, when: "The policy refuses, a clone fails, the image does not fit, or the program does not start." }
+  - { from: starting, to: interrupted, when: "Stopped, or the keeper was lost." }
+  - { from: running, to: cut_off, when: "The log cannot be written, or the quota of the run is full." }
+  - { from: cut_off, to: running, when: "The log can be written again, or somebody with the right raised the quota." }
+  - { from: running, to: ending, when: "The program ended, a stop, the time limit, idle, or the keeper was lost." }
+  - { from: cut_off, to: ending, when: "The same as from `running`." }
+  - { from: running, to: failed, when: "The machine was lost, so there is nothing left to collect." }
+  - { from: cut_off, to: failed, when: "The machine was lost." }
+  - { from: ending, to: completed, when: "It began because the program ended by itself." }
+  - { from: ending, to: interrupted, when: "It began for another reason." }
+  - { from: ending, to: failed, when: "The machine was lost before the result was collected." }
+
+paths:
+  /runs:
+    post:
+      operationId: createRun
+      tags: [runs]
+      summary: Create a run.
+      description: |
+        The body says what is wanted and holds no content: prompt, environment and files are declared by
+        size and digest and are sent afterwards with `putInput`. The run then goes from `preparing` to
+        `waiting` and starts by itself when the last piece is there. A run with nothing to send skips
+        `waiting`.
+
+        What this file specifies and this version does not offer is refused with `not_offered` before
+        anything is made: `notify`, `network_rules` and `results.push`.
+      x-aviary-served-by: front
+      x-aviary-role: create
+      x-aviary-errors: [idempotency_conflict, run_not_found, wrong_state, too_large, not_offered, policy_refused, limit_reached]
+      x-aviary-records:
+        - "None at once. The start marker (`lifecycle`, `marker` = `start`) carries the creator as its actor and comes with `running`."
+        - "The run's own program is a `process` record with `act` = `exec`, `id` = `main`, `step` = `opened`."
+      x-aviary-limits:
+        - "The body: 1,310,720 bytes, for a policy document of at most 1,048,576."
+        - "Runs at once: `limits.runs_at_once` of the place."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunRequest" }
+      responses:
+        "201":
+          description: The run was created, now or by the first request with this key.
+          headers:
+            idempotent-replay:
+              description: "`true` when this is the answer to an earlier request with the same key."
+              schema: { type: string, enum: ["true"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listRuns
+      tags: [runs]
+      summary: List runs, newest first.
+      description: >-
+        Only runs the caller may see. A run whose records were removed is not in the list.
+      x-aviary-served-by: front
+      x-aviary-role: create
+      x-aviary-errors: []
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["200 runs in one answer."]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: state
+          in: query
+          description: Only runs in one of these states.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/RunState" }
+        - name: label
+          in: query
+          description: Only runs with this label, as `name=value`. Repeat it; all must match.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 16
+            items: { type: string, pattern: "^[a-z0-9]([-a-z0-9_.]{0,61}[a-z0-9])?=[A-Za-z0-9_.-]{0,63}$" }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs, next_cursor]
+                additionalProperties: false
+                properties:
+                  runs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Run" }
+                  next_cursor: { type: [string, "null"] }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getRun
+      tags: [runs]
+      summary: Read a run.
+      description: >-
+        In the state `waiting`, `waiting_for` lists what is missing and until when.
+      x-aviary-served-by: front
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["No limit of its own. To wait for a change, use `followEvents` and not this call in a loop."]
+      responses:
+        "200": { $ref: "#/components/responses/Run" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/stop:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: stopRun
+      tags: [runs]
+      summary: End a run.
+      description: >-
+        The program is asked to end and is killed after 10 seconds. The result is collected, so the
+        answer is mostly `ending` and then `interrupted`. A run that has ended is returned as it is. The
+        stop is carried out also when the caller leaves.
+      x-aviary-served-by: front
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed]
+      x-aviary-records:
+        - "The end marker (`lifecycle`, `marker` = `end`, `state` = `interrupted`) with the caller as its actor. None when the run had ended."
+        - "Each open exec and shell gets `closed` with `reason` = `run-ended`."
+      x-aviary-limits: ["Stop has its own connection to the machine, so a large transfer does not delay it."]
+      responses:
+        "200": { $ref: "#/components/responses/Run" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/extend:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: extendRun
+      tags: [runs]
+      summary: Give a run more time.
+      description: >-
+        Sets the whole new limit, counted from the start and not from now, so that a repeat adds nothing.
+        The limit in force is no error and leaves no record. A shorter one is refused; to end a run
+        early, stop it.
+      x-aviary-served-by: front
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, limit_not_longer, policy_refused, log_unavailable]
+      x-aviary-records: ["`system` with `note` = `control`, `control` = `extend`, `value` = the new limit in minutes, and the caller as actor. `outcome` = `blocked` when the policy refused it."]
+      x-aviary-limits: ["`run.maxMinutes`: 1 to 1440, and what the policy allows. Only in `starting`, `running` and `cut_off`."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [max_minutes]
+              additionalProperties: false
+              properties:
+                max_minutes: { type: integer, minimum: 1, maximum: 1440 }
+      responses:
+        "200": { $ref: "#/components/responses/Run" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/sealing-key:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getSealingKey
+      tags: [waiting]
+      summary: The key that secrets for this run are sealed to.
+      description: |
+        The injector of the run made the key and holds its private part in memory only. Before a client
+        seals anything it must check, and stop at the first failure:
+
+        1. Every signature in `signatures` over `aviary-run-key/v2`, a line feed and the bytes of
+           `statement`, with the seal keys that were pinned when the place was configured. Keys that
+           come with an answer are never used for this.
+        2. The statement's `schema` is `aviary-run-key/v2`, its `run_id` is this run, and `expires` is
+           ahead.
+        3. `request_digest` is `sha384:` and the hex of the SHA-384 of the exact bytes of the body that this
+           client sent with `createRun`. The client computes it itself. Without this check a relay could
+           show it another run. A run that was not made with `createRun` has no such member, and a client
+           seals nothing to it.
+        4. `created_by` is the name under which this client creates runs at the place, as the client was
+           configured with it. The place stamps the name, so nobody can put a copy of the request under it.
+        5. The key it seals to is the one with `use` = `secret` in `keys` of the statement. There is no
+           other copy in the answer.
+
+        A client without a pinned key does not seal. It uses a credential the place holds.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state]
+      x-aviary-records: ["None: the key is public."]
+      x-aviary-limits: ["Only in `waiting`."]
+      responses:
+        "200":
+          description: The signed key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SealingKey" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/secrets/{secret_name}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: secret_name
+        in: path
+        required: true
+        description: The name of a secret in the request of the run.
+        schema: { $ref: "#/components/schemas/SecretName" }
+    put:
+      operationId: putSecret
+      tags: [waiting]
+      summary: Send one sealed secret.
+      description: |
+        HPKE (RFC 9180), base mode, one message: KEM `MLKEM1024P384`, KDF HKDF-SHA384, AEAD AES-256-GCM,
+        empty `aad`. `info` is `aviary-secret/v1`, a line feed and the canonical JSON of
+        `{"run_id", "secret"}`, where `secret` is the secret's object in the request of the run as the
+        client sent it. So a value sealed for one run, name or list of hosts opens for no other, also
+        when somebody between changed the request.
+
+        A second call replaces the value while the run waits. The value is wiped when the run ends.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, too_large, secret_unreadable]
+      x-aviary-records: ["None yet: the record contract has no event for a secret that arrived. This is an open point."]
+      x-aviary-limits: ["65,536 bytes of ciphertext. Only in `waiting`."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SealedSecret" }
+      responses:
+        "200":
+          description: The secret opened and is held. The value is not repeated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecretStatus" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/inputs/{input}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: input
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/InputName" }
+    get:
+      operationId: getInput
+      tags: [waiting]
+      summary: How much of an input has arrived.
+      description: |
+        A client that lost its connection asks here where to go on. The content is never returned. `files`
+        can fall back to 0, when the core started again or no part came for 5 minutes. For `prompt` and
+        `environment` the core hands the call on to the keeper.
+      x-aviary-served-by: core
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["Only in `waiting`."]
+      responses:
+        "200":
+          description: The state of the input.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InputStatus" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putInput
+      tags: [waiting]
+      summary: Send an input, whole or in parts.
+      description: |
+        Only an input that the request of the run declares by size and digest. A part begins at `position`,
+        and that must be where the last one ended. When the declared size is there the digest is checked.
+        Bytes with another digest are thrown away, and the input begins again at 0. A complete input
+        cannot be changed.
+
+        `files` stay in the core: encrypted, counted against the quota of the run, and only until the
+        machine has them or the run ends. The core hands `prompt` and `environment` on to the keeper of
+        the run and stores nothing of them.
+
+        | Input | Bytes |
+        |---|---|
+        | `files` | A tar archive in gzip. Names are relative; the machine unpacks it as the user of the program and lets nothing leave the workspace |
+        | `prompt` | JSON of the schema `PromptInput` |
+        | `environment` | JSON of the schema `EnvironmentInput` |
+
+        `prompt` and `environment` carry a random `nonce`. Their digests are in clear in the `Run`, and
+        without it a reader could test a guess of a short text.
+      x-aviary-served-by: core
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, wrong_position, too_large, digest_mismatch, limit_reached, log_unavailable]
+      x-aviary-records: ["For `files`, when the machine has them: `file` with `act` = `move`, `direction` = `in`, `via` = `upload`, the caller as actor and a blob `list`. `prompt` and `environment` leave none here; a prompt is in the records of the agent, an environment is never recorded."]
+      x-aviary-limits:
+        - "One part: `limits.part_bytes`. The archive: `limits.archive_bytes`, unpacked `limits.unpacked_bytes`."
+        - "`prompt` 1 MiB, `environment` 256 KiB. Only in `waiting`."
+      parameters:
+        - $ref: "#/components/parameters/Position"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200":
+          description: The part is stored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InputStatus" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/terminal:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: attachTerminal
+      tags: [live]
+      summary: Attach to the run's own program.
+      description: >-
+        A WebSocket with the subprotocol `aviary.stream.v1alpha1`. The frames are in `streams.md`. It is
+        the stream of the exec `main`. Several clients may attach; the input of all goes to the program
+        in the order it arrives. In a run with `interaction` = `none` the stream is output only, and
+        input is answered with an `error` frame and not dropped in silence.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, position_out_of_range, limit_reached, log_unavailable]
+      x-aviary-records: ["`process` with `id` = `main`, `step` = `joined` and the caller as actor, each time somebody attaches. Detaching leaves none."]
+      x-aviary-limits: ["`limits.streams_per_run`. Output that nobody took is kept up to `limits.output_buffer_bytes`; what is older is named in a `gap` frame."]
+      parameters:
+        - $ref: "#/components/parameters/StdoutPosition"
+        - $ref: "#/components/parameters/StderrPosition"
+      responses:
+        "101": { $ref: "#/components/responses/Stream" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/execs:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: createExec
+      tags: [live]
+      summary: Start a further program or a shell in the machine.
+      description: >-
+        The answer comes when the program is started. Input and output go through `attachExec`. Several
+        run at once. The arguments are recorded in full: never put a secret there.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, idempotency_conflict, limit_reached, not_offered, policy_refused, log_unavailable]
+      x-aviary-records:
+        - "`process` with `act` = `exec` or `shell`, `step` = `opened`, the arguments and the caller as actor. It is stored before the program starts."
+        - "`process` with `step` = `closed` at its end: how it ended, sizes and digests of its streams."
+      x-aviary-limits: ["`limits.execs_at_once`. All arguments together 131,072 bytes. Only in `running`."]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExecRequest" }
+      responses:
+        "201":
+          description: The program is started, now or by the first request with this key.
+          headers:
+            idempotent-replay:
+              description: "`true` when this is the answer to an earlier request with the same key."
+              schema: { type: string, enum: ["true"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Exec" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: listExecs
+      tags: [live]
+      summary: List the execs and shells of a run, newest first.
+      description: "`main`, the run's own program, is one of them. After the run they are in its events."
+      x-aviary-served-by: keeper
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, wrong_state]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["200 in one answer. Only in `running`, `cut_off` and `ending`."]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [execs, next_cursor]
+                additionalProperties: false
+                properties:
+                  execs:
+                    type: array
+                    items: { $ref: "#/components/schemas/Exec" }
+                  next_cursor: { type: [string, "null"] }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/execs/{exec_id}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - $ref: "#/components/parameters/ExecId"
+    get:
+      operationId: getExec
+      tags: [live]
+      summary: Read one exec, with how it ended.
+      x-aviary-served-by: keeper
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["Only in `running`, `cut_off` and `ending`."]
+      responses:
+        "200":
+          description: The exec.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Exec" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/execs/{exec_id}/stream:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - $ref: "#/components/parameters/ExecId"
+    get:
+      operationId: attachExec
+      tags: [live]
+      summary: Input and output of an exec or a shell.
+      description: >-
+        A WebSocket with the subprotocol `aviary.stream.v1alpha1`. The frames are in `streams.md`. A client
+        may attach again, or join an exec that somebody else started. The stream of an exec that has
+        ended gives the output that is still kept and then its `exit` frame.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, position_out_of_range, limit_reached, log_unavailable]
+      x-aviary-records: ["`process` with `step` = `joined` and the caller as actor. None for the first stream of the caller who opened it."]
+      x-aviary-limits: ["`limits.streams_per_run` and `limits.output_buffer_bytes`, as for the terminal. The output of an ended exec is kept for 10 minutes."]
+      parameters:
+        - $ref: "#/components/parameters/StdoutPosition"
+        - $ref: "#/components/parameters/StderrPosition"
+      responses:
+        "101": { $ref: "#/components/responses/Stream" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/execs/{exec_id}/signal:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - $ref: "#/components/parameters/ExecId"
+    post:
+      operationId: signalExec
+      tags: [live]
+      summary: Send a signal to an exec.
+      description: >-
+        It goes to the program and to what it started. `main` takes signals too. A signal to an exec
+        that has ended is refused with `wrong_state`.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, log_unavailable]
+      x-aviary-records: ["`system` with `note` = `control`, `control` = `signal`, `value` = the name of the signal, `id` = the exec, and the caller as actor."]
+      x-aviary-limits: ["The signals of the schema `Signal`."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signal]
+              additionalProperties: false
+              properties:
+                signal: { $ref: "#/components/schemas/Signal" }
+      responses:
+        "200":
+          description: The signal was sent. The exec may still run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Exec" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/files:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: path
+        in: query
+        required: true
+        description: >-
+          The path in the machine, absolute. A server does not write the query of a call into its own log,
+          because names of files can say much.
+        schema: { $ref: "#/components/schemas/MachinePath" }
+    put:
+      operationId: putFile
+      tags: [live]
+      summary: Put a file or a folder into the machine.
+      description: >-
+        `application/octet-stream` is one file and replaces what is there in one step.
+        `application/gzip` is a tar archive that is unpacked into the folder `path`. It is written as the
+        user of the program, who can write no more than the program can. A transfer that breaks leaves
+        nothing behind; send it again from the start.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, too_large, digest_mismatch, log_unavailable]
+      x-aviary-records: ["`file` with `act` = `move`, `direction` = `in`, `via` = `upload`, path, size, digest and the caller as actor. An archive has the blob `list`."]
+      x-aviary-limits: ["`limits.file_bytes`. Only in `running`."]
+      parameters:
+        - name: aviary-content-digest
+          in: header
+          required: true
+          description: The digest of the body. Nothing is put in place when it differs.
+          schema: { $ref: "#/components/schemas/Digest" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { $ref: "#/components/schemas/Bytes" }
+          application/gzip:
+            schema: { $ref: "#/components/schemas/Bytes" }
+      responses:
+        "200":
+          description: It is in place.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MovedFile" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: getFile
+      tags: [live]
+      summary: Take a file or a folder out of the machine.
+      description: >-
+        A file comes as its bytes, a folder as a tar archive in gzip. The machine reads it as the user of
+        the program. Its content and names are what the program made of them: see "Text of the program".
+        The file can change while it is read; the digest in the record is of the bytes that were sent.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, too_large, log_unavailable]
+      x-aviary-records: ["`file` with `act` = `move`, `direction` = `out`, `via` = `download`, path, size, digest and the caller as actor."]
+      x-aviary-limits: ["`limits.file_bytes`. Only in `running`."]
+      responses:
+        "200": { $ref: "#/components/responses/Download" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/settings:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    patch:
+      operationId: changeSettings
+      tags: [live]
+      summary: Change settings of a live run, inside the policy.
+      description: >-
+        Each member is a key of the policy contract and its whole new value. Keys that are not named stay.
+        All changes are made, or none. A key that this version cannot change in a live run is refused with
+        `not_offered`. A change holds for new connections; the answer lists the values now in force.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, policy_refused, log_unavailable]
+      x-aviary-records: ["The same record as for the same change on a Mac, one for each key, with the caller as actor. `outcome` = `blocked` when the policy refused it."]
+      x-aviary-limits: ["The keys in `live_settings` of the place. Only in `running`."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              additionalProperties: false
+              properties:
+                settings: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: The values in force of the keys that were named.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                additionalProperties: false
+                properties:
+                  settings: { $ref: "#/components/schemas/Settings" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/controls:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: setControl
+      tags: [live]
+      summary: Use a control of the program, for example its permission mode.
+      description: >-
+        The definition of the agent names its controls and their values. A `command` has none, and neither
+        has an agent whose definition names none; then the answer is `not_offered`.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, policy_refused, log_unavailable]
+      x-aviary-records: ["`system` with `note` = `control`, `control` = `mode`, `value` = the new mode, and the caller as actor. `outcome` = `blocked` when the policy refused it."]
+      x-aviary-limits: ["The value has at most 256 bytes. Only in `running`."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Control" }
+      responses:
+        "200":
+          description: The control was given to the program.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Control" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/access-requests:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: listAccessRequests
+      tags: [live]
+      summary: What the program asks for and nobody has answered.
+      description: >-
+        In a run with `interaction` = `none` this list is always empty: every request is denied at once
+        and recorded. A new request also shows in `followEvents`.
+      x-aviary-served-by: keeper
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, wrong_state]
+      x-aviary-records: ["None: reading is not recorded. The program's asking is a `system` record with `note` = `access-request`, `step` = `raised` and the actor `program`."]
+      x-aviary-limits: ["All open requests, no paging. Only in `running` and `cut_off`."]
+      responses:
+        "200":
+          description: The open requests, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_requests]
+                additionalProperties: false
+                properties:
+                  access_requests:
+                    type: array
+                    items: { $ref: "#/components/schemas/AccessRequest" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/access-requests/{request_id}/answer:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: request_id
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/AccessRequestId" }
+    post:
+      operationId: answerAccessRequest
+      tags: [live]
+      summary: Allow or deny one request.
+      description: >-
+        The first answer holds. The same answer again is no error, another one is `already_answered`. An
+        answer that is not in `answers` of the request is refused with `not_offered`.
+      x-aviary-served-by: keeper
+      x-aviary-role: answer
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, already_answered, not_offered, policy_refused, log_unavailable]
+      x-aviary-records: ["`system` with `note` = `access-request`, `step` = `answered`, `answer` and the caller as actor."]
+      x-aviary-limits: ["`access.answerTimeoutSeconds`, 120 unless set. No answer in this time is a denial."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              additionalProperties: false
+              properties:
+                answer: { $ref: "#/components/schemas/AccessAnswer" }
+      responses:
+        "200":
+          description: The answer is in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, answer]
+                additionalProperties: false
+                properties:
+                  id: { $ref: "#/components/schemas/AccessRequestId" }
+                  answer: { $ref: "#/components/schemas/AccessAnswer" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/events:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: listEvents
+      tags: [after]
+      summary: Read the records of a run, live or ended.
+      description: >-
+        `record` is the stored bytes of the record as one text. A client that checks the log hashes these
+        bytes and never writes them again itself. The seals over the records of the page are beside them.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["1,000 records in one answer. A record has at most 32,768 bytes."]
+      parameters:
+        - $ref: "#/components/parameters/After"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+      responses:
+        "200":
+          description: One page, in the order of `seq`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventPage" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/events/follow:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: followEvents
+      tags: [live]
+      summary: Follow the records of a run as they are stored.
+      description: >-
+        Server-sent events. The kinds and their data are in `streams.md`. A record is sent when the core
+        has stored it and given it its `seq`, never before, so what a client saw is in the log. It works
+        in every state. After the end marker the stream sends `end` and closes. A run that ended before it
+        began has no end marker: `end` comes after its last state. A client that lost it goes
+        on with `after`, or with the header `last-event-id` that browsers send.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, limit_reached]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["`limits.streams_per_run`. A comment line every 15 seconds keeps the connection open. A client that takes nothing for 60 seconds is closed."]
+      parameters:
+        - $ref: "#/components/parameters/After"
+        - name: last-event-id
+          in: header
+          description: The same as `after`. It wins when both are there.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/blobs/{sha384}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: sha384
+        in: path
+        required: true
+        description: The digest as a record names it, without a prefix.
+        schema: { type: string, pattern: "^[0-9a-f]{96}$" }
+    get:
+      operationId: getBlob
+      tags: [after]
+      summary: Read a body that a record of this run names.
+      description: >-
+        For example the output of an exec. A digest that only another run names is `not_found`, also when
+        the store holds it. The store checks the bytes each time they are read.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, not_found, content_expired, position_out_of_range]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["None of its own; `position` lets a client go on."]
+      parameters:
+        - $ref: "#/components/parameters/Position"
+      responses:
+        "200": { $ref: "#/components/responses/Download" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/result:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getResult
+      tags: [after]
+      summary: What came out of a run.
+      description: >-
+        While the run lives this is the result of the last finished turn, with `complete` = false. Before
+        there is any it is `wrong_state`. Changes, patch and last message were made inside the machine, so
+        they are the program's word: `from_machine` is always true.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, content_expired]
+      x-aviary-records: ["None: reading is not recorded. The collecting itself is a `file` record with `direction` = `out`, `via` = `result` and the actor `system`."]
+      x-aviary-limits: ["Kept for the days the place names in `limits.result_days`."]
+      responses:
+        "200":
+          description: The result, with the parts that can be fetched.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/result/{part}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: part
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/ResultPartName" }
+    get:
+      operationId: getResultPart
+      tags: [after]
+      summary: Fetch one part of the result.
+      description: |
+        | Part | Bytes |
+        |---|---|
+        | `patch` | A unified diff against the files that went in, with binary files |
+        | `changes` | A tar archive in gzip: the changed files under `files/`, and `deleted.json`, an array of the deleted paths |
+        | `outputs` | A tar archive in gzip with the files that `results.outputs` names |
+
+        Applying a patch is a decision of the client. The place changes nothing outside the run.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, content_expired, position_out_of_range]
+      x-aviary-records: ["None: these bytes left the machine when they were collected, and that is recorded."]
+      x-aviary-limits: ["As for `getResult`. The digest of the part is in `getResult`; a client checks it."]
+      parameters:
+        - $ref: "#/components/parameters/Position"
+      responses:
+        "200": { $ref: "#/components/responses/Download" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/verify:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: verifyRun
+      tags: [after]
+      summary: Let the core check the log of a run.
+      description: >-
+        This is the word of the one who holds the log. A client that wants proof takes an export and
+        checks it itself with `aviary-verify` and the key ids it pinned.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed]
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["One check of a run at a time; a second call waits for the first."]
+      responses:
+        "200":
+          description: The verdict. A faulty log is an answer, not an error.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verdict" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/export:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: exportRun
+      tags: [after]
+      summary: Take the log of a run as one file.
+      description: >-
+        The file is the one of the record contract, section 10: JSON lines with the records as stored, the
+        public keys, the seals and the entries of the installation log. Those entries can name other runs
+        of the cluster (id, state, times). It holds no bodies, only their digests.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, log_faulty, log_unavailable]
+      x-aviary-records: ["Installation log: `export` with the SHA-384 of the file, after its last byte. An export that breaks off leaves none."]
+      x-aviary-limits: ["A run that has not ended is `wrong_state` and a faulty one `log_faulty`, unless `force` is true. Then the header of the file says so."]
+      parameters:
+        - name: force
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The file.
+          headers:
+            content-disposition: { $ref: "#/components/headers/Attachment" }
+          content:
+            application/x-ndjson:
+              schema: { $ref: "#/components/schemas/Bytes" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/remove:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: removeRun
+      tags: [after]
+      summary: Remove the records and the results of an ended run, for good.
+      description: >-
+        This cannot be undone. What stays is one entry in the installation log that says the run was
+        there, how long its log was and its head. An export that somebody took stays valid. A live run is
+        `wrong_state`: stop it first. Deleting the Kubernetes object `Run` is not this call and removes
+        nothing from the log.
+      x-aviary-served-by: core
+      x-aviary-role: delete
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, log_unavailable]
+      x-aviary-records: ["Installation log: `tombstone`, in the same transaction. The actor and the reason need two new members there; this is an open point."]
+      x-aviary-limits: ["The reason has 1 to 500 characters and stays for good. It should name no person and hold no content of the run."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, x-aviary-text: caller }
+      responses:
+        "200":
+          description: The records are gone.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, removed_at, events, head]
+                additionalProperties: false
+                properties:
+                  id: { $ref: "#/components/schemas/RunId" }
+                  removed_at: { $ref: "#/components/schemas/Time" }
+                  events: { type: integer, minimum: 0 }
+                  head: { $ref: "#/components/schemas/LogHead" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /place:
+    get:
+      operationId: getPlace
+      tags: [place]
+      summary: What the place offers, its limits and the version of this API.
+      description: >-
+        A client reads it before it creates a run. What is not offered is refused later with the same
+        name and reason, never dropped.
+      x-aviary-served-by: front
+      x-aviary-role: create
+      x-aviary-errors: []
+      x-aviary-records: ["None: reading is not recorded."]
+      x-aviary-limits: ["No limit of its own."]
+      responses:
+        "200":
+          description: The place.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Place" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+components:
+  headers:
+    Attachment:
+      description: Always `attachment`, with no name from the program.
+      schema: { type: string, const: attachment }
+    RequestId:
+      description: Names this call in the logs of the place.
+      schema: { $ref: "#/components/schemas/RequestId" }
+
+  parameters:
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/RunId" }
+    ExecId:
+      name: exec_id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/ExecId" }
+    IdempotencyKey:
+      name: idempotency-key
+      in: header
+      required: true
+      description: Chosen by the caller, new for each thing it wants. Random is best. It is not a secret.
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,128}$" }
+    Cursor:
+      name: cursor
+      in: query
+      description: "`next_cursor` of the page before."
+      schema: { type: string, maxLength: 512 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Position:
+      name: position
+      in: query
+      description: The first byte of this transfer, counted from 0.
+      schema: { type: integer, minimum: 0, default: 0 }
+    After:
+      name: after
+      in: query
+      description: Only records with a higher `seq`. 0 begins with the first.
+      schema: { type: integer, minimum: 0, default: 0 }
+    StdoutPosition:
+      name: stdout_position
+      in: query
+      description: The first byte of the output the client wants. Without it, the oldest that is kept.
+      schema: { type: integer, minimum: 0 }
+    StderrPosition:
+      name: stderr_position
+      in: query
+      description: The same for the error output. A terminal has none.
+      schema: { type: integer, minimum: 0 }
+
+  responses:
+    Error:
+      description: The one form of every error.
+      headers:
+        aviary-request-id: { $ref: "#/components/headers/RequestId" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Run:
+      description: The run as it is now.
+      headers:
+        aviary-request-id: { $ref: "#/components/headers/RequestId" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Run" }
+    Stream:
+      description: The connection is now a WebSocket. The frames are in `streams.md`.
+      headers:
+        sec-websocket-protocol:
+          schema: { type: string, const: aviary.stream.v1alpha1 }
+    Download:
+      description: The bytes, from `position` where the call has one.
+      headers:
+        content-disposition: { $ref: "#/components/headers/Attachment" }
+      content:
+        application/octet-stream:
+          schema: { $ref: "#/components/schemas/Bytes" }
+        application/gzip:
+          schema: { $ref: "#/components/schemas/Bytes" }
+
+  schemas:
+    Bytes:
+      description: Raw bytes, not JSON.
+      type: string
+      contentMediaType: application/octet-stream
+    RunId:
+      description: As in the log, `run_` and a ULID in capitals.
+      type: string
+      pattern: "^run_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    AccessRequestId:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,64}$"
+    RequestId:
+      type: string
+      pattern: "^rqs_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    ExecId:
+      description: Unique in the run, chosen by the keeper. `main` is the run's own program.
+      type: string
+      pattern: "^[a-z0-9-]{1,64}$"
+    Digest:
+      type: string
+      pattern: "^sha384:[0-9a-f]{96}$"
+    Time:
+      type: string
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    MachinePath:
+      description: Absolute, in the machine. No part is `..`. A name that is not UTF-8 cannot be named here.
+      type: string
+      maxLength: 4096
+      pattern: "^(?![^\\u0000]*/\\.\\.(/|$))/[^\\u0000]*$"
+    SecretName:
+      type: string
+      pattern: "^[a-z][a-z0-9-]{0,62}$"
+    InputName:
+      type: string
+      enum: [files, prompt, environment]
+    ResultPartName:
+      type: string
+      enum: [patch, changes, outputs]
+    RunState:
+      type: string
+      enum: [preparing, waiting, starting, running, cut_off, ending, completed, failed, interrupted]
+    Signal:
+      type: string
+      enum: [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGKILL, SIGUSR1, SIGUSR2]
+    Level:
+      description: >-
+        `vm` is a virtual machine of its own. The others share a kernel with the node; a `ClusterPolicy`
+        must allow them by name, and nothing lowers a level by itself.
+      type: string
+      enum: [vm, sandbox, container]
+    Labels:
+      description: Shown to everybody who can list the run.
+      type: object
+      maxProperties: 16
+      propertyNames: { type: string, pattern: "^[a-z0-9]([-a-z0-9_.]{0,61}[a-z0-9])?$" }
+      additionalProperties: { type: string, pattern: "^([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$" }
+    Settings:
+      description: >-
+        Keys of the policy contract, written with dots, and their values. The schemas of the configuration
+        files check the values. A key that has no meaning in the place, or an agent's key in the run of a
+        command, is refused with `not_offered`.
+      type: object
+      propertyNames: { type: string, pattern: "^[a-z][A-Za-z]*(\\.[A-Za-z][A-Za-z0-9_-]*)+$" }
+      additionalProperties: true
+
+    RunRequest:
+      type: object
+      required: [program, interaction, life]
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 200, x-aviary-text: caller }
+        labels: { $ref: "#/components/schemas/Labels" }
+        program: { $ref: "#/components/schemas/Program" }
+        interaction:
+          description: "`terminal` gives the program a terminal. `none` gives it none, and nobody is asked anything."
+          type: string
+          enum: [terminal, none]
+        life:
+          description: >-
+            `task` ends with its program. `session` with a command goes on after it, for execs, until it is
+            stopped, idle or out of time. `session` with an agent also ends when the agent exits, as on a Mac.
+          type: string
+          enum: [task, session]
+        idle_minutes:
+          description: >-
+            Only for a `session`. It ends after this time without an exec, an open stream and output of a
+            program. Without it, `limits.idle_minutes` of the place.
+          type: integer
+          minimum: 1
+          maximum: 1440
+        level: { $ref: "#/components/schemas/Level" }
+        image:
+          description: The name of an image the place offers. Without it, the place's own choice for the program.
+          type: string
+          pattern: "^[a-z0-9][a-z0-9._-]{0,127}$"
+        inputs: { $ref: "#/components/schemas/Inputs" }
+        secrets:
+          type: array
+          maxItems: 32
+          items: { $ref: "#/components/schemas/SecretRequest" }
+        settings: { $ref: "#/components/schemas/Settings" }
+        policy:
+          description: >-
+            The policy of the client, for example of a Mac. It can only tighten. The place checks and folds
+            it itself.
+          type: object
+          required: [document, sha384]
+          additionalProperties: false
+          properties:
+            document: { type: string, maxLength: 1048576, x-aviary-text: caller }
+            sha384: { $ref: "#/components/schemas/Digest" }
+        results: { $ref: "#/components/schemas/ResultRequest" }
+        resumes:
+          description: >-
+            An ended run whose saved state this one goes on from. The caller needs `control` on it; without
+            it the answer is `run_not_found`.
+          $ref: "#/components/schemas/RunId"
+        network_rules:
+          description: Not offered in this version. Rules for this run beyond the keys of the policy.
+          type: array
+          items: { type: object }
+        notify:
+          description: Not offered in this version. A call to an address when the run ends or asks something.
+          type: object
+          required: [url]
+          additionalProperties: false
+          properties:
+            url: { type: string, format: uri }
+            when:
+              type: array
+              items: { type: string, enum: [ended, access_request] }
+      allOf:
+        - description: An agent with nobody there needs a prompt and is a task.
+          if:
+            required: [program, interaction]
+            properties:
+              program: { required: [kind], properties: { kind: { const: agent } } }
+              interaction: { const: none }
+          then:
+            required: [inputs]
+            properties:
+              inputs: { required: [prompt] }
+              life: { const: task }
+        - description: A command takes no prompt.
+          if:
+            required: [program]
+            properties:
+              program: { required: [kind], properties: { kind: { const: command } } }
+          then:
+            properties:
+              inputs: { properties: { prompt: false } }
+        - description: Only a session has an idle time.
+          if:
+            required: [life]
+            properties: { life: { const: task } }
+          then:
+            properties: { idle_minutes: false }
+
+    Program:
+      oneOf:
+        - $ref: "#/components/schemas/CommandProgram"
+        - $ref: "#/components/schemas/AgentProgram"
+      discriminator:
+        propertyName: kind
+        mapping:
+          command: "#/components/schemas/CommandProgram"
+          agent: "#/components/schemas/AgentProgram"
+    CommandProgram:
+      type: object
+      required: [kind, argv]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: command }
+        argv: { $ref: "#/components/schemas/Argv" }
+        cwd: { $ref: "#/components/schemas/MachinePath" }
+    AgentProgram:
+      description: Model, effort and arguments are settings (`run.agent.model` and so on), so that a policy reaches them.
+      type: object
+      required: [kind, agent]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: agent }
+        agent:
+          description: The id of an agent's definition.
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    Argv:
+      description: The program and its arguments. No shell reads them. They are recorded in full, so never a secret.
+      type: array
+      minItems: 1
+      maxItems: 4096
+      items: { type: string, pattern: "^[^\\u0000]*$" }
+      x-aviary-text: caller
+
+    Inputs:
+      type: object
+      additionalProperties: false
+      properties:
+        files:
+          description: Without it the workspace is empty.
+          oneOf:
+            - $ref: "#/components/schemas/UploadedFiles"
+            - $ref: "#/components/schemas/ClonedFiles"
+        prompt: { $ref: "#/components/schemas/TextInput" }
+        environment: { $ref: "#/components/schemas/TextInput" }
+    UploadedFiles:
+      type: object
+      required: [kind, bytes, digest]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: archive }
+        bytes: { type: integer, minimum: 1 }
+        digest: { $ref: "#/components/schemas/Digest" }
+    ClonedFiles:
+      description: >-
+        The machine clones by itself, through the gateway, with hooks off. A key for it is a secret of the
+        run for that host, or `kubernetes_secret`, never a part of the address.
+      type: object
+      required: [kind, url]
+      additionalProperties: false
+      properties:
+        kind: { type: string, const: git }
+        url:
+          type: string
+          maxLength: 2048
+          pattern: "^https://[^/@?#\\s]+/[^@?#\\s]+$"
+        ref:
+          description: A branch, a tag or a commit. Without it, the default branch.
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$"
+        commit:
+          description: >-
+            The full name of the commit that must be there. If the clone gives another one, the run fails and the
+            program never starts. Without `ref`, the machine asks the server for this commit itself.
+          type: string
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        depth:
+          description: How many commits of the history come. Without it, all.
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        exclude:
+          description: >-
+            Patterns of files that often hold secrets, beside the built-in ones. The files are cloned all the
+            same; the record of the clone marks them.
+          type: array
+          maxItems: 128
+          items: { type: string, maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f]+$" }
+        kubernetes_secret:
+          description: >-
+            On a cluster: `name:token` in a Kubernetes Secret that allows the host of the address. It is used for this
+            clone alone, only to fetch.
+          allOf: [{ $ref: "#/components/schemas/KubernetesSecretKey" }]
+    TextInput:
+      oneOf:
+        - type: object
+          description: Sent with `putInput`.
+          required: [bytes, digest]
+          additionalProperties: false
+          properties:
+            bytes: { type: integer, minimum: 1 }
+            digest: { $ref: "#/components/schemas/Digest" }
+        - type: object
+          description: In a Kubernetes Secret in the namespace of the `Run`, in the same form as an upload.
+          required: [kubernetes_secret]
+          additionalProperties: false
+          properties:
+            kubernetes_secret: { $ref: "#/components/schemas/KubernetesSecretKey" }
+    PromptInput:
+      type: object
+      required: [nonce, text]
+      additionalProperties: false
+      properties:
+        nonce: { $ref: "#/components/schemas/Nonce" }
+        text: { type: string, minLength: 1 }
+    EnvironmentInput:
+      type: object
+      required: [nonce, variables]
+      additionalProperties: false
+      properties:
+        nonce: { $ref: "#/components/schemas/Nonce" }
+        variables: { $ref: "#/components/schemas/Variables" }
+    Nonce:
+      description: 32 random bytes in base64, new for each upload.
+      type: string
+      pattern: "^[A-Za-z0-9+/]{43}=$"
+    Variables:
+      description: Names and values. The program can read them, so never a secret.
+      type: object
+      maxProperties: 256
+      propertyNames: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$" }
+      additionalProperties: { type: string, pattern: "^[^\\u0000]*$" }
+    InputStatus:
+      type: object
+      required: [input, state, received_bytes, bytes]
+      additionalProperties: false
+      properties:
+        input: { $ref: "#/components/schemas/InputName" }
+        state: { type: string, enum: [missing, partial, complete] }
+        received_bytes: { type: integer, minimum: 0 }
+        bytes: { type: integer, minimum: 1 }
+
+    KubernetesSecretKey:
+      type: object
+      required: [name, key]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: "^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$" }
+        key: { type: string, pattern: "^[-._A-Za-z0-9]{1,253}$" }
+    SecretRequest:
+      description: >-
+        Names a secret and where it may go. The gateway puts the value into a request to one of these
+        hosts and nowhere else.
+      type: object
+      required: [name, use]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/SecretName" }
+        use:
+          oneOf:
+            - $ref: "#/components/schemas/SlotUse"
+            - $ref: "#/components/schemas/HeaderUse"
+        source:
+          description: >-
+            Without it the value is sent with `putSecret`. A Kubernetes Secret must allow the use itself,
+            with a label and the list of hosts; the request cannot widen that list. It is on the disk of
+            the cluster, which is the choice of the cluster's owner.
+          type: object
+          required: [kubernetes_secret]
+          additionalProperties: false
+          properties:
+            kubernetes_secret: { $ref: "#/components/schemas/KubernetesSecretKey" }
+    SlotUse:
+      description: A slot of the agent's definition, which fixes hosts and header.
+      type: object
+      required: [slot, choice]
+      additionalProperties: false
+      properties:
+        slot: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        choice:
+          description: A way to sign in with a value that can be stored. A sign-in linked to a Mac is not offered.
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+    HeaderUse:
+      type: object
+      required: [hosts, header]
+      additionalProperties: false
+      properties:
+        hosts:
+          description: Whole names. A pattern is refused.
+          type: array
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+          items: { type: string, maxLength: 253, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$" }
+        header: { type: string, pattern: "^[a-z0-9-]{1,64}$" }
+        format:
+          description: "`{secret}` stands for the value, for example `Bearer {secret}`."
+          type: string
+          maxLength: 128
+          pattern: "^[^\\r\\n{}]*\\{secret\\}[^\\r\\n{}]*$"
+          default: "{secret}"
+        variable:
+          description: A variable of the program that gets a placeholder, never the value.
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    SecretStatus:
+      type: object
+      required: [name, state]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/SecretName" }
+        state: { type: string, enum: [missing, held] }
+    SealingKey:
+      type: object
+      required: [statement, signatures]
+      additionalProperties: false
+      properties:
+        statement:
+          description: >-
+            Base64 of canonical JSON with `schema`, `device_id` (the core), `run_id`, `request_digest`,
+            `created_by`, `keeper` (its number), `keys` (each with `use`, `alg` and `public`, in base64),
+            `ts` and `expires` (both in microseconds since 1970). Read it only after the signatures.
+          type: string
+          contentEncoding: base64
+          maxLength: 16384
+        signatures:
+          description: Both must be good. One alone is a failure, unless the pinned policy of the place is `pq`.
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: object
+            required: [alg, key_id, signature]
+            additionalProperties: false
+            properties:
+              alg: { type: string, enum: [ML-DSA-87, ECDSA-P384-SHA384] }
+              key_id: { $ref: "#/components/schemas/Digest" }
+              signature: { type: string, contentEncoding: base64, maxLength: 8192 }
+    SealedSecret:
+      type: object
+      required: [enc, ciphertext]
+      additionalProperties: false
+      properties:
+        enc:
+          description: The encapsulated key, 1,665 bytes in base64.
+          type: string
+          contentEncoding: base64
+          minLength: 2220
+          maxLength: 2220
+        ciphertext:
+          description: The sealed value with its tag of 16 bytes, in base64.
+          type: string
+          contentEncoding: base64
+          minLength: 24
+          maxLength: 87384
+
+    ResultRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        changes:
+          description: Changed files and a patch. Without it, true when the run has files.
+          type: boolean
+        outputs:
+          description: Files or folders to collect at the end, absolute paths in the machine.
+          type: array
+          maxItems: 64
+          items: { $ref: "#/components/schemas/MachinePath" }
+        push:
+          description: Not offered in this version. A new branch, pushed after the program ended.
+          type: object
+          required: [branch]
+          additionalProperties: false
+          properties:
+            branch: { type: string }
+
+    Actor:
+      description: As in the record contract, section 5.
+      type: object
+      required: [kind, vouched_by]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [person, key, program, system] }
+        id: { type: string, minLength: 1, maxLength: 512, x-aviary-text: caller }
+        vouched_by: { type: string, enum: [mac, cluster, odin] }
+        voucher_id: { type: string, minLength: 1, maxLength: 512 }
+    LogHead:
+      type: object
+      required: [seq, hash]
+      additionalProperties: false
+      properties:
+        seq: { type: integer, minimum: 1 }
+        hash: { $ref: "#/components/schemas/Digest" }
+    PolicyRef:
+      type: object
+      required: [id, version, source, sha384]
+      additionalProperties: false
+      properties:
+        id: { type: string }
+        version: { type: integer, minimum: 1 }
+        source: { type: string }
+        sha384: { $ref: "#/components/schemas/Digest" }
+    EndReason:
+      description: |
+        | Reason | State | Meaning |
+        |---|---|---|
+        | `exited` | `completed` | The program ended by itself, with any status or signal |
+        | `stopped` | `interrupted` | Somebody called `stopRun` |
+        | `time_limit` | `interrupted` | `run.maxMinutes` |
+        | `idle` | `interrupted` | A session nobody used. Its state is saved |
+        | `keeper_lost` | `interrupted` | A new keeper collected what was there |
+        | `not_supplied` | `failed` | Files or secrets did not come in time |
+        | `not_started` | `failed` | `failure` says why |
+        | `machine_lost` | `failed` | Work since the last collected result is lost |
+      type: string
+      enum: [exited, stopped, time_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
+    Run:
+      type: object
+      required: [id, state, state_since, created_at, created_by, program, interaction, life, level, max_minutes]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/RunId" }
+        title: { type: string, x-aviary-text: caller }
+        labels: { $ref: "#/components/schemas/Labels" }
+        state: { $ref: "#/components/schemas/RunState" }
+        state_since: { $ref: "#/components/schemas/Time" }
+        created_at: { $ref: "#/components/schemas/Time" }
+        started_at: { $ref: "#/components/schemas/Time" }
+        ended_at: { $ref: "#/components/schemas/Time" }
+        created_by: { $ref: "#/components/schemas/Actor" }
+        program: { $ref: "#/components/schemas/Program" }
+        interaction: { type: string, enum: [terminal, none] }
+        life: { type: string, enum: [task, session] }
+        level: { $ref: "#/components/schemas/Level" }
+        image:
+          type: object
+          required: [name, digest]
+          additionalProperties: false
+          properties:
+            name: { type: string }
+            digest: { type: string, pattern: "^sha256:[0-9a-f]{64}$" }
+        max_minutes:
+          description: The limit in force. `null` when there is none, or while the policy is not folded yet.
+          type: [integer, "null"]
+        idle_minutes: { type: integer }
+        resumes: { $ref: "#/components/schemas/RunId" }
+        waiting_for:
+          description: Only in `waiting`.
+          type: object
+          required: [inputs, secrets, until]
+          additionalProperties: false
+          properties:
+            inputs:
+              type: array
+              items: { $ref: "#/components/schemas/InputStatus" }
+            secrets:
+              type: array
+              items: { $ref: "#/components/schemas/SecretStatus" }
+            until: { $ref: "#/components/schemas/Time" }
+        cut_off:
+          description: Only in `cut_off`.
+          type: object
+          required: [reason]
+          additionalProperties: false
+          properties:
+            reason: { type: string, enum: [log_unavailable, body_quota] }
+        policies:
+          description: The policies the run was started under, from `running` on.
+          type: array
+          items: { $ref: "#/components/schemas/PolicyRef" }
+        end:
+          description: Only in an end state.
+          type: object
+          required: [reason]
+          additionalProperties: false
+          properties:
+            reason: { $ref: "#/components/schemas/EndReason" }
+            exit_status:
+              description: The program's status, or 128 and the number of the signal. The machine reported it.
+              type: integer
+              minimum: 0
+              maximum: 255
+            signal: { type: string }
+        failure:
+          description: Only in `failed`. The first three codes are those of an error and mean the same.
+          $ref: "#/components/schemas/Failure"
+        log:
+          type: object
+          required: [device_id, head]
+          additionalProperties: false
+          properties:
+            device_id: { type: string, format: uuid }
+            head: { $ref: "#/components/schemas/LogHead" }
+      allOf:
+        - if: { properties: { state: { const: waiting } } }
+          then: { required: [waiting_for] }
+          else: { properties: { waiting_for: false } }
+        - if: { properties: { state: { const: cut_off } } }
+          then: { required: [cut_off] }
+          else: { properties: { cut_off: false } }
+        - if: { properties: { state: { enum: [completed, failed, interrupted] } } }
+          then: { required: [end, ended_at] }
+          else: { properties: { end: false, ended_at: false } }
+        - if: { properties: { state: { const: failed } } }
+          then: { required: [failure] }
+          else: { properties: { failure: false } }
+    Failure:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code: { type: string, enum: [policy_refused, policy_conflict, not_offered, not_supplied, start_failed, machine_lost] }
+        message: { type: string }
+        details: { type: object }
+
+    ExecRequest:
+      oneOf:
+        - type: object
+          required: [kind, argv]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: exec }
+            argv: { $ref: "#/components/schemas/Argv" }
+            cwd: { $ref: "#/components/schemas/MachinePath" }
+            user: { $ref: "#/components/schemas/MachineUser" }
+            environment: { $ref: "#/components/schemas/Variables" }
+            stdin:
+              description: Whether the program gets an open input. Without it, its input is empty and closed.
+              type: boolean
+              default: false
+            terminal: { $ref: "#/components/schemas/TerminalSize" }
+            time_limit_seconds: { type: integer, minimum: 1, maximum: 86400 }
+        - type: object
+          description: The login shell of the user, always with a terminal.
+          required: [kind, terminal]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: shell }
+            cwd: { $ref: "#/components/schemas/MachinePath" }
+            user: { $ref: "#/components/schemas/MachineUser" }
+            environment: { $ref: "#/components/schemas/Variables" }
+            terminal: { $ref: "#/components/schemas/TerminalSize" }
+    MachineUser:
+      description: A user in the machine. Without it, the user of the program. `root` needs an access request, not this member.
+      type: string
+      pattern: "^(?!root$)[a-z_][a-z0-9_-]{0,31}$"
+    TerminalSize:
+      type: object
+      required: [columns, rows]
+      additionalProperties: false
+      properties:
+        columns: { type: integer, minimum: 1, maximum: 1000 }
+        rows: { type: integer, minimum: 1, maximum: 1000 }
+    Exec:
+      type: object
+      required: [id, kind, state, opened_at, opened_by]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ExecId" }
+        kind: { type: string, enum: [exec, shell] }
+        argv: { $ref: "#/components/schemas/Argv" }
+        cwd: { $ref: "#/components/schemas/MachinePath" }
+        user: { type: string }
+        state: { type: string, enum: [running, closed] }
+        opened_at: { $ref: "#/components/schemas/Time" }
+        opened_by: { $ref: "#/components/schemas/Actor" }
+        closed_at: { $ref: "#/components/schemas/Time" }
+        end: { $ref: "#/components/schemas/ExecEnd" }
+    ExecEnd:
+      description: >-
+        The same facts as the `closed` record. `exit_status`, `signal` and, with them, `reason` are what
+        the machine reported.
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason: { type: string, enum: [exited, signal, time_limit, stopped, run_ended, lost, not_started] }
+        exit_status: { type: integer, minimum: 0, maximum: 255 }
+        signal: { type: string }
+        stdout: { $ref: "#/components/schemas/StreamTotal" }
+        stderr: { $ref: "#/components/schemas/StreamTotal" }
+    StreamTotal:
+      type: object
+      required: [bytes]
+      additionalProperties: false
+      properties:
+        bytes: { type: integer, minimum: 0 }
+        digest: { $ref: "#/components/schemas/Digest" }
+
+    MovedFile:
+      type: object
+      required: [path, bytes, digest]
+      additionalProperties: false
+      properties:
+        path: { $ref: "#/components/schemas/MachinePath" }
+        files: { type: integer, minimum: 0 }
+        bytes: { type: integer, minimum: 0 }
+        digest: { $ref: "#/components/schemas/Digest" }
+    Control:
+      type: object
+      required: [control, value]
+      additionalProperties: false
+      properties:
+        control: { type: string, enum: [mode] }
+        value: { type: string, minLength: 1, maxLength: 256 }
+
+    AccessAnswer:
+      description: >-
+        `once` is for one use, `session` for the rest of this run. `project` is not here: a cluster keeps no
+        project file to write it to. A client that has one writes it there itself.
+      type: string
+      enum: [deny, once, session]
+    AccessRequest:
+      type: object
+      required: [id, kind, target, raised_at, expires_at, answers]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/AccessRequestId" }
+        kind: { type: string, enum: [host, port, root] }
+        target: { type: string, x-aviary-text: program }
+        reason:
+          description: What the program says it needs this for.
+          type: string
+          maxLength: 500
+          x-aviary-text: program
+        raised_at: { $ref: "#/components/schemas/Time" }
+        expires_at: { $ref: "#/components/schemas/Time" }
+        answers:
+          description: The answers this request takes, by its kind and by the policy.
+          type: array
+          items: { $ref: "#/components/schemas/AccessAnswer" }
+
+    EventPage:
+      type: object
+      required: [events, seals, next_after, head_seq]
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          items:
+            type: object
+            required: [seq, hash, record]
+            additionalProperties: false
+            properties:
+              seq: { type: integer, minimum: 1 }
+              hash: { $ref: "#/components/schemas/Digest" }
+              record: { type: string, maxLength: 32768, x-aviary-text: program }
+        seals:
+          description: Base64 of the canonical bytes of each seal whose `seq` is in this page.
+          type: array
+          items: { type: string, contentEncoding: base64 }
+        next_after:
+          description: "`after` for the next page. `null` when there is no more now."
+          type: [integer, "null"]
+        head_seq: { type: integer, minimum: 0 }
+    Result:
+      type: object
+      required: [run_id, complete, collected_at, from_machine, parts]
+      additionalProperties: false
+      properties:
+        run_id: { $ref: "#/components/schemas/RunId" }
+        complete:
+          description: False while the run lives, and when the end could not be collected whole.
+          type: boolean
+        collected_at: { $ref: "#/components/schemas/Time" }
+        from_machine: { type: boolean, const: true }
+        exit_status: { type: integer, minimum: 0, maximum: 255 }
+        is_error:
+          description: Only for an agent. It called its own result an error.
+          type: boolean
+        last_message:
+          description: Only for an agent with no terminal. Cut at 256 KiB.
+          type: string
+          maxLength: 262144
+          x-aviary-text: program
+        last_message_cut: { type: boolean }
+        error_output:
+          description: The last 2 KiB of the error output, when the program failed without a message.
+          type: string
+          maxLength: 2048
+          x-aviary-text: program
+        refused_tool_calls: { type: integer, minimum: 0 }
+        parts:
+          description: What `getResultPart` gives.
+          type: array
+          items:
+            type: object
+            required: [part, bytes, digest]
+            additionalProperties: false
+            properties:
+              part: { $ref: "#/components/schemas/ResultPartName" }
+              bytes: { type: integer, minimum: 0 }
+              digest: { $ref: "#/components/schemas/Digest" }
+              changed: { type: integer, minimum: 0 }
+              deleted: { type: integer, minimum: 0 }
+    Verdict:
+      type: object
+      required: [run_id, valid, ended, checked_at, events, lost, faults, key_ids]
+      additionalProperties: false
+      properties:
+        run_id: { $ref: "#/components/schemas/RunId" }
+        valid: { type: boolean }
+        ended:
+          description: Whether the log has an end marker.
+          type: boolean
+        closed_by_core:
+          description: There and true when the core wrote the end on the word of the cluster, and no keeper of the run did.
+          type: boolean
+        checked_at: { $ref: "#/components/schemas/Time" }
+        events: { type: integer, minimum: 0 }
+        lost:
+          description: How many `loss` records there are. A loss is reported and is no fault.
+          type: integer
+          minimum: 0
+        faults:
+          type: array
+          items:
+            type: object
+            required: [kind, count]
+            additionalProperties: false
+            properties:
+              kind: { type: string }
+              detail: { type: string, x-aviary-text: program }
+              seq: { type: integer }
+              count: { type: integer, minimum: 1 }
+        key_ids:
+          description: Compare them with the fingerprint you pinned.
+          type: array
+          items: { $ref: "#/components/schemas/Digest" }
+
+    Place:
+      type: object
+      required: [name, api_version, levels, default_level, images, agents, lives, interactions, sizes, live_settings, features, limits, seal_key_ids]
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        api_version: { type: string, const: v1alpha1 }
+        engine_version: { type: string }
+        levels:
+          type: array
+          items: { $ref: "#/components/schemas/Level" }
+        default_level:
+          description: "`null` when the place has no `vm`. Then a run must name its level."
+          oneOf:
+            - { type: string, const: vm }
+            - { type: "null" }
+        images:
+          type: array
+          items:
+            type: object
+            required: [name, architectures]
+            additionalProperties: false
+            properties:
+              name: { type: string }
+              architectures: { type: array, items: { type: string, enum: [arm64, amd64] } }
+        agents:
+          type: array
+          items: { type: string }
+        lives:
+          type: array
+          items: { type: string, enum: [task, session] }
+        interactions:
+          type: array
+          items: { type: string, enum: [terminal, none] }
+        sizes:
+          description: The most a run can ask for with `run.vm.cpus` and `run.vm.memory`.
+          type: object
+          required: [max_cpus, max_memory]
+          additionalProperties: false
+          properties:
+            max_cpus: { type: integer, minimum: 1 }
+            max_memory: { type: string, pattern: "^[0-9]+ ?(MB|GB)$" }
+        live_settings:
+          description: The keys that `changeSettings` takes.
+          type: array
+          items: { type: string }
+        features:
+          description: What this file specifies and a place may lack.
+          type: object
+          required: [notify, network_rules, push, resume, clone, containers]
+          additionalProperties:
+            $ref: "#/components/schemas/Offer"
+        limits:
+          type: object
+          required: [runs_at_once, execs_at_once, streams_per_run, output_buffer_bytes, part_bytes, archive_bytes, unpacked_bytes, file_bytes, idle_minutes, result_days]
+          additionalProperties: false
+          properties:
+            runs_at_once: { type: integer, minimum: 1 }
+            execs_at_once: { type: integer, minimum: 1 }
+            streams_per_run: { type: integer, minimum: 1 }
+            output_buffer_bytes: { type: integer, minimum: 65536 }
+            part_bytes: { type: integer, minimum: 1048576 }
+            archive_bytes: { type: integer, minimum: 1 }
+            unpacked_bytes: { type: integer, minimum: 1 }
+            file_bytes: { type: integer, minimum: 1 }
+            idle_minutes: { type: integer, minimum: 1, maximum: 1440 }
+            result_days: { type: integer, minimum: 1 }
+        seal_key_ids:
+          description: >-
+            For a person to compare. A client pins them when a place is configured and never takes a new
+            one from this answer.
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Digest" }
+    Offer:
+      type: object
+      required: [offered]
+      additionalProperties: false
+      properties:
+        offered: { type: boolean }
+        reason: { type: string }
+      if: { properties: { offered: { const: false } } }
+      then: { required: [reason] }
+
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          additionalProperties: false
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message:
+              description: Plain words for a person. It can change; a program looks at `code`.
+              type: string
+            request_id: { $ref: "#/components/schemas/RequestId" }
+            details: { type: object }
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - invalid_access
+        - forbidden
+        - policy_refused
+        - run_not_found
+        - not_found
+        - idempotency_conflict
+        - wrong_state
+        - wrong_position
+        - limit_not_longer
+        - already_answered
+        - log_faulty
+        - run_removed
+        - content_expired
+        - too_large
+        - position_out_of_range
+        - not_offered
+        - policy_conflict
+        - digest_mismatch
+        - secret_unreadable
+        - rate_limited
+        - limit_reached
+        - internal_error
+        - unavailable
+        - log_unavailable
+
+    # The data of the text frames and of the server-sent events. `streams.md` says when each comes.
+    AttachedFrame:
+      type: object
+      required: [exec_id, terminal, input, terminal_filter, stdin_position, stdout_position]
+      additionalProperties: false
+      properties:
+        exec_id: { $ref: "#/components/schemas/ExecId" }
+        terminal: { type: boolean }
+        input:
+          description: Whether this stream takes input.
+          type: boolean
+        terminal_filter:
+          description: The policy key `security.terminalFilter`. When true, whoever shows the output filters it.
+          type: boolean
+        stdin_position: { type: integer, minimum: 0 }
+        stdout_position: { type: integer, minimum: 0 }
+        stderr_position: { type: integer, minimum: 0 }
+    StateEvent:
+      type: object
+      required: [state, since]
+      additionalProperties: false
+      properties:
+        state: { $ref: "#/components/schemas/RunState" }
+        since: { $ref: "#/components/schemas/Time" }

@@ -1,0 +1,64 @@
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o main.o main.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s10.o s10.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s11.o s11.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s12.o s12.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s13.o s13.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s14.o s14.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s15.o s15.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s16.o s16.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s17.o s17.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s18.o s18.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s19.o s19.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s1.o s1.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s20.o s20.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s21.o s21.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s22.o s22.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s23.o s23.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s24.o s24.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s25.o s25.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s26.o s26.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s27.o s27.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s28.o s28.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s29.o s29.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s2.o s2.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s30.o s30.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s31.o s31.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s32.o s32.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s33.o s33.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s34.o s34.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s35.o s35.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s36.o s36.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s37.o s37.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s38.o s38.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s39.o s39.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s3.o s3.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s40.o s40.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s41.o s41.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s42.o s42.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s4.o s4.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s5.o s5.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s6.o s6.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s7.o s7.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s8.o s8.c
+cc -Wall -Wextra -O2 -Iinclude -DVERSION=\"1.0\" -c -o s9.o s9.c
+--- stderr ---
+s41.c: In function ‘g’:
+s41.c:1:11: warning: unused parameter ‘unused’ [-Wunused-parameter]
+    1 | int g(int unused){ int x; return x; }
+      |       ~~~~^~~~~~
+s41.c:1:34: warning: ‘x’ is used uninitialized [-Wuninitialized]
+    1 | int g(int unused){ int x; return x; }
+      |                                  ^
+s41.c:1:24: note: ‘x’ was declared here
+    1 | int g(int unused){ int x; return x; }
+      |                        ^
+s42.c: In function ‘h’:
+s42.c:1:21: error: ‘missing’ undeclared (first use in this function)
+    1 | int h(void){ return missing; }
+      |                     ^~~~~~~
+s42.c:1:21: note: each undeclared identifier is reported only once for each function it appears in
+s42.c:1:30: warning: control reaches end of non-void function [-Wreturn-type]
+    1 | int h(void){ return missing; }
+      |                              ^
+make: *** [Makefile:5: s42.o] Error 1
+make: Target 'app' not remade because of errors.

@@ -1,0 +1,34 @@
+
+running 83 tests
+[... 4 lines left out]
+test more::unwraps ... FAILED
+[... 2 lines left out]
+test more::total_wrong ... FAILED
+[... 75 lines left out]
+
+failures:
+
+---- more::unwraps stdout ----
+
+thread 'more::unwraps' (4752) panicked at src/lib.rs:86:52:
+called `Option::unwrap()` on a `None` value
+
+---- more::total_wrong stdout ----
+captured by the harness
+
+thread 'more::total_wrong' (4751) panicked at src/lib.rs:85:64:
+assertion `left == right` failed: the total must be six
+  left: 5
+ right: 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+failures:
+    more::total_wrong
+    more::unwraps
+
+test result: FAILED. 80 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+[... 1 line left out]
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src/lib.rs (target/debug/build/crp/1fa5c0a9a2c5abd5/out/crp-1fa5c0a9a2c5abd5)
+error: test failed, to rerun pass `--lib`

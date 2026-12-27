@@ -1,0 +1,8 @@
+{
+ "cases": [
+  {"answer":["run.keepRunning","run.ports","vm.standbyIdleSeconds"],"name":"cluster-names-them","place":"cluster","policy":"schema: 1\nkind: Policy\nid: acme\nversion: 3\nforce:\n  run: {profile: strict, keepRunning: false, ports: [], env: {TZ: UTC}}\n  vm: {standbyIdleSeconds: 60}\n  mcp: {servers: {jira: {way: \"off\"}}}\ndefaults: {run: {restart: never}}\nallow: {features.browser: [false]}\n","what":"Forced keys of a Mac on a cluster; preset and limited ones are not named"},
+  {"answer":[],"name":"mac-names-none","place":"mac","policy":"schema: 1\nkind: Policy\nid: acme\nversion: 3\nforce:\n  run: {profile: strict, keepRunning: false, ports: [], env: {TZ: UTC}}\n  vm: {standbyIdleSeconds: 60}\n  mcp: {servers: {jira: {way: \"off\"}}}\ndefaults: {run: {restart: never}}\nallow: {features.browser: [false]}\n","what":"Every key of today has a meaning on a Mac"},
+  {"answer":[],"name":"nothing-forced","place":"cluster","policy":"schema: 1\nkind: Policy\nid: acme\nversion: 3\nallow: {features.browser: [false]}\n","what":"No key is forced"},
+  {"answer":[],"name":"both-places","place":"cluster","policy":"schema: 1\nkind: Policy\nid: acme\nversion: 3\nforce: {run: {network: {mode: blocked}}, failClosed: true}\n","what":"Keys of both places are never named"}
+ ]
+}

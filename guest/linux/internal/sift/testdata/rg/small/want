@@ -1,0 +1,1 @@
+pyf/tests/test_broken.py:    logging.getLogger("shop").warning("low stock")

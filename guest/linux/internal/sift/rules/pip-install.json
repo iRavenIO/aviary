@@ -1,0 +1,12 @@
+{
+  "name": "pip-install",
+  "family": "build",
+  "match": [{ "program": "pip", "sub": "install" }, { "program": "pip3", "sub": "install" }],
+  "off": ["--report", "-h", "--help"],
+  "dropLines": [
+    "^Collecting ", "^\\s*Downloading ", "^\\s*Using cached ", "^\\s*━",
+    "^Requirement already satisfied: .* \\(from ",
+    "^\\s+(Attempting uninstall: |Uninstalling |Successfully uninstalled )"
+  ],
+  "always": ["^Successfully installed ", "^Requirement already satisfied: .* in [^ ]+ \\([0-9][^)]*\\)$", "^ERROR: "]
+}

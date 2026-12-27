@@ -1,0 +1,17 @@
+# adr
+
+Architecture decision records: one decision per file.
+Numbers 0001 to 0007 have no file.
+
+## What is here
+
+| ADR | Decision | State |
+|---|---|---|
+| [0008](0008-openpgp-library.md) | An OpenPGP library for the image check | accepted |
+| [0009](0009-agent-browser-cookies-in-gateway.md) | Browser cookies stay in the gateway | accepted |
+| [0010](0010-local-log-record-format.md) | Record format of the local log | accepted |
+| [0011](0011-policy-document.md) | The policy document | accepted |
+| [0012](0012-sift-rules.md) | The rules of Sift | accepted |
+| [0013](0013-aviary-on-a-cluster.md) | Aviary on Kubernetes | accepted, built as a preview |
+| [0014](0014-policy-merge.md) | Several policies for one run | accepted |
+| [0015](0015-policy-from-the-server.md) | A policy from the server | accepted |

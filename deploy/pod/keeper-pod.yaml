@@ -1,0 +1,108 @@
+# The keeper of one run: the program that drives it and the three helpers of the gateway. The containers
+# share nothing but one folder for each pair that may talk (gateway/internal/pairsock).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: keeper
+  namespace: aviary-run-example
+  labels:
+    aviary.iraven.io/part: keeper
+spec:
+  restartPolicy: Never # a part that starts twice has lost its state, and the run ends
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 90000
+  # The keeper ends the program, takes the last records and writes the end in this time.
+  # KeeperGrace of go/run: the files of the run come out of the machine and go to the core in it as well.
+  terminationGracePeriodSeconds: 1200
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: keeper
+      image: harbor.example.com/aviary/keeper@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command: [/usr/local/bin/aviary-keeper]
+      args: [run, --file, /etc/aviary/run.json, --message, /dev/termination-log]
+      env:
+        - name: POD_IP
+          valueFrom: { fieldRef: { fieldPath: status.podIP } }
+      ports:
+        - { name: link, containerPort: 7443 }
+        - { name: wall, containerPort: 7444 } # nothing may reach it: it proves wall 3
+        - { name: reports, containerPort: 7445 } # of the probe
+        - { name: session, containerPort: 8443 } # for the core alone
+      startupProbe: { exec: { command: [/usr/local/bin/aviary-keeper, health, started] }, periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 360 }
+      readinessProbe: { exec: { command: [/usr/local/bin/aviary-keeper, health, ready] }, periodSeconds: 5, timeoutSeconds: 5 }
+      securityContext: &closed
+        runAsUser: 10000
+        runAsGroup: 10000
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi }
+        limits: { cpu: "1", memory: 256Mi, ephemeral-storage: 1Gi }
+      volumeMounts:
+        - { name: run, mountPath: /etc/aviary, readOnly: true }
+        - { name: data, mountPath: /var/lib/aviary }
+        - { name: keeper-netstack, mountPath: /pairs/keeper-netstack }
+        - { name: keeper-proxy, mountPath: /pairs/keeper-proxy }
+        - { name: keeper-injector, mountPath: /pairs/keeper-injector }
+    - name: netstack
+      image: harbor.example.com/aviary/keeper@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command: [/usr/local/bin/av-netstack]
+      args: [--pair-dir, /pairs, --keeper-uid, "10000", --proxy-uid, "10002", --mac, "02:a7:1c:00:00:01"]
+      securityContext:
+        <<: *closed
+        runAsUser: 10001
+        runAsGroup: 10001
+      resources: &helper
+        requests: { cpu: 50m, memory: 64Mi, ephemeral-storage: 16Mi }
+        limits: { cpu: "1", memory: 256Mi, ephemeral-storage: 64Mi }
+      volumeMounts:
+        - { name: keeper-netstack, mountPath: /pairs/keeper-netstack }
+        - { name: netstack-proxy, mountPath: /pairs/netstack-proxy }
+    - name: proxy
+      image: harbor.example.com/aviary/keeper@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command: [/usr/local/bin/av-proxy]
+      args: [--pair-dir, /pairs, --keeper-uid, "10000", --netstack-uid, "10001", --injector-uid, "10003",
+             --rules, /usr/local/share/aviary/rules, --run-id, run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E]
+      securityContext:
+        <<: *closed
+        runAsUser: 10002
+        runAsGroup: 10002
+      resources: *helper
+      volumeMounts:
+        - { name: keeper-proxy, mountPath: /pairs/keeper-proxy }
+        - { name: netstack-proxy, mountPath: /pairs/netstack-proxy }
+        - { name: proxy-injector, mountPath: /pairs/proxy-injector }
+    - name: injector
+      image: harbor.example.com/aviary/keeper@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command: [/usr/local/bin/av-injector]
+      args: [--pair-dir, /pairs, --keeper-uid, "10000", --proxy-uid, "10002", --run-id, run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E]
+      securityContext:
+        <<: *closed
+        runAsUser: 10003
+        runAsGroup: 10003
+      resources: *helper
+      volumeMounts:
+        - { name: keeper-injector, mountPath: /pairs/keeper-injector }
+        - { name: proxy-injector, mountPath: /pairs/proxy-injector }
+  volumes:
+    # run.json (see run.example.json), and the keeper's key for the link. The keeper is no root and the files
+    # belong to root, so everybody in that one container may read them. No other container has the mount.
+    - name: run
+      secret: { secretName: keeper-run, defaultMode: 0444 }
+    - name: data
+      emptyDir: { sizeLimit: 1Gi }
+    - name: keeper-netstack
+      emptyDir: &pair { medium: Memory, sizeLimit: 1Mi }
+    - name: keeper-proxy
+      emptyDir: *pair
+    - name: keeper-injector
+      emptyDir: *pair
+    - name: netstack-proxy
+      emptyDir: *pair
+    - name: proxy-injector
+      emptyDir: *pair

@@ -1,0 +1,17 @@
+{
+  "name": "ruff",
+  "family": "build",
+  "match": [{ "program": "ruff", "sub": "check" }, { "program": "ruff", "sub": "format" }],
+  "off": [
+    "--output-format", "--output-file", "-o", "--fix", "--fix-only", "--diff", "--watch", "-w",
+    "--statistics", "--show-files", "--show-fixes", "--show-settings", "--add-noqa", "-h", "--help"
+  ],
+  "dropLines": [
+    "^ *\\|",
+    "^ *[0-9]+ +\\|",
+    "^ *([0-9]+ +)?[-+]( |$)",
+    "^-{10,}$",
+    "^$"
+  ],
+  "always": ["^Found [0-9]+ errors?\\b", "^[0-9]+ files? would be reformatted"]
+}

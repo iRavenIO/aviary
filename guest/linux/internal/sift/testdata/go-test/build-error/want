@@ -1,0 +1,10 @@
+ok  	example.test/shop/a	0.014s
+ok  	example.test/shop/b	0.005s
+?   	example.test/shop/cmd	[no test files]
+FAIL	example.test/shop/d [build failed]
+ok  	example.test/shop/c	0.005s
+FAIL
+--- stderr ---
+# example.test/shop/d [example.test/shop/d.test]
+d/bad.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+d/bad.go:3:14: undefined: missing

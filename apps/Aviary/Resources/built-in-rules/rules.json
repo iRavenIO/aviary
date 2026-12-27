@@ -1,0 +1,103 @@
+{
+  "anthropic-messages": [
+    {
+      "id": "anthropic-messages",
+      "protocol": "http",
+      "host": "api.anthropic.com",
+      "port": 443,
+      "methods": ["POST"],
+      "paths": ["/v1/messages"],
+      "credential": "anthropic",
+      "maxRequestBytes": 33554432,
+      "websocket": false,
+      "schema": "anthropic-messages",
+      "decoder": "anthropic-messages"
+    },
+    {
+      "id": "anthropic-count-tokens",
+      "protocol": "http",
+      "host": "api.anthropic.com",
+      "port": 443,
+      "methods": ["POST"],
+      "paths": ["/v1/messages/count_tokens"],
+      "credential": "anthropic",
+      "maxRequestBytes": 33554432,
+      "websocket": false,
+      "schema": "anthropic-count-tokens"
+    },
+    {
+      "id": "anthropic-settings",
+      "protocol": "http",
+      "host": "api.anthropic.com",
+      "port": 443,
+      "methods": ["GET"],
+      "paths": ["/api/claude_code/settings"],
+      "credential": "anthropic",
+      "maxRequestBytes": 0,
+      "websocket": false
+    },
+    {
+      "id": "anthropic-policy-limits",
+      "protocol": "http",
+      "host": "api.anthropic.com",
+      "port": 443,
+      "methods": ["GET"],
+      "paths": ["/api/claude_code/policy_limits"],
+      "credential": "anthropic",
+      "maxRequestBytes": 0,
+      "websocket": false
+    }
+  ],
+  "openai-responses": [
+    {
+      "id": "openai-responses",
+      "protocol": "http",
+      "host": "api.openai.com",
+      "port": 443,
+      "methods": ["POST"],
+      "paths": ["/v1/responses"],
+      "credential": "openai",
+      "maxRequestBytes": 33554432,
+      "websocket": false,
+      "schema": "openai-responses",
+      "decoder": "openai-responses"
+    }
+  ],
+  "openai-chatgpt": [
+    {
+      "id": "openai-chatgpt",
+      "protocol": "http",
+      "host": "chatgpt.com",
+      "port": 443,
+      "methods": ["POST"],
+      "paths": ["/backend-api/codex/responses"],
+      "credential": "openai-chatgpt",
+      "maxRequestBytes": 33554432,
+      "websocket": false,
+      "schema": "openai-chatgpt",
+      "decoder": "openai-responses"
+    },
+    {
+      "id": "openai-chatgpt-models",
+      "protocol": "http",
+      "host": "chatgpt.com",
+      "port": 443,
+      "methods": ["GET"],
+      "paths": ["/backend-api/codex/models"],
+      "credential": "openai-chatgpt",
+      "maxRequestBytes": 0,
+      "websocket": false
+    },
+    {
+      "id": "openai-chatgpt-accounts",
+      "protocol": "http",
+      "host": "chatgpt.com",
+      "port": 443,
+      "methods": ["GET"],
+      "paths": ["/backend-api/wham/accounts/check"],
+      "credential": "openai-chatgpt",
+      "maxRequestBytes": 0,
+      "websocket": false
+    }
+  ]
+}

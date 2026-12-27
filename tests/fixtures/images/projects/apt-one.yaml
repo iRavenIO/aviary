@@ -1,0 +1,14 @@
+# Integration fixture: rebuild-timing, the image before one apt package is added.
+# The rebuild after adding one apt package takes at most 3 minutes.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  packages:
+    apt:
+      - tree
+  verify:
+    - tree --version

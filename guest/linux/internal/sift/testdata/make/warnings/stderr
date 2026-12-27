@@ -1,0 +1,10 @@
+s41.c: In function ‘g’:
+s41.c:1:11: warning: unused parameter ‘unused’ [-Wunused-parameter]
+    1 | int g(int unused){ int x; return x; }
+      |       ~~~~^~~~~~
+s41.c:1:34: warning: ‘x’ is used uninitialized [-Wuninitialized]
+    1 | int g(int unused){ int x; return x; }
+      |                                  ^
+s41.c:1:24: note: ‘x’ was declared here
+    1 | int g(int unused){ int x; return x; }
+      |                        ^

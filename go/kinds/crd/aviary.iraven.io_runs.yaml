@@ -1,0 +1,776 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: runs.aviary.iraven.io
+spec:
+  group: aviary.iraven.io
+  names:
+    categories:
+    - aviary
+    kind: Run
+    listKind: RunList
+    plural: runs
+    singular: run
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .status.level
+      name: Level
+      type: string
+    - jsonPath: .status.id
+      name: Id
+      type: string
+    - jsonPath: .spec.createdBy
+      name: By
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Run asks for one run. Its request never changes after it was
+          created.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RunSpec is the request.
+            properties:
+              createdBy:
+                description: |-
+                  CreatedBy is the name of whoever creates the object, as the API server knows it. A client writes its
+                  own name here, and the admission part refuses any other.
+                maxLength: 512
+                minLength: 1
+                type: string
+              idleMinutes:
+                format: int32
+                maximum: 1440
+                minimum: 1
+                type: integer
+              image:
+                description: Image is the name of an image that the ClusterPolicy
+                  lists.
+                maxLength: 128
+                pattern: ^[a-z0-9][a-z0-9._-]{0,127}$
+                type: string
+              inputs:
+                description: Inputs are what the run waits for before it starts.
+                properties:
+                  environment:
+                    description: TextInput is a text that the client sends, or one
+                      in a Kubernetes Secret beside the Run.
+                    properties:
+                      bytes:
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      digest:
+                        description: Digest is a SHA-384 as the record contract writes
+                          it.
+                        maxLength: 103
+                        pattern: ^sha384:[0-9a-f]{96}$
+                        type: string
+                      kubernetesSecret:
+                        description: |-
+                          SecretKey names one value in a Kubernetes Secret in the namespace of the Run. Whoever creates the Run
+                          must have the right to read that Secret, and the Secret must allow the use (see AllowLabel).
+                        properties:
+                          key:
+                            maxLength: 253
+                            pattern: ^[-._A-Za-z0-9]{1,253}$
+                            type: string
+                          name:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: either bytes and digest, or kubernetesSecret
+                      rule: 'has(self.kubernetesSecret) ? !has(self.bytes) && !has(self.digest)
+                        : has(self.bytes) && has(self.digest)'
+                  files:
+                    description: Files fill the workspace. Without them it is empty.
+                    properties:
+                      bytes:
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      commit:
+                        description: Commit is the full name of the commit that must
+                          be there. Another one fails the run.
+                        maxLength: 64
+                        pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+                        type: string
+                      depth:
+                        description: 'Depth is how many commits of the history come.
+                          0 and none: all.'
+                        format: int32
+                        maximum: 1000
+                        minimum: 0
+                        type: integer
+                      digest:
+                        description: Digest is a SHA-384 as the record contract writes
+                          it.
+                        maxLength: 103
+                        pattern: ^sha384:[0-9a-f]{96}$
+                        type: string
+                      exclude:
+                        description: Exclude are patterns of files that often hold
+                          secrets, beside the built-in ones.
+                        items:
+                          maxLength: 200
+                          minLength: 1
+                          pattern: ^[^\x00-\x1f\x7f]+$
+                          type: string
+                        maxItems: 100
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      kind:
+                        enum:
+                        - archive
+                        - git
+                        type: string
+                      kubernetesSecret:
+                        description: |-
+                          KubernetesSecret holds `name:token` for a private repository. The Secret has to allow the host of the
+                          address. The gateway adds it to the requests of the clone, and the machine never sees it.
+                        properties:
+                          key:
+                            maxLength: 253
+                            pattern: ^[-._A-Za-z0-9]{1,253}$
+                            type: string
+                          name:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                      ref:
+                        description: Ref is a branch, a tag or a commit.
+                        maxLength: 255
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$
+                        type: string
+                      url:
+                        maxLength: 2048
+                        pattern: ^https://[^/@?#\s]+/[^@?#\s]+$
+                        type: string
+                    required:
+                    - kind
+                    type: object
+                    x-kubernetes-validations:
+                    - message: an archive has bytes and digest; git has url and may
+                        have ref and kubernetesSecret
+                      rule: 'self.kind == ''archive'' ? has(self.bytes) && has(self.digest)
+                        && !has(self.url) && !has(self.ref) && !has(self.kubernetesSecret)
+                        : has(self.url) && !has(self.bytes) && !has(self.digest)'
+                    - message: commit, depth and exclude belong to a clone
+                      rule: self.kind == 'git' || !has(self.commit) && !has(self.depth)
+                        && !has(self.exclude)
+                  prompt:
+                    description: TextInput is a text that the client sends, or one
+                      in a Kubernetes Secret beside the Run.
+                    properties:
+                      bytes:
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      digest:
+                        description: Digest is a SHA-384 as the record contract writes
+                          it.
+                        maxLength: 103
+                        pattern: ^sha384:[0-9a-f]{96}$
+                        type: string
+                      kubernetesSecret:
+                        description: |-
+                          SecretKey names one value in a Kubernetes Secret in the namespace of the Run. Whoever creates the Run
+                          must have the right to read that Secret, and the Secret must allow the use (see AllowLabel).
+                        properties:
+                          key:
+                            maxLength: 253
+                            pattern: ^[-._A-Za-z0-9]{1,253}$
+                            type: string
+                          name:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: either bytes and digest, or kubernetesSecret
+                      rule: 'has(self.kubernetesSecret) ? !has(self.bytes) && !has(self.digest)
+                        : has(self.bytes) && has(self.digest)'
+                type: object
+              interaction:
+                description: Interaction is `terminal`, or `none` when nobody is there
+                  and nobody is asked.
+                enum:
+                - terminal
+                - none
+                type: string
+              labels:
+                additionalProperties:
+                  description: LabelValue is the value of a label of a run.
+                  maxLength: 63
+                  pattern: ^([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$
+                  type: string
+                description: Labels are shown to everybody who can list the run. They
+                  are not the labels of the object.
+                maxProperties: 16
+                type: object
+                x-kubernetes-validations:
+                - message: a label has up to 63 small letters, digits, `-`, `_` and
+                    `.`
+                  rule: self.all(k, k.matches('^[a-z0-9]([-a-z0-9_.]{0,61}[a-z0-9])?$'))
+              level:
+                description: Level is what the run must have. Without it, `vm`. A
+                  level that the cluster lacks refuses the run.
+                enum:
+                - vm
+                - sandbox
+                - container
+                type: string
+              life:
+                description: Life is `task`, which ends with its program, or `session`.
+                enum:
+                - task
+                - session
+                type: string
+              policy:
+                description: Policy is the policy of the client, for example of a
+                  Mac. It can only tighten.
+                properties:
+                  document:
+                    description: |-
+                      Document is shorter than what the run API allows (1 MiB): an object of the cluster cannot be larger
+                      than that, and a character can be four bytes.
+                    maxLength: 262144
+                    minLength: 1
+                    type: string
+                  sha384:
+                    description: Digest is a SHA-384 as the record contract writes
+                      it.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                required:
+                - document
+                - sha384
+                type: object
+              program:
+                description: Program is a command, or an agent with its definition.
+                properties:
+                  agent:
+                    description: Agent is the id of an agent's definition.
+                    maxLength: 63
+                    pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                    type: string
+                  argv:
+                    description: Argv is the program and its arguments. No shell reads
+                      them. They are recorded in full, so never a secret.
+                    items:
+                      description: Argument is one argument of a command.
+                      maxLength: 131072
+                      pattern: ^[^\x00]*$
+                      type: string
+                    maxItems: 4096
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  cwd:
+                    description: MachinePath is an absolute path in the machine of
+                      the run.
+                    maxLength: 4096
+                    pattern: ^/[^\x00]*$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: no part of a path is `..`
+                      rule: '!self.matches(''/[.][.](/|$)'')'
+                  kind:
+                    enum:
+                    - command
+                    - agent
+                    type: string
+                required:
+                - kind
+                type: object
+                x-kubernetes-validations:
+                - message: a command has argv and may have cwd; an agent has only
+                    agent
+                  rule: 'self.kind == ''command'' ? has(self.argv) && !has(self.agent)
+                    : has(self.agent) && !has(self.argv) && !has(self.cwd)'
+              requestDigest:
+                description: |-
+                  RequestDigest is `sha384:` and the hex of the SHA-384 of the exact bytes of the body of createRun. The core signs
+                  it with the keys of the run, so a client that seals a secret sees that the run is its own. A Run that was not
+                  made for createRun has none, and no client seals anything to it.
+                maxLength: 103
+                pattern: ^sha384:[0-9a-f]{96}$
+                type: string
+              results:
+                description: ResultRequest says what is collected at the end.
+                properties:
+                  changes:
+                    description: Changes asks for the changed files and a patch. Without
+                      it, true when the run has files.
+                    type: boolean
+                  outputs:
+                    items:
+                      description: MachinePath is an absolute path in the machine
+                        of the run.
+                      maxLength: 4096
+                      pattern: ^/[^\x00]*$
+                      type: string
+                      x-kubernetes-validations:
+                      - message: no part of a path is `..`
+                        rule: '!self.matches(''/[.][.](/|$)'')'
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
+              resumes:
+                description: Resumes is an ended run whose saved state this one goes
+                  on from.
+                maxLength: 30
+                pattern: ^run_[0-7][0-9A-HJKMNP-TV-Z]{25}$
+                type: string
+              secrets:
+                items:
+                  description: SecretRequest names a secret and where it may go.
+                  properties:
+                    name:
+                      maxLength: 63
+                      pattern: ^[a-z][a-z0-9-]{0,62}$
+                      type: string
+                    source:
+                      description: Source is where the value is. Without it the client
+                        sends the value, sealed to the run.
+                      properties:
+                        kubernetesSecret:
+                          description: |-
+                            SecretKey names one value in a Kubernetes Secret in the namespace of the Run. Whoever creates the Run
+                            must have the right to read that Secret, and the Secret must allow the use (see AllowLabel).
+                          properties:
+                            key:
+                              maxLength: 253
+                              pattern: ^[-._A-Za-z0-9]{1,253}$
+                              type: string
+                            name:
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$
+                              type: string
+                          required:
+                          - key
+                          - name
+                          type: object
+                      required:
+                      - kubernetesSecret
+                      type: object
+                    use:
+                      description: SecretUse is a slot of an agent's definition, or
+                        a header for named hosts.
+                      properties:
+                        choice:
+                          maxLength: 63
+                          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                          type: string
+                        format:
+                          description: Format holds `{secret}` where the value goes,
+                            for example `Bearer {secret}`.
+                          maxLength: 128
+                          pattern: ^[^\r\n{}]*\{secret\}[^\r\n{}]*$
+                          type: string
+                        header:
+                          maxLength: 64
+                          pattern: ^[a-z0-9-]{1,64}$
+                          type: string
+                        hosts:
+                          description: Hosts are whole names. A pattern is refused.
+                          items:
+                            description: Host is the whole name of a host, in small
+                              letters.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$
+                            type: string
+                          maxItems: 32
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-type: set
+                        slot:
+                          maxLength: 63
+                          pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                          type: string
+                        variable:
+                          description: Variable is a variable of the program that
+                            gets a placeholder, never the value.
+                          maxLength: 128
+                          pattern: ^[A-Za-z_][A-Za-z0-9_]{0,127}$
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: either slot and choice, or hosts and header
+                        rule: 'has(self.slot) ? has(self.choice) && !has(self.hosts)
+                          && !has(self.header) && !has(self.format) && !has(self.variable)
+                          : has(self.hosts) && has(self.header) && !has(self.choice)'
+                  required:
+                  - name
+                  - use
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              settings:
+                additionalProperties:
+                  x-kubernetes-preserve-unknown-fields: true
+                description: Settings are keys of the policy contract, written with
+                  dots, and their values. The keeper checks them.
+                maxProperties: 256
+                type: object
+              stop:
+                description: |-
+                  Stop takes the run back before it begins. It is the one thing that changes after the creation, and only to true. The
+                  operator then ends the run as `stopped`, and the object stays for a day like any other, so a repeat of the request
+                  finds it.
+                type: boolean
+              title:
+                maxLength: 200
+                type: string
+            required:
+            - createdBy
+            - interaction
+            - life
+            - program
+            type: object
+            x-kubernetes-validations:
+            - message: the request of a run cannot be changed; create another run
+              rule: self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop)
+                || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction
+                == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest)
+                == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest
+                == oldSelf.requestDigest) && has(self.title) == has(oldSelf.title)
+                && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes)
+                == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes
+                == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) &&
+                (!has(self.level) || self.level == oldSelf.level) && has(self.image)
+                == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image)
+                && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes)
+                || self.resumes == oldSelf.resumes))
+            - message: an agent with nobody there needs a prompt and is a task
+              rule: '!(self.program.kind == ''agent'' && self.interaction == ''none'')
+                || (self.life == ''task'' && has(self.inputs) && has(self.inputs.prompt))'
+            - message: a command takes no prompt
+              rule: self.program.kind != 'command' || !has(self.inputs) || !has(self.inputs.prompt)
+            - message: only a session has an idle time
+              rule: self.life == 'session' || !has(self.idleMinutes)
+          status:
+            description: RunStatus is what the operator knows. Only the operator can
+              write it.
+            properties:
+              conditions:
+                description: |-
+                  Conditions says what is still left to do. NamespaceRemoved is false while the namespace of a run that
+                  is over has to stay. LogWhole is false when the keeper could not keep the whole log. KeeperCanStart is false, with
+                  the reason, while no keeper can start.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              end:
+                description: RunEnd says how a run ended.
+                properties:
+                  exitStatus:
+                    description: ExitStatus is what the machine reported.
+                    format: int32
+                    maximum: 255
+                    minimum: 0
+                    type: integer
+                  reason:
+                    description: EndReason says why a run ended. The words are those
+                      of the run API.
+                    enum:
+                    - exited
+                    - stopped
+                    - time_limit
+                    - idle
+                    - keeper_lost
+                    - not_supplied
+                    - not_started
+                    - machine_lost
+                    type: string
+                  signal:
+                    maxLength: 32
+                    type: string
+                required:
+                - reason
+                type: object
+              endedAt:
+                format: date-time
+                type: string
+              failure:
+                description: RunFailure says why a run is `failed`.
+                properties:
+                  code:
+                    enum:
+                    - policy_refused
+                    - policy_conflict
+                    - not_offered
+                    - not_supplied
+                    - start_failed
+                    - machine_lost
+                    type: string
+                  message:
+                    maxLength: 1024
+                    type: string
+                required:
+                - code
+                - message
+                type: object
+              id:
+                description: ID is the run in the log. The operator makes it once.
+                maxLength: 30
+                pattern: ^run_[0-7][0-9A-HJKMNP-TV-Z]{25}$
+                type: string
+              image:
+                description: OfferedImage is an image as a run got it.
+                properties:
+                  architectures:
+                    description: Architectures are those the ClusterPolicy named for
+                      the image then.
+                    items:
+                      description: Architecture is the name of a processor as a node
+                        gives it.
+                      enum:
+                      - amd64
+                      - arm64
+                      type: string
+                    maxItems: 4
+                    type: array
+                    x-kubernetes-list-type: set
+                  digest:
+                    pattern: ^sha256:[0-9a-f]{64}$
+                    type: string
+                  name:
+                    maxLength: 128
+                    type: string
+                  reference:
+                    description: Reference is the repository with the digest, as the
+                      ClusterPolicy had it when the run was prepared.
+                    maxLength: 512
+                    type: string
+                required:
+                - digest
+                - name
+                - reference
+                type: object
+              keeper:
+                description: Keeper is the one keeper that may speak for the run.
+                properties:
+                  key:
+                    description: Key is the SHA-384 of the public key with which this
+                      keeper proves itself to the core.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                  node:
+                    description: Node is where its pod runs. While that node is silent,
+                      nobody knows whether the keeper still works.
+                    maxLength: 253
+                    type: string
+                  number:
+                    format: int32
+                    minimum: 1
+                    type: integer
+                required:
+                - key
+                - number
+                type: object
+              level:
+                description: Level says what stands between the program and the node.
+                  Nothing lowers it by itself.
+                enum:
+                - vm
+                - sandbox
+                - container
+                type: string
+              log:
+                description: LogHead is the last record of a run.
+                properties:
+                  hash:
+                    description: Digest is a SHA-384 as the record contract writes
+                      it.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                  seq:
+                    format: int64
+                    minimum: 1
+                    type: integer
+                required:
+                - hash
+                - seq
+                type: object
+              machineLostAt:
+                description: MachineLostAt is when the operator first saw that the
+                  machine of the program is gone.
+                format: date-time
+                type: string
+              namespace:
+                description: Namespace holds the pods of the run. The relay reaches
+                  the keeper under this name.
+                type: string
+              policies:
+                description: Policies are the documents the run ran under.
+                items:
+                  description: PolicyRef names a policy document.
+                  properties:
+                    id:
+                      maxLength: 128
+                      type: string
+                    sha384:
+                      description: Digest is a SHA-384 as the record contract writes
+                        it.
+                      maxLength: 103
+                      pattern: ^sha384:[0-9a-f]{96}$
+                      type: string
+                    source:
+                      maxLength: 64
+                      type: string
+                    version:
+                      format: int64
+                      minimum: 1
+                      type: integer
+                  required:
+                  - id
+                  - sha384
+                  - source
+                  - version
+                  type: object
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: atomic
+              resultDigest:
+                description: Digest is a SHA-384 as the record contract writes it.
+                maxLength: 103
+                pattern: ^sha384:[0-9a-f]{96}$
+                type: string
+              runtimeClass:
+                description: RuntimeClass gives the level. It is empty for the usual
+                  one of the cluster.
+                type: string
+              startedAt:
+                format: date-time
+                type: string
+              state:
+                description: RunState is where a run is. The words are those of the
+                  run API.
+                enum:
+                - preparing
+                - waiting
+                - starting
+                - running
+                - cut_off
+                - ending
+                - completed
+                - failed
+                - interrupted
+                type: string
+              stateSince:
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "app": {
+    "terminalApp": "terminal"
+  },
+  "run": {
+    "profile": "strict",
+    "filesystem": {
+      "mode": "isolated",
+      "direct": {}
+    },
+    "guest": {
+      "user": "agent"
+    },
+    "network": {
+      "mode": "open",
+      "allow": [
+        {
+          "id": "example-api",
+          "host": "api.example.com",
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/**"
+          ]
+        }
+      ],
+      "tlsPassthrough": [],
+      "quic": false,
+      "registry": {
+        "cooldownDays": 0,
+        "installScripts": true
+      }
+    },
+    "changes": {
+      "apply": "manual",
+      "review": "run-end",
+      "limits": {}
+    }
+  },
+  "images": {
+    "autoRebuild": true,
+    "maxAgeDays": 14,
+    "keepVersions": 2,
+    "concurrentBuilds": 1
+  },
+  "vm": {
+    "memoryBudgetPercent": 75,
+    "warm": {
+      "linux": 0,
+      "macos": 0
+    }
+  },
+  "security": {
+    "terminalFilter": true,
+    "canaries": false,
+    "pauseOnCanary": false
+  },
+  "agents": {
+    "claude-code": {
+      "enabled": true
+    },
+    "codex": {
+      "enabled": false
+    },
+    "droid": {
+      "enabled": false
+    }
+  }
+}

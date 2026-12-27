@@ -1,0 +1,8 @@
+data: {"type":"response.created","response":{"id":"resp_2","model":"gpt-5-codex","status":"in_progress","output":[],"usage":null}}
+
+data: {"type":"response.output_text.delta","item_id":"msg_2","output_index":0,"content_index":0,"delta":"There are two files."}
+
+data: {"type":"response.output_text.done","item_id":"msg_2","output_index":0,"content_index":0,"text":"There are two files."}
+
+data: {"type":"response.completed","response":{"id":"resp_2","model":"gpt-5-codex","status":"completed","output":[],"usage":{"input_tokens":1200,"input_tokens_details":{"cached_tokens":1000},"output_tokens":10,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":1210}}}
+

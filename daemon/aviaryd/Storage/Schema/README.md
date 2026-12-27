@@ -1,0 +1,32 @@
+# Schema
+
+The SQL of the database, one file per numbered step. Part of [`Storage`](../README.md).
+
+## What is here
+
+| File | Job |
+|---|---|
+| `SchemaVersion.swift` | The version, kept in `PRAGMA user_version` |
+| `Migration0001.swift` | All tables |
+| `Migration0002.swift` to `Migration0006.swift` | Credential kind, run title and pin, file versions, resume, run size |
+| `Migration0007.swift` to `Migration0012.swift` | Advisor events, custom images, event index, memory, carried changes, browser events |
+| `Migration0013.swift` to `Migration0021.swift` | Log losses, installation log, chains, seals, export and policy entries, Sift sums, runs that stay on, entries of the marks |
+| `Migration0022.swift` | The index that finds the resumes of a run |
+
+## Depends on / used by
+
+- Read by `Migrations.swift` in the folder above; `Database.swift` migrates on open.
+
+## Rules here
+
+- A migration that has shipped is not edited. Add the next number and raise `SchemaVersion`.
+- Where SQLite cannot change a check, the table is rebuilt and every row copied unchanged.
+- JSON columns are text; times are UTC microseconds.
+
+## Tests
+
+From the repository root:
+
+```sh
+swift test --filter '^AviaryStorageTests\.'
+```

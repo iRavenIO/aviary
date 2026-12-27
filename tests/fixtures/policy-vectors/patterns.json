@@ -1,0 +1,32 @@
+{
+ "cases": [
+  {"answer":true,"entry":"a.example","name":"exact","pattern":"a.example","what":"The same text"},
+  {"answer":false,"entry":"b.example","name":"exact-other","pattern":"a.example","what":"Another text"},
+  {"answer":true,"entry":"x","name":"any","pattern":"*","what":"* matches every entry"},
+  {"answer":false,"entry":"","name":"any-empty","pattern":"*","what":"but not an empty one"},
+  {"answer":true,"entry":"x.a.example","hosts":true,"name":"subdomain","pattern":"*.a.example","what":"A name below the domain"},
+  {"answer":true,"entry":"x.y.a.example","hosts":true,"name":"subdomain-deep","pattern":"*.a.example","what":"At any depth"},
+  {"answer":false,"entry":"a.example","hosts":true,"name":"domain-itself","pattern":"*.a.example","what":"Not the domain itself"},
+  {"answer":false,"entry":"xa.example","hosts":true,"name":"domain-glued","pattern":"*.a.example","what":"Not another domain with the same end"},
+  {"answer":false,"entry":".a.example","hosts":true,"name":"empty-label","pattern":"*.a.example","what":"Not a name with nothing in front"},
+  {"answer":false,"entry":"x..a.example","hosts":true,"name":"double-dot","pattern":"*.a.example","what":"Not a name with an empty step"},
+  {"answer":false,"entry":"a.b.example","name":"star-inside","pattern":"a.*.example","what":"A * elsewhere is text"},
+  {"answer":false,"entry":"a.","name":"star-alone-domain","pattern":"*.","what":"*. names no domain"},
+  {"answer":false,"entry":"a.b.example","name":"star-twice","pattern":"*.*.example","what":"*.*.example names no domain"},
+  {"answer":true,"entry":"X.a.EXAMPLE","hosts":true,"name":"host-case","pattern":"*.A.example","what":"Host names ignore case"},
+  {"answer":false,"entry":"jira","name":"text-case","pattern":"Jira","what":"Other entries do not"},
+  {"answer":true,"entry":"/Users/x/a/b","name":"folder","pattern":"/Users/x/","what":"A path below the folder"},
+  {"answer":false,"entry":"/Users/x/","name":"folder-itself","pattern":"/Users/x/","what":"Not the folder itself"},
+  {"answer":false,"entry":"/Users/x/../y","name":"folder-up","pattern":"/Users/x/","what":"Not a path that walks out"},
+  {"answer":false,"entry":"/Users/x/./y","name":"folder-dot","pattern":"/Users/x/","what":"Not a path with a . step"},
+  {"answer":false,"entry":"/Users/x//y","name":"folder-double-slash","pattern":"/Users/x/","what":"Not a path with an empty step"},
+  {"answer":true,"entry":"/Users/x/a/","name":"folder-end-slash","pattern":"/Users/x/","what":"One / at the end is allowed"},
+  {"answer":false,"entry":"x/a","name":"folder-relative","pattern":"x/","what":"A pattern that is not absolute is text"},
+  {"answer":false,"entry":"/Users/x/a","name":"folder-no-slash","pattern":"/Users/x","what":"Without the last / it is text"},
+  {"answer":true,"entry":"/U/é","name":"two-unicode-forms","pattern":"/U/é","what":"Two forms of one letter are the same text"},
+  {"answer":true,"entry":"/U/é/a","name":"folder-two-forms","pattern":"/U/é/","what":"Also in a folder"},
+  {"answer":false,"entry":"/U/́a","name":"mark-after-slash","pattern":"/U/","what":"A combining mark belongs to the / in front of it"},
+  {"answer":true,"entry":"K.example","hosts":true,"name":"kelvin","pattern":"k.example","what":"Case is Unicode's, not only that of ASCII"},
+  {"answer":false,"entry":"İ.example","hosts":true,"name":"dotted-i","pattern":"i.example","what":"The capital I with a dot is not i"}
+ ]
+}

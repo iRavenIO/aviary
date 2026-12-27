@@ -1,0 +1,18 @@
+{{- /*
+On the first install the cluster does not know the kind yet when Helm reads the objects of the chart. So the object is
+then made by a hook, after everything else. From the next upgrade on it is an ordinary object of the release, and Helm
+takes it over by the marks of its owner, without removing it in between.
+*/ -}}
+apiVersion: aviary.iraven.io/v1alpha1
+kind: ClusterPolicy
+metadata:
+  name: aviary
+  labels: {app.kubernetes.io/managed-by: Helm}
+  annotations:
+    meta.helm.sh/release-name: {{ .Release.Name | quote }}
+    meta.helm.sh/release-namespace: {{ .Release.Namespace | quote }}
+    {{- if not (.Capabilities.APIVersions.Has "aviary.iraven.io/v1alpha1/ClusterPolicy") }}
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: hook-failed
+    {{- end }}
+spec: {{- toYaml .Values.clusterPolicy | nindent 2 }}

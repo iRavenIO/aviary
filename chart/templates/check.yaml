@@ -1,0 +1,20 @@
+{{- /*
+Where the probe pods of the check for the level vm stand. It is there only when the policy offers that level: nothing is
+checked otherwise. The pods have no token, no root, nothing of their node and no network.
+*/ -}}
+{{- if include "aviary.vmClass" . }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aviary-check
+  labels:
+    aviary.iraven.io/managed: "true"
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: closed, namespace: aviary-check}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+{{- end }}

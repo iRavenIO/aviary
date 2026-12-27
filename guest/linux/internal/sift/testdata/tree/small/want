@@ -1,0 +1,23 @@
+pyf
+└── tests
+    ├── __pycache__
+    │   ├── test_broken.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod1.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod2.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod3.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod4.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod5.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod6.cpython-312-pytest-9.2.0.pyc
+    │   ├── test_mod7.cpython-312-pytest-9.2.0.pyc
+    │   └── test_mod8.cpython-312-pytest-9.2.0.pyc
+    ├── test_broken.py
+    ├── test_mod1.py
+    ├── test_mod2.py
+    ├── test_mod3.py
+    ├── test_mod4.py
+    ├── test_mod5.py
+    ├── test_mod6.py
+    ├── test_mod7.py
+    └── test_mod8.py
+
+3 directories, 18 files

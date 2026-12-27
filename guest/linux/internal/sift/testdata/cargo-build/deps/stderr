@@ -1,0 +1,87 @@
+    Updating crates.io index
+     Locking 30 packages to highest Rust 1.100.1 compatible versions
+ Downloading crates ...
+  Downloaded utf8parse v0.2.2
+  Downloaded zmij v1.0.23
+  Downloaded anstyle-query v1.1.6
+  Downloaded serde_core v1.0.230
+  Downloaded serde_derive v1.0.230
+  Downloaded strsim v0.11.1
+  Downloaded anstyle-parse v1.0.1
+  Downloaded is_terminal_polyfill v1.70.2
+  Downloaded quote v1.0.47
+  Downloaded clap_lex v1.1.2
+  Downloaded colorchoice v1.0.6
+  Downloaded proc-macro2 v1.0.107
+  Downloaded clap v4.6.10
+  Downloaded itoa v1.0.19
+  Downloaded regex v1.13.2
+  Downloaded memchr v2.8.4
+  Downloaded anstyle v1.0.15
+  Downloaded anstream v1.0.1
+  Downloaded serde_json v1.0.157
+  Downloaded unicode-ident v1.0.27
+  Downloaded aho-corasick v1.1.5
+  Downloaded serde v1.0.230
+  Downloaded clap_builder v4.6.10
+  Downloaded regex-automata v0.4.19
+  Downloaded syn v3.0.10
+  Downloaded regex-syntax v0.8.12
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling utf8parse v0.2.2
+   Compiling serde_core v1.0.230
+   Compiling memchr v2.8.4
+   Compiling anstyle-parse v1.0.1
+   Compiling anstyle-query v1.1.6
+   Compiling colorchoice v1.0.6
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling zmij v1.0.23
+   Compiling anstyle v1.0.15
+   Compiling aho-corasick v1.1.5
+   Compiling anstream v1.0.1
+   Compiling regex-syntax v0.8.12
+   Compiling syn v3.0.10
+   Compiling serde v1.0.230
+   Compiling clap_lex v1.1.2
+   Compiling strsim v0.11.1
+   Compiling serde_json v1.0.157
+   Compiling clap_builder v4.6.10
+   Compiling regex-automata v0.4.19
+   Compiling serde_derive v1.0.230
+   Compiling itoa v1.0.19
+   Compiling regex v1.13.2
+   Compiling clap v4.6.10
+   Compiling crp v0.1.0 (/tmp/fx/crd)
+warning: unused dependency `clap`
+  --> Cargo.toml:10:1
+   |
+10 | clap = "4"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `clap`
+warning: unused dependency `regex`
+ --> Cargo.toml:8:1
+  |
+8 | regex = "1"
+  | ^^^^^^^^^^^
+  |
+help: consider removing the dependency on `regex`
+warning: unused dependency `serde`
+ --> Cargo.toml:7:1
+  |
+7 | serde = { version = "1", features = ["derive"] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde`
+warning: unused dependency `serde_json`
+ --> Cargo.toml:9:1
+  |
+9 | serde_json = "1"
+  | ^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde_json`
+warning: `crp` (manifest) generated 4 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.76s

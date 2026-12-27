@@ -1,0 +1,56 @@
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	deleted:    src/p0/f40.txt
+	modified:   src/p1/f1.txt
+	modified:   src/p1/f11.txt
+	modified:   src/p1/f6.txt
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   src/p0/f10.txt
+	modified:   src/p0/f5.txt
+	modified:   src/p2/f12.txt
+	modified:   src/p2/f2.txt
+	modified:   src/p2/f7.txt
+	modified:   src/p3/f3.txt
+	modified:   src/p3/f8.txt
+	modified:   src/p4/f4.txt
+	modified:   src/p4/f9.txt
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	new1.txt
+	new10.txt
+	new11.txt
+	new12.txt
+	new13.txt
+	new14.txt
+	new15.txt
+	new16.txt
+	new17.txt
+	new18.txt
+	new19.txt
+	new2.txt
+	new20.txt
+	new21.txt
+	new22.txt
+	new23.txt
+	new24.txt
+	new25.txt
+	new26.txt
+	new27.txt
+	new28.txt
+	new29.txt
+	new3.txt
+	new30.txt
+	new4.txt
+	new5.txt
+	new6.txt
+	new7.txt
+	new8.txt
+	new9.txt
+

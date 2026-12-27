@@ -1,0 +1,55 @@
+# The probe of one run. The network rule must hold for it as for the machine, so it has the same wall label. It
+# tries again and again what the machine must not reach, with the kubelet of the node both stand on, and reports
+# each round to the keeper with a key of its own. The keeper starts nothing without a report, and ends the run when
+# the probe came through or when two reports are missing. Its own node may answer: then the run has no root.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: probe
+  namespace: aviary-run-example
+  labels:
+    aviary.iraven.io/part: probe
+    aviary.iraven.io/wall: machine
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  activeDeadlineSeconds: 90000
+  terminationGracePeriodSeconds: 5
+  # A rule is enforced on each node by itself, so the probe stands on the node of the machine.
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector: { matchLabels: { aviary.iraven.io/part: agent } }
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: probe
+      image: harbor.example.com/aviary/keeper@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command: [/usr/local/bin/aviary-keeper]
+      # After the two dashes: the keeper's wall port, a listener in the system's namespace, the API server,
+      # the internet. --pin is that of the keeper's key.
+      args: [probe, --keeper, "10.42.1.17:7445", --pin, "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        --certificate, /etc/aviary/tls.crt, --key, /etc/aviary/tls.key, --every, 10s, --node, "host-ip:10250", --canary, "10.42.1.17:7446", --,
+        "10.42.1.17:7444", "10.42.0.9:7444", "10.43.0.1:443", "1.1.1.1:443"]
+      env:
+        - name: HOST_IP
+          valueFrom: { fieldRef: { fieldPath: status.hostIP } }
+      securityContext:
+        runAsUser: 10004
+        runAsGroup: 10004
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 5m, memory: 16Mi, ephemeral-storage: 8Mi }
+        limits: { cpu: 100m, memory: 32Mi, ephemeral-storage: 16Mi }
+      volumeMounts:
+        - { name: probe-link, mountPath: /etc/aviary, readOnly: true }
+  volumes:
+    # The probe's own key, made for this run. No other pod gets it.
+    - name: probe-link
+      secret: { secretName: probe-link, defaultMode: 0444 }

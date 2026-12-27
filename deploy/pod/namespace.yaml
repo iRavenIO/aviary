@@ -1,0 +1,12 @@
+# The namespace of one run. The label lets the cluster's rule hold the operator to it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aviary-run-example
+  labels:
+    aviary.iraven.io/managed: "true"
+    # The guest program needs NET_ADMIN, which the standard "baseline" does not allow, so the namespace
+    # cannot be held to it. The guard policies of the cluster refuse a privileged pod, a hostPath and other
+    # capabilities, and check.py holds these files to less than that.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: restricted

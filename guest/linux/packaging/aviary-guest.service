@@ -1,0 +1,25 @@
+[Unit]
+Description=Aviary guest agent
+# The guest serves vsock only. It needs no network, so it does not wait for one.
+DefaultDependencies=no
+# It starts after systemd-tmpfiles-setup, which empties /tmp at boot: growpart and build
+# steps keep work files there, and a guest that started earlier lost them mid-run.
+After=local-fs.target systemd-remount-fs.service systemd-tmpfiles-setup.service
+Before=basic.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+# The base image seed puts the binary here.
+ExecStart=/usr/local/libexec/aviary-guest
+User=root
+Restart=always
+RestartSec=1
+# The console is hvc0, so a crash leaves a trace on it.
+StandardOutput=journal+console
+StandardError=journal+console
+# The guest runs provisioning steps as children. The kernel should stop them before it.
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=basic.target

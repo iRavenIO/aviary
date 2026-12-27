@@ -1,0 +1,1 @@
+{"mcpServers":{"github":{"args":["--stdio"],"command":"/usr/local/bin/github-mcp","env":{"GITHUB_TOKEN":"FIXTURE_ENV_SECRET_1"},"type":"stdio"},"local":{"type":"http","url":"http://mac.aviary.internal:3845/mcp?x=1"},"tracker":{"headers":{"X-Api-Key":"avx_ph_mcp-tracker_RANDOM"},"type":"http","url":"https://tracker.example.com/mcp"}}}

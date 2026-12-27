@@ -1,0 +1,20 @@
+.build/
+Aviary.xcodeproj/
+DerivedData/
+*.xcresult
+.DS_Store
+
+# Binaries a plain go build drops beside the sources
+/guest/linux/aviary-guest
+/guest/linux/aviary-guest-health
+/guest/linux/aviary-a1probe
+/imagebuilder/avx-imagebuilder
+/gateway/av-netstack
+/gateway/av-proxy
+/gateway/av-injector
+/helpers/av-diff/av-diff
+
+# The city file of the map: about 89 MB, made by `make geo-data` (tools/geo/README.md)
+/apps/Aviary/Resources/geocity.bin
+/apps/Aviary/Resources/geocity.bin.tmp
+__pycache__/

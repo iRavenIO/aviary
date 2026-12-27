@@ -1,0 +1,69 @@
+# Wall 3, the cluster's own rule. Everything in the namespace is closed first.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: closed, namespace: aviary-run-example }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# The machine, and the probe beside it: to the keeper's port for the link, and nowhere else. No DNS either.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: machine, namespace: aviary-run-example }
+spec:
+  podSelector: { matchLabels: { aviary.iraven.io/wall: machine } }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { aviary.iraven.io/part: keeper } } }]
+      ports: [{ protocol: TCP, port: 7443 }]
+---
+# The probe alone also reaches the port for its reports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: probe, namespace: aviary-run-example }
+spec:
+  podSelector: { matchLabels: { aviary.iraven.io/part: probe } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { aviary.iraven.io/part: keeper } } }]
+      ports: [{ protocol: TCP, port: 7445 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: keeper, namespace: aviary-run-example }
+spec:
+  podSelector: { matchLabels: { aviary.iraven.io/part: keeper } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { aviary.iraven.io/part: agent } } }]
+      ports: [{ protocol: TCP, port: 7443 }]
+    # The core, which brings the calls of people that need the living machine. It proves itself in the connection.
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: aviary-system } }
+          podSelector: { matchLabels: { aviary.iraven.io/part: core } }
+      ports: [{ protocol: TCP, port: 8443 }]
+    # The wall port is open on this side, on purpose: so only the rule of the machine can be what stops a
+    # try, and a cluster that enforces rules on the way in alone is found out.
+    - from: [{ podSelector: { matchLabels: { aviary.iraven.io/wall: machine } } }]
+      ports: [{ protocol: TCP, port: 7444 }, { protocol: TCP, port: 7446 }] # 7446: the canary
+    - from: [{ podSelector: { matchLabels: { aviary.iraven.io/part: probe } } }]
+      ports: [{ protocol: TCP, port: 7445 }]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    # The outside, without the cluster's own ranges and every private one. The injector's guard refuses the
+    # same ranges (`blocked` in run.json); an exception of the administrator goes into both.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 192.0.2.0/24]
+        - ipBlock:
+            cidr: "::/0"
+            except: ["::1/128", "fc00::/7", "fe80::/10"]
+    # The core, which takes the records of the run. Nothing else of the system's namespace.
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: aviary-system } }
+          podSelector: { matchLabels: { aviary.iraven.io/part: core } }
+      ports: [{ protocol: TCP, port: 8445 }]

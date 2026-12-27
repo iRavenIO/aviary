@@ -1,0 +1,4 @@
+run:
+  network:
+    mode: !deny allowlist
+when: !!timestamp 2026-11-14

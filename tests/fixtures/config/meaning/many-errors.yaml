@@ -1,0 +1,36 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/gone
+image:
+  base: company-base
+  files:
+    - from: ~/Projects/gone/setup.sh
+      to: /usr/local/bin/setup.sh
+run:
+  filesystem:
+    mode: direct
+  changes:
+    apply: manual
+  guest:
+    user: nobody
+  network:
+    allowPrivate:
+      - 127.0.0.0/8
+    allow:
+      - id: a
+        host: a.example.com
+        paths:
+          - /x*
+      - id: a
+        host: b.example.com
+# The pass collects every finding of every rule group; it never stops at the first.
+# expect: 6:9 project.path
+# expect: 10:13 image.files[0].from
+# expect: 16:5 run.changes.apply related 14
+# expect: 18:11 run.guest.user
+# expect: 21:9 run.network.allowPrivate[0]
+# expect: 26:13 run.network.allow[0].paths[0]
+# expect: 27:13 run.network.allow[1].id related 23

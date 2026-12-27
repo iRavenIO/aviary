@@ -1,0 +1,18 @@
+# A small team policy for Aviary: friendly defaults and a few limits.
+# Place it as /Library/Application Support/Aviary/policy.yaml (see docs/policy.md).
+# Without sudo, a person can use it as ~/.aviary-preview/policy.yaml (a self-imposed policy).
+schema: 1
+kind: Policy
+id: small-team
+version: 1
+
+defaults:
+  run:
+    profile: open-network
+    changes:
+      review: run-end
+
+allow:
+  run.profile: [strict, open-network]
+  run.vm.cpus: { min: 2, max: 8 }
+  storage.keepRunsDays: { min: 7, max: 90 }

@@ -1,0 +1,1 @@
+/tmp/fx/v2/bin/pip install 'flask==2.0.0' 'werkzeug==3.0.0'

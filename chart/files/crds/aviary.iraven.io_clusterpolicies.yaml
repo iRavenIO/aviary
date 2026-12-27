@@ -1,0 +1,374 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: clusterpolicies.aviary.iraven.io
+spec:
+  group: aviary.iraven.io
+  names:
+    categories:
+    - aviary
+    kind: ClusterPolicy
+    listKind: ClusterPolicyList
+    plural: clusterpolicies
+    singular: clusterpolicy
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          ClusterPolicy is what the administrator of the cluster allows. There is one, named `aviary`. Without
+          it no run starts.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ClusterPolicySpec is the policy and what this place offers.
+            properties:
+              guardExceptions:
+                description: |-
+                  GuardExceptions are services inside the cluster's own ranges that a run may reach. The API server, a
+                  node's own ports and the system's namespace stay closed.
+                items:
+                  description: |-
+                    GuardException is one host and one port. It is a name and no address, and never the API server or a
+                    service of the system.
+                  properties:
+                    host:
+                      description: Host is the whole name of a host, in small letters.
+                      maxLength: 253
+                      pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$
+                      type: string
+                      x-kubernetes-validations:
+                      - message: the API server and aviary-system stay closed
+                        rule: '!(''.'' + self + ''.'').contains(''.aviary-system.'')
+                          && !(''.'' + self + ''.'').contains(''.kubernetes.default.'')'
+                      - message: an exception is the name of a host and no address
+                        rule: '!self.matches(''[.][0-9][a-z0-9-]*$'')'
+                    port:
+                      format: int32
+                      maximum: 65535
+                      minimum: 1
+                      type: integer
+                    reason:
+                      description: Reason says why runs may reach it. The record of
+                        a run that uses it has it.
+                      maxLength: 256
+                      minLength: 1
+                      type: string
+                  required:
+                  - host
+                  - port
+                  - reason
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-type: atomic
+              images:
+                description: |-
+                  Images are the machines this place offers. A run without an image gets the first one whose `for` names
+                  its program.
+                items:
+                  description: ImageOffer is an image, its digest and what it is for.
+                  properties:
+                    architectures:
+                      description: |-
+                        Architectures lists the processors that the image has, as a node names its own: `amd64`, `arm64`. At the
+                        level `vm` an image without it is refused.
+                      items:
+                        description: Architecture is the name of a processor as a
+                          node gives it.
+                        enum:
+                        - amd64
+                        - arm64
+                        type: string
+                      maxItems: 4
+                      type: array
+                      x-kubernetes-list-type: set
+                    for:
+                      description: For lists the ids of agents, and `command`.
+                      items:
+                        description: ProgramName is the id of an agent's definition,
+                          or `command`.
+                        maxLength: 63
+                        pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                        type: string
+                      maxItems: 32
+                      type: array
+                      x-kubernetes-list-type: set
+                    name:
+                      maxLength: 128
+                      pattern: ^[a-z0-9][a-z0-9._-]{0,127}$
+                      type: string
+                    reference:
+                      description: Reference is a repository with a digest. A tag
+                        alone is refused.
+                      maxLength: 512
+                      pattern: ^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$
+                      type: string
+                  required:
+                  - name
+                  - reference
+                  type: object
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              levels:
+                description: Levels are the levels a run may have here. A level that
+                  is not listed is refused.
+                items:
+                  description: OfferedLevel is a level and the RuntimeClass that gives
+                    it.
+                  properties:
+                    name:
+                      description: Level says what stands between the program and
+                        the node. Nothing lowers it by itself.
+                      enum:
+                      - vm
+                      - sandbox
+                      - container
+                      type: string
+                    runtimeClass:
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                  x-kubernetes-validations:
+                  - message: vm and sandbox need a runtimeClass
+                    rule: self.name == 'container' || has(self.runtimeClass)
+                maxItems: 3
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              machine:
+                description: Machine is the size of the machine of a run.
+                properties:
+                  cpu:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: "2"
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  disk:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 20Gi
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  memory:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    default: 4Gi
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+              outsideTarget:
+                description: |-
+                  OutsideTarget is an address of the internet on which somebody listens, as IP and port, for example a server of your
+                  own. Each run proves that its machine does not reach it. The chart opens the operator's way there from the same value (clusterPolicy.
+                maxLength: 64
+                pattern: ^([0-9]{1,3}([.][0-9]{1,3}){3}|\[[0-9a-fA-F:.]+\]):[1-9][0-9]{0,4}$
+                type: string
+              policy:
+                description: Policy is a policy document as on a Mac. The keeper of
+                  each run folds it with the others.
+                properties:
+                  document:
+                    description: |-
+                      Document is shorter than what the run API allows (1 MiB): an object of the cluster cannot be larger
+                      than that, and a character can be four bytes.
+                    maxLength: 262144
+                    minLength: 1
+                    type: string
+                  sha384:
+                    description: Digest is a SHA-384 as the record contract writes
+                      it.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                required:
+                - document
+                - sha384
+                type: object
+              readers:
+                description: Readers are Kubernetes names that may read ended runs
+                  of others.
+                items:
+                  description: Reader is the name of a person or an account, as the
+                    API server knows it.
+                  maxLength: 512
+                  minLength: 1
+                  type: string
+                maxItems: 256
+                type: array
+                x-kubernetes-list-type: set
+              root:
+                description: |-
+                  Root says whether a run at the level `vm` may be root in its machine. `ask`: a person answers for each run.
+                  Without it, `never`. Below `vm` no run is root.
+                enum:
+                - never
+                - ask
+                - allow
+                type: string
+              secrets:
+                description: |-
+                  Secrets says whether a run may name a Kubernetes Secret: a key for the gateway, or the login of a clone.
+                  Without it, `refuse`. Set `allow` only after Secrets are encrypted at rest; Aviary cannot check that.
+                enum:
+                - refuse
+                - allow
+                type: string
+              sharedNode:
+                description: |-
+                  SharedNode accepts that below `vm` a program shares the kernel of a node with a keeper or the core. Set
+                  it only for a cluster with one node.
+                type: boolean
+            required:
+            - images
+            - levels
+            - outsideTarget
+            type: object
+          status:
+            description: ClusterPolicyStatus is what a client reads to learn what
+              the place offers.
+            properties:
+              coreFingerprint:
+                description: CoreFingerprint stands for both keys together. This is
+                  what a client pins for the place.
+                maxLength: 103
+                pattern: ^sha384:[0-9a-f]{96}$
+                type: string
+              coreKeys:
+                description: CoreKeys are the fingerprints of the keys with which
+                  the core seals. A person confirms them once.
+                items:
+                  description: CoreKey is the fingerprint of one key of the core.
+                  properties:
+                    alg:
+                      enum:
+                      - ML-DSA-87
+                      - ECDSA-P384-SHA384
+                      type: string
+                    keyId:
+                      description: Digest is a SHA-384 as the record contract writes
+                        it.
+                      maxLength: 103
+                      pattern: ^sha384:[0-9a-f]{96}$
+                      type: string
+                  required:
+                  - alg
+                  - keyId
+                  type: object
+                maxItems: 2
+                type: array
+                x-kubernetes-list-map-keys:
+                - alg
+                x-kubernetes-list-type: map
+              levels:
+                description: Levels are those of the spec whose RuntimeClass is there.
+                items:
+                  description: Level says what stands between the program and the
+                    node. Nothing lowers it by itself.
+                  enum:
+                  - vm
+                  - sandbox
+                  - container
+                  type: string
+                maxItems: 3
+                type: array
+                x-kubernetes-list-type: set
+              maxRuns:
+                description: MaxRuns is how many runs may live at once.
+                format: int32
+                type: integer
+              nodes:
+                description: Nodes is what was found about each node for the level
+                  `vm`, when the policy offers it.
+                items:
+                  description: NodeReport is what the operator found about one node
+                    for the level `vm`.
+                  properties:
+                    architecture:
+                      maxLength: 32
+                      type: string
+                    bootID:
+                      description: BootID is the one of the node when it was looked
+                        at. A node with another one is looked at again.
+                      maxLength: 64
+                      type: string
+                    kernel:
+                      description: Kernel is the release of the kernel that a pod
+                        of the class saw, NodeKernel the one of the node.
+                      maxLength: 128
+                      type: string
+                    node:
+                      maxLength: 253
+                      type: string
+                    nodeKernel:
+                      maxLength: 128
+                      type: string
+                    ready:
+                      type: boolean
+                    reason:
+                      description: Reason says in plain words why the node did not
+                        pass, or what was seen.
+                      maxLength: 512
+                      type: string
+                    runtimeClass:
+                      maxLength: 253
+                      type: string
+                    time:
+                      description: Time is when the node was looked at.
+                      format: date-time
+                      type: string
+                  required:
+                  - node
+                  - ready
+                  - time
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - node
+                x-kubernetes-list-type: map
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the one ClusterPolicy is named aviary
+          rule: self.metadata.name == 'aviary'
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,4 @@
+   Compiling crp v0.1.0 (/tmp/fx/crf)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.37s
+     Running unittests src/lib.rs (target/debug/build/crp/1fa5c0a9a2c5abd5/out/crp-1fa5c0a9a2c5abd5)
+error: test failed, to rerun pass `--lib`

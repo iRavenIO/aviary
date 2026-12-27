@@ -1,0 +1,7 @@
+{
+  "name": "tree",
+  "family": "files",
+  "match": [{ "program": "tree" }],
+  "off": ["-J", "-X", "-H", "-o", "--help"],
+  "group": "tree"
+}

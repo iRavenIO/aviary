@@ -1,0 +1,424 @@
+{
+  "about": "A person starts a coding agent from a Mac, works with it, answers a request, takes the patch and removes the run.",
+  "exchanges": [
+    {
+      "operation": "createRun",
+      "headers": { "idempotency-key": "5f1c2a90b7e84d6c9a3e0f12" },
+      "request": {
+        "title": "Fix the parser",
+        "program": { "kind": "agent", "agent": "claude-code" },
+        "interaction": "terminal",
+        "life": "session",
+        "idle_minutes": 20,
+        "inputs": {
+          "files": { "kind": "git", "url": "https://git.example.com/team/parser.git", "ref": "main" },
+          "prompt": { "bytes": 127, "digest": "sha384:251c92cb7823799d4c946aa54dfd5ed71547fa2d8c7116171b7abda2ab754e1c102dce638e6746575146d94f34253133" }
+        },
+        "secrets": [{ "name": "model-key", "use": { "slot": "anthropic", "choice": "api-key" } }],
+        "settings": { "run.maxMinutes": 60, "run.agent.effort": "high" },
+        "policy": {
+          "document": "schema: 1\nkind: Policy\nid: acme-mac\nversion: 3\nforce:\n  run:\n    network:\n      mode: allowlist\n",
+          "sha384": "sha384:6d50996e280c3aec659b6c4074f043dcd3d79bcc5e4ceccce7d4fda3bd8de8fd9ccd4afeba1c0e4fd8c685fd0d63a4d5"
+        },
+        "results": { "changes": true }
+      },
+      "status": 201,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "title": "Fix the parser",
+        "state": "preparing",
+        "state_since": "2026-12-24T10:59:40.000Z",
+        "created_at": "2026-12-24T10:59:40.000Z",
+        "created_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" },
+        "program": { "kind": "agent", "agent": "claude-code" },
+        "interaction": "terminal",
+        "life": "session",
+        "idle_minutes": 20,
+        "level": "vm",
+        "max_minutes": null
+      }
+    },
+    {
+      "operation": "putInput",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "input": "prompt" },
+      "request_text": "{\"nonce\":\"ZP650T2AZb8xRLPGF/3yr/gX7Sq4XhELjDwd4uBg3hY=\",\"text\":\"Fix the failing test in parser_test.go. Change no other test.\"}",
+      "status": 200,
+      "response": { "input": "prompt", "state": "complete", "received_bytes": 127, "bytes": 127 }
+    },
+    {
+      "operation": "getInput",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "input": "prompt" },
+      "status": 200,
+      "response": { "input": "prompt", "state": "complete", "received_bytes": 127, "bytes": 127 }
+    },
+    {
+      "operation": "getSealingKey",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "statement": { "$zero_bytes": 2500 },
+        "signatures": [
+          {
+            "alg": "ML-DSA-87",
+            "key_id": "sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305",
+            "signature": { "$zero_bytes": 4627 }
+          },
+          {
+            "alg": "ECDSA-P384-SHA384",
+            "key_id": "sha384:0b2f65bfec3bc6f0b1a776fe32d92ebff29494e1c137ab59c043c8ac0fcc0f1128e420372ebe4eb598c89ff641c56403",
+            "signature": { "$zero_bytes": 96 }
+          }
+        ]
+      }
+    },
+    {
+      "about": "Sealed for other hosts than the request names, so it does not open.",
+      "operation": "putSecret",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "secret_name": "model-key" },
+      "request": { "enc": { "$zero_bytes": 1665 }, "ciphertext": { "$zero_bytes": 124 } },
+      "status": 422,
+      "response": {
+        "error": {
+          "code": "secret_unreadable",
+          "message": "The sealed value does not open for this run and this secret.",
+          "request_id": "rqs_01K7ZD9A3B5C7D9E1F3G5H7J9M",
+          "details": { "name": "model-key" }
+        }
+      }
+    },
+    {
+      "operation": "putSecret",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "secret_name": "model-key" },
+      "request": { "enc": { "$zero_bytes": 1665 }, "ciphertext": { "$zero_bytes": 124 } },
+      "status": 200,
+      "response": { "name": "model-key", "state": "held" }
+    },
+    {
+      "operation": "getRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "title": "Fix the parser",
+        "state": "running",
+        "state_since": "2026-12-24T11:00:10.000Z",
+        "created_at": "2026-12-24T10:59:40.000Z",
+        "started_at": "2026-12-24T11:00:10.000Z",
+        "created_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" },
+        "program": { "kind": "agent", "agent": "claude-code" },
+        "interaction": "terminal",
+        "life": "session",
+        "idle_minutes": 20,
+        "level": "vm",
+        "image": { "name": "agents", "digest": "sha256:dc51b8c96c2d745df3bd5590d990230a482fd247123599548e0632fdbf97fc22" },
+        "max_minutes": 60,
+        "policies": [
+          { "id": "acme-mac", "version": 3, "source": "mac", "sha384": "sha384:6d50996e280c3aec659b6c4074f043dcd3d79bcc5e4ceccce7d4fda3bd8de8fd9ccd4afeba1c0e4fd8c685fd0d63a4d5" }
+        ]
+      }
+    },
+    {
+      "operation": "listRuns",
+      "query": { "limit": 1, "state": ["running"] },
+      "status": 200,
+      "response": {
+        "runs": [
+          {
+            "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+            "title": "Fix the parser",
+            "state": "running",
+            "state_since": "2026-12-24T11:00:10.000Z",
+            "created_at": "2026-12-24T10:59:40.000Z",
+            "started_at": "2026-12-24T11:00:10.000Z",
+            "created_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" },
+            "program": { "kind": "agent", "agent": "claude-code" },
+            "interaction": "terminal",
+            "life": "session",
+            "level": "vm",
+            "max_minutes": 60
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "about": "The person comes back after the connection broke and goes on at byte 18,220.",
+      "operation": "attachTerminal",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "query": { "stdout_position": 18220 },
+      "status": 101
+    },
+    {
+      "operation": "listAccessRequests",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "access_requests": [
+          {
+            "id": "req-1",
+            "kind": "host",
+            "target": "proxy.golang.org:443",
+            "reason": "go test needs to download a module",
+            "raised_at": "2026-12-24T11:00:55.000Z",
+            "expires_at": "2026-12-24T11:02:55.000Z",
+            "answers": ["deny", "once", "session"]
+          }
+        ]
+      }
+    },
+    {
+      "operation": "answerAccessRequest",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "request_id": "req-1" },
+      "request": { "answer": "session" },
+      "status": 200,
+      "response": { "id": "req-1", "answer": "session" }
+    },
+    {
+      "about": "The policy of the Mac forces the allow list. A client cannot open it.",
+      "operation": "changeSettings",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": { "settings": { "run.network.mode": "open" } },
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "policy_refused",
+          "message": "A policy forbids this value.",
+          "request_id": "rqs_01K7ZD9A3B5C7D9E1F3G5H7J9N",
+          "details": { "key": "run.network.mode", "policy": { "id": "acme-mac", "version": 3, "source": "mac" } }
+        }
+      }
+    },
+    {
+      "operation": "changeSettings",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": { "settings": { "run.network.deny": ["*.example.net"] } },
+      "status": 200,
+      "response": { "settings": { "run.network.deny": ["*.example.net"] } }
+    },
+    {
+      "operation": "setControl",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": { "control": "mode", "value": "plan" },
+      "status": 200,
+      "response": { "control": "mode", "value": "plan" }
+    },
+    {
+      "operation": "extendRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": { "max_minutes": 90 },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "state": "running",
+        "state_since": "2026-12-24T11:00:10.000Z",
+        "created_at": "2026-12-24T10:59:40.000Z",
+        "started_at": "2026-12-24T11:00:10.000Z",
+        "created_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" },
+        "program": { "kind": "agent", "agent": "claude-code" },
+        "interaction": "terminal",
+        "life": "session",
+        "level": "vm",
+        "max_minutes": 90
+      }
+    },
+    {
+      "about": "A shell beside the agent.",
+      "operation": "createExec",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "headers": { "idempotency-key": "0c9b5b3e6d1f4a7e8b2a" },
+      "request": { "kind": "shell", "cwd": "/workspace", "terminal": { "columns": 120, "rows": 40 } },
+      "status": 201,
+      "response": {
+        "id": "x1",
+        "kind": "shell",
+        "cwd": "/workspace",
+        "user": "agent",
+        "state": "running",
+        "opened_at": "2026-12-24T11:04:00.000Z",
+        "opened_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" }
+      }
+    },
+    {
+      "operation": "attachExec",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "exec_id": "x1" },
+      "status": 101
+    },
+    {
+      "operation": "listExecs",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "execs": [
+          {
+            "id": "x1",
+            "kind": "shell",
+            "cwd": "/workspace",
+            "user": "agent",
+            "state": "running",
+            "opened_at": "2026-12-24T11:04:00.000Z",
+            "opened_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" }
+          },
+          {
+            "id": "main",
+            "kind": "exec",
+            "argv": ["claude"],
+            "cwd": "/workspace",
+            "user": "agent",
+            "state": "running",
+            "opened_at": "2026-12-24T11:00:10.000Z",
+            "opened_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" }
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    {
+      "operation": "signalExec",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "exec_id": "x1" },
+      "request": { "signal": "SIGHUP" },
+      "status": 200,
+      "response": {
+        "id": "x1",
+        "kind": "shell",
+        "cwd": "/workspace",
+        "user": "agent",
+        "state": "running",
+        "opened_at": "2026-12-24T11:04:00.000Z",
+        "opened_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" }
+      }
+    },
+    {
+      "operation": "putFile",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "query": { "path": "/workspace/notes.txt" },
+      "headers": { "aviary-content-digest": "sha384:f1a2d58e5dcf123d04dbbeb4453ec61274f632bbea8b6cc0e6a22f5aac537901c385b7e98e5049e1aa8619648edb3cd9" },
+      "request_text": "retry with 3 workers\n",
+      "status": 200,
+      "response": {
+        "path": "/workspace/notes.txt",
+        "bytes": 21,
+        "digest": "sha384:f1a2d58e5dcf123d04dbbeb4453ec61274f632bbea8b6cc0e6a22f5aac537901c385b7e98e5049e1aa8619648edb3cd9"
+      }
+    },
+    {
+      "operation": "getFile",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "query": { "path": "/workspace/notes.txt" },
+      "status": 200,
+      "content_type": "application/octet-stream",
+      "response_text": "retry with 3 workers\n"
+    },
+    {
+      "operation": "listEvents",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "query": { "after": 0, "limit": 2 },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "seq": 1,
+            "hash": "sha384:7119887cfce4c0e1bd611e86c7eb599f2ffc4097f684c6a1486c6fcc59fea8a13b22e4f70e5a34eedd4fb884068625af",
+            "record": "{\"actor\":{\"id\":\"alice@example.com\",\"kind\":\"person\",\"vouched_by\":\"cluster\"},\"attrs\":{\"clock\":\"host-realtime\",\"heartbeatSeconds\":60,\"marker\":\"start\",\"state\":\"running\"},\"device_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10\",\"event_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a11\",\"kind\":\"lifecycle\",\"origin\":\"host.vm\",\"outcome\":\"ok\",\"run_id\":\"run_01K7ZD9A3B5C7D9E1F3G5H7J9K\",\"schema\":\"aviary-event/v1\",\"seq\":1,\"summary\":\"Run started\",\"trust\":\"host\",\"ts\":1798110010000000}"
+          },
+          {
+            "seq": 2,
+            "hash": "sha384:2d036a3fd37607688f4ad3fbe443401e6a27be4e49839858d1680e912d4388c342e5f0121fb0bf6d8b061e1baba5b49b",
+            "record": "{\"actor\":{\"kind\":\"program\",\"vouched_by\":\"cluster\"},\"attrs\":{\"kind\":\"host\",\"note\":\"access-request\",\"requestId\":\"req-1\",\"source\":\"gateway\",\"step\":\"raised\",\"target\":\"proxy.golang.org:443\"},\"device_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10\",\"event_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a12\",\"kind\":\"system\",\"origin\":\"host.vm\",\"outcome\":\"ok\",\"prev_hash\":\"sha384:7119887cfce4c0e1bd611e86c7eb599f2ffc4097f684c6a1486c6fcc59fea8a13b22e4f70e5a34eedd4fb884068625af\",\"run_id\":\"run_01K7ZD9A3B5C7D9E1F3G5H7J9K\",\"schema\":\"aviary-event/v1\",\"seq\":2,\"summary\":\"Access request raised\",\"trust\":\"host\",\"ts\":1798110055000000}"
+          }
+        ],
+        "seals": [],
+        "next_after": 2,
+        "head_seq": 57
+      }
+    },
+    {
+      "operation": "stopRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "state": "ending",
+        "state_since": "2026-12-24T11:20:00.000Z",
+        "created_at": "2026-12-24T10:59:40.000Z",
+        "started_at": "2026-12-24T11:00:10.000Z",
+        "created_by": { "kind": "person", "id": "alice@example.com", "vouched_by": "cluster" },
+        "program": { "kind": "agent", "agent": "claude-code" },
+        "interaction": "terminal",
+        "life": "session",
+        "level": "vm",
+        "max_minutes": 90
+      }
+    },
+    {
+      "operation": "getResult",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "complete": true,
+        "collected_at": "2026-12-24T11:20:06.000Z",
+        "from_machine": true,
+        "parts": [
+          { "part": "patch", "bytes": 85, "digest": "sha384:a16505b94c875f6be0b72bd5b2fec1afaebe71b716706c6eb3fbe065b40e11471571d5efa4490c56437c58fc8c0ed6b4", "changed": 1, "deleted": 0 }
+        ]
+      }
+    },
+    {
+      "operation": "getResultPart",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K", "part": "patch" },
+      "status": 200,
+      "content_type": "application/octet-stream",
+      "response_text": "--- a/parser.go\n+++ b/parser.go\n@@ -12,1 +12,1 @@\n-\tif n > limit {\n+\tif n >= limit {\n"
+    },
+    {
+      "operation": "verifyRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "response": {
+        "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "valid": true,
+        "ended": true,
+        "checked_at": "2026-12-24T11:21:00.000Z",
+        "events": 312,
+        "lost": 0,
+        "faults": [],
+        "key_ids": [
+          "sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305",
+          "sha384:0b2f65bfec3bc6f0b1a776fe32d92ebff29494e1c137ab59c043c8ac0fcc0f1128e420372ebe4eb598c89ff641c56403"
+        ]
+      }
+    },
+    {
+      "about": "Only the first line of the file, the header.",
+      "operation": "exportRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 200,
+      "content_type": "application/x-ndjson",
+      "response_text": "{\"schema\":\"aviary-export/v1\",\"device_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10\",\"run_id\":\"run_01K7ZD9A3B5C7D9E1F3G5H7J9K\",\"records\":312,\"live\":false,\"verified_at\":\"2026-12-24T11:21:30Z\",\"key_ids\":[\"sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305\"]}\n"
+    },
+    {
+      "operation": "removeRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": { "reason": "The patch is merged and the export is kept." },
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "removed_at": "2026-12-24T11:30:00.000Z",
+        "events": 312,
+        "head": { "seq": 312, "hash": "sha384:8ae64730c9d5a8c2d952f02daa829aec6e72085eecdc5e09254715bd253a692f652a2a3e20fb845ada8c6e5b767b8027" }
+      }
+    },
+    {
+      "operation": "getRun",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "status": 410,
+      "response": {
+        "error": {
+          "code": "run_removed",
+          "message": "The records of this run were removed.",
+          "request_id": "rqs_01K7ZD9A3B5C7D9E1F3G5H7J9P"
+        }
+      }
+    }
+  ]
+}

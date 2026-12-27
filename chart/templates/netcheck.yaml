@@ -1,0 +1,100 @@
+{{- /* Runs before anything is installed or changed. When it fails, Helm stops. See go/operator/netcheck. */ -}}
+{{- $hook := "helm.sh/hook: pre-install,pre-upgrade\nhelm.sh/hook-delete-policy: before-hook-creation,hook-succeeded" -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netcheck-listener
+  namespace: aviary-system
+  annotations:
+    {{- $hook | nindent 4 }}
+    helm.sh/hook-weight: "-3"
+spec:
+  podSelector: {matchLabels: {aviary.iraven.io/part: netcheck-listener}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {aviary.iraven.io/part: netcheck}}}]
+      ports: [{protocol: TCP, port: 9001}, {protocol: TCP, port: 9003}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netcheck
+  namespace: aviary-system
+  annotations:
+    {{- $hook | nindent 4 }}
+    helm.sh/hook-weight: "-3"
+spec:
+  podSelector: {matchLabels: {aviary.iraven.io/part: netcheck}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {aviary.iraven.io/part: netcheck-listener}}}]
+      ports: [{protocol: TCP, port: 9001}, {protocol: TCP, port: 9002}]
+    {{- include "aviary.dns" . | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netcheck
+  namespace: aviary-system
+  annotations:
+    {{- $hook | nindent 4 }}
+    helm.sh/hook-weight: "-2"
+spec:
+  clusterIP: None
+  selector: {aviary.iraven.io/part: netcheck-listener}
+  ports: [{name: open, port: 9001}, {name: ingress, port: 9002}, {name: egress, port: 9003}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netcheck-listener
+  namespace: aviary-system
+  annotations:
+    {{- $hook | nindent 4 }}
+    helm.sh/hook-weight: "-2"
+spec:
+  replicas: 1
+  selector: {matchLabels: {aviary.iraven.io/part: netcheck-listener}}
+  template:
+    metadata: {labels: {aviary.iraven.io/part: netcheck-listener}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "aviary.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: listener
+          image: {{ .Values.image | quote }}
+          command: [/usr/local/bin/aviary-netcheck, listen]
+          securityContext: {{- include "aviary.containerSecurity" . | nindent 12 }}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: netcheck
+  namespace: aviary-system
+  annotations:
+    {{- $hook | nindent 4 }}
+    helm.sh/hook-weight: "-1"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 270
+  template:
+    metadata: {labels: {aviary.iraven.io/part: netcheck}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {{- include "aviary.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: check
+          image: {{ .Values.image | quote }}
+          command: [/usr/local/bin/aviary-netcheck, check, netcheck.aviary-system.svc]
+          securityContext: {{- include "aviary.containerSecurity" . | nindent 12 }}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}

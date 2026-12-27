@@ -1,0 +1,11 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  os: macos
+  base: company-base
+# image.base is a linux base, image.os says macos.
+# expect: 9:9 image.base related 8

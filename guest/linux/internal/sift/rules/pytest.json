@@ -1,0 +1,25 @@
+{
+  "name": "pytest",
+  "family": "tests",
+  "match": [{ "program": "pytest" }],
+  "shortClusters": true,
+  "off": [
+    "-h", "--help", "-V", "--version", "-s", "--capture", "-r", "-o", "--override-ini",
+    "--co", "--collect-only", "--collectonly", "--fixtures", "--fixtures-per-test", "--funcargs",
+    "--markers", "--cache-show", "--setup-show", "--setup-plan", "--setup-only", "--durations",
+    "--cov", "--cov-report", "--pdb", "--trace", "--debug", "--trace-config", "--log-cli-level",
+    "--junitxml", "--junit-xml", "--resultlog", "--result-log", "--report-log", "--json-report",
+    "--tap", "--teamcity"
+  ],
+  "keepBlocks": [
+    { "start": "^=+ (ERRORS|FAILURES|PASSES|warnings summary|short test summary info) =+$", "end": "^\\x00" }
+  ],
+  "dropLines": [
+    "^=+ test session starts =+$",
+    "^(platform|cachedir:|rootdir:|configfile:|testpaths:|plugins:) ",
+    "^\\S+\\.py [.FEsxX]+( +\\[ *[0-9]+%\\])?$",
+    "^[.FEsxX]+ +\\[ *[0-9]+%\\]$",
+    "^\\S+::.* PASSED +\\[ *[0-9]+%\\]$"
+  ],
+  "always": ["^(=+ )?(no tests ran|[0-9]+ [a-z]+(, [0-9]+ [a-z]+)*) in [0-9]+(\\.[0-9]+)?s\\b"]
+}

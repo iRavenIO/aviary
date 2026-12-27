@@ -1,0 +1,92 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aviary-operator, namespace: aviary-system}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aviary-relay, namespace: aviary-system}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aviary-core, namespace: aviary-system}
+automountServiceAccountToken: false
+---
+# The one ClusterRole. Only the operator has it, and the policies aviary-operator and aviary-namespaces
+# narrow what it writes to the namespaces of runs. It reads no Secret and no ConfigMap by it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: aviary}
+rules:
+  - {apiGroups: [aviary.iraven.io], resources: [runs], verbs: [get, list, watch, patch, delete]}
+  - {apiGroups: [aviary.iraven.io], resources: [runaccesses], verbs: [get, list, watch, delete]}
+  - {apiGroups: [aviary.iraven.io], resources: [clusterpolicies], verbs: [get, list, watch]}
+  - {apiGroups: [aviary.iraven.io], resources: [runs/status, clusterpolicies/status], verbs: [patch]}
+  - {apiGroups: [""], resources: [namespaces, pods], verbs: [get, list, watch, create, delete]}
+  - {apiGroups: [""], resources: [services, configmaps], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [secrets], verbs: [create]}
+  - {apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [nodes], verbs: [list, watch]}
+  # The addresses behind the service of the API server.
+  - {apiGroups: [discovery.k8s.io], resources: [endpointslices], resourceNames: [kubernetes], verbs: [get]}
+  # Only to see since when the rule aviary-runs has been there.
+  - {apiGroups: [admissionregistration.k8s.io], resources: [validatingadmissionpolicies, validatingadmissionpolicybindings], resourceNames: [aviary-runs], verbs: [get]}
+  - {apiGroups: [node.k8s.io], resources: [runtimeclasses], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: aviary}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: aviary}
+subjects: [{kind: ServiceAccount, name: aviary-operator, namespace: aviary-system}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aviary-operator, namespace: aviary-system}
+rules:
+  - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [create]}
+  - {apiGroups: [coordination.k8s.io], resources: [leases], resourceNames: [aviary-operator], verbs: [get, update]}
+  - {apiGroups: ["", events.k8s.io], resources: [events], verbs: [create, patch]}
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [core-keys], verbs: [get]}
+  - {apiGroups: [""], resources: [configmaps], verbs: [delete]}
+  # Only for the dry run that asks whether the policy aviary-runs holds.
+  - {apiGroups: [aviary.iraven.io], resources: [runs], verbs: [create]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aviary-operator, namespace: aviary-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aviary-operator}
+subjects: [{kind: ServiceAccount, name: aviary-operator, namespace: aviary-system}]
+---
+# The core reads what the operator says about each run, and publishes the fingerprints of its keys. It has
+# no right outside this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aviary-core, namespace: aviary-system}
+rules:
+  - {apiGroups: [""], resources: [configmaps], verbs: [get, list, create]}
+  - {apiGroups: [""], resources: [configmaps], resourceNames: [core-keys], verbs: [update]}
+  - {apiGroups: [aviary.iraven.io], resources: [runaccesses], verbs: [get, list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aviary-core, namespace: aviary-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aviary-core}
+subjects: [{kind: ServiceAccount, name: aviary-core, namespace: aviary-system}]
+---
+# What a person needs here: the proxy to the relay, and an access to an ended run.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aviary-client, namespace: aviary-system}
+rules:
+  - {apiGroups: [""], resources: [services/proxy], resourceNames: ["relay:session"], verbs: [get]}
+  - {apiGroups: [aviary.iraven.io], resources: [runaccesses], verbs: [create]}
+{{- with .Values.clients }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aviary-client, namespace: aviary-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aviary-client}
+subjects:
+  {{- toYaml . | nindent 2 }}
+{{- end }}

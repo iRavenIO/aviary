@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "web-app-91c2e0",
+    "name": "web-app",
+    "path": "/Users/example/Projects/web-app"
+  },
+  "image": {
+    "os": "linux",
+    "distro": "ubuntu-24.04",
+    "arch": "arm64",
+    "base": "ubuntu-24.04",
+    "packages": {
+      "apt": [
+        "jq",
+        "make"
+      ],
+      "brew": []
+    },
+    "runtimes": {},
+    "tools": [],
+    "users": [],
+    "env": {},
+    "files": [],
+    "steps": [
+      {
+        "name": "Install node",
+        "run": "apt-get install -y nodejs"
+      }
+    ],
+    "verify": [
+      "node --version"
+    ],
+    "build": {
+      "network": {
+        "mode": "allowlist",
+        "allow": [
+          {
+            "id": "example-api",
+            "host": "api.example.com",
+            "methods": [
+              "GET"
+            ],
+            "paths": [
+              "/**"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "run": {
+    "profile": "open-network",
+    "guest": {
+      "user": "agent"
+    },
+    "agent": {
+      "importSettings": false,
+      "skipPermissions": true
+    },
+    "changes": {
+      "apply": "manual"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+schema: 1
+kind: Agent
+id: codex
+run:
+  profile: strict
+  network:
+    quic: false
+# The strict profile sets network mode allowlist; quic written beside it has no effect.
+# expect: 7:5 run.network.quic related 5

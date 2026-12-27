@@ -1,0 +1,8 @@
+{
+  "name": "cargo-test",
+  "family": "tests",
+  "match": [{ "program": "cargo", "sub": "test" }],
+  "off": ["--message-format", "--format", "--list", "--report-time", "-Z"],
+  "dropLines": ["^test .+ \\.\\.\\. (ok|ignored)$", "^\\s+(Compiling|Checking|Downloaded|Downloading|Locking|Updating|Adding) "],
+  "always": ["^test result: ", "^\\s+Finished "]
+}

@@ -1,0 +1,33 @@
+--- stderr ---
+[... 27 lines left out]
+warning: unused dependency `clap`
+  --> Cargo.toml:10:1
+   |
+10 | clap = "4"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `clap`
+warning: unused dependency `regex`
+ --> Cargo.toml:8:1
+  |
+8 | regex = "1"
+  | ^^^^^^^^^^^
+  |
+help: consider removing the dependency on `regex`
+warning: unused dependency `serde`
+ --> Cargo.toml:7:1
+  |
+7 | serde = { version = "1", features = ["derive"] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde`
+warning: unused dependency `serde_json`
+ --> Cargo.toml:9:1
+  |
+9 | serde_json = "1"
+  | ^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde_json`
+warning: `crp` (manifest) generated 4 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.17s

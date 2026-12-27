@@ -1,0 +1,1 @@
+{"index":1,"name":"image.steps[0] café","script":"printf '%s\\n' \"café 🐦\" /tmp\t\u0001\r\nexit 0\n","timeoutMs":60000,"type":"provisionStep"}

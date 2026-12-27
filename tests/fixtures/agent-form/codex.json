@@ -1,0 +1,1 @@
+{"hooks":{"beforeTool":"PreToolUse","commandRules":{"env":"CODEX_HOME","envPaths":["rules"],"home":[".codex/rules"],"project":[".codex/rules"],"system":["/etc/codex/rules","/etc/codex/requirements.toml"]},"neverAsks":"bypassPermissions","payload":{"cwd":"cwd","event":"hook_event_name","input":"tool_input","mode":"permission_mode","tool":"tool_name"},"tools":{"shell":"Bash"}}}

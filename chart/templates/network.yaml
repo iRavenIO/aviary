@@ -1,0 +1,88 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: closed, namespace: aviary-system}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: operator, namespace: aviary-system}
+spec:
+  podSelector: {matchLabels: {aviary.iraven.io/part: operator}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        {{- range .Values.network.apiServer.ranges }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        {{- range .Values.network.apiServer.ports }}
+        - {protocol: TCP, port: {{ int . }}}
+        {{- end }}
+    # To see that somebody listens where no machine may get: a kubelet, the core, an address of the internet.
+    - to:
+        {{- range .Values.network.clusterRanges }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 10250}]
+    - to: [{podSelector: {matchLabels: {aviary.iraven.io/part: core}}}]
+      ports: [{protocol: TCP, port: 8445}]
+    - to:
+        {{- $outside := .Values.clusterPolicy.outsideTarget }}
+        {{- $address := regexReplaceAll ":[0-9]+$" $outside "" | trimPrefix "[" | trimSuffix "]" }}
+        - ipBlock: {cidr: "{{ $address }}/{{ if contains ":" $address }}128{{ else }}32{{ end }}"}
+      ports: [{protocol: TCP, port: {{ regexFind "[0-9]+$" $outside }}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: relay, namespace: aviary-system}
+spec:
+  podSelector: {matchLabels: {aviary.iraven.io/part: relay}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{protocol: TCP, port: 8080}]
+      from:
+        {{- range .Values.relay.clientRanges }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+  # No way to a keeper: the port of its live calls is open to the core alone.
+  egress:
+    - to:
+        - podSelector: {matchLabels: {aviary.iraven.io/part: core}}
+      ports: [{protocol: TCP, port: 8443}]
+    {{- include "aviary.dns" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: core, namespace: aviary-system}
+spec:
+  podSelector: {matchLabels: {aviary.iraven.io/part: core}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {aviary.iraven.io/part: relay}}
+        {{- range .Values.core.clientRanges }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 8443}]
+    - from:
+        - namespaceSelector: {matchLabels: {aviary.iraven.io/managed: "true"}}
+          podSelector: {matchLabels: {aviary.iraven.io/part: keeper}}
+        # The operator only sees that the port answers. It has no key the core takes.
+        - podSelector: {matchLabels: {aviary.iraven.io/part: operator}}
+      ports: [{protocol: TCP, port: 8445}]
+  egress:
+    # The live calls go to the keeper of a run. Run namespaces are the ones the operator marks.
+    - to:
+        - namespaceSelector: {matchLabels: {aviary.iraven.io/managed: "true"}}
+          podSelector: {matchLabels: {aviary.iraven.io/part: keeper}}
+      ports: [{protocol: TCP, port: 8443}]
+    - to:
+        {{- range .Values.network.apiServer.ranges }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        {{- range .Values.network.apiServer.ports }}
+        - {protocol: TCP, port: {{ int . }}}
+        {{- end }}

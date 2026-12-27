@@ -1,0 +1,6 @@
+~/.aviary/projects/web-app-91c2e0/config.yaml:10:3: error: run.netwrok: unknown key `netwrok`; did you mean `network`
+  hint: rename it to `network`, or remove it
+~/.aviary/projects/web-app-91c2e0/config.yaml:13:11: error: run.vm.cpus: 0 is less than the minimum 1
+  hint: use a value of at least 1
+~/.aviary/projects/web-app-91c2e0/config.yaml:16:12: error: image.rosetta: must be a boolean, not an integer
+  hint: write true or false

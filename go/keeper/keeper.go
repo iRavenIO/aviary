@@ -1,0 +1,397 @@
+package keeper
+
+import (
+	"cmp"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/iRavenIO/aviary/gateway/pod"
+	"github.com/iRavenIO/aviary/go/core/intake"
+	"github.com/iRavenIO/aviary/go/link"
+	"github.com/iRavenIO/aviary/go/run"
+)
+
+// Config is what a keeper needs for its one run.
+type Config struct {
+	Request run.Request
+	Run     run.Run
+
+	// Identity is the key of this keeper for this run, and Guest the pin of the machine's.
+	Identity tls.Certificate
+	Guest    link.Pin
+	// Listener takes the connections of the machine. It is the only way in.
+	Listener net.Listener
+
+	// Connect gives the connections to the helpers: pod.Open in the keeper pod.
+	Connect func(context.Context) (*pod.Conns, error)
+	// MAC is the address of the machine's network device, as av-netstack was told.
+	MAC string
+
+	// Walls says how wall 3 is proven. Its Identity is the keeper's.
+	Walls WallsConfig
+	// Blocked are the ranges of the cluster that no request may reach, whatever a policy opens.
+	Blocked []netip.Prefix
+
+	// ClusterPolicy is the document of the ClusterPolicy. nil: it has none.
+	ClusterPolicy *run.PolicyDocument
+	// Exceptions are the services of the cluster that this run may reach, and Closed the addresses that none of them
+	// opens: the API server and the nodes.
+	Exceptions []Exception
+	Closed     []netip.Prefix
+	// SharedNode says that the cluster lets a machine below the level vm and its keeper share a node.
+	SharedNode bool
+	// Isolation is set for a run at the level vm, and Root when the ClusterPolicy grants root there.
+	Isolation *Isolation
+	Root      bool
+	// OwnNode is the address of this keeper's node, OwnAddress the one of its pod, and CoreHost the core by its name.
+	OwnNode    string
+	OwnAddress netip.Addr
+	CoreHost   string
+	// Resolve finds the addresses of CoreHost. nil: the resolver of the pod.
+	Resolve func(context.Context, string) ([]netip.Addr, error)
+
+	// Session has the connections of the core for the calls that need the living machine: session.FromCore. nil: none.
+	Session net.Listener
+
+	// Core takes the records of the run. A record that it does not take in time cuts the run off.
+	Core Core
+	// Flush is how long the end of the run may take at most, from when it was asked for or the program was over until the
+	// core has everything. 0: the grace period of the pod without a reserve. Stall is how long it waits for a core
+	// that makes no progress. 0: two minutes.
+	Flush, Stall time.Duration
+
+	// Number is above 1 for a keeper that comes after another one of the same run; see [Succeed].
+	Number int
+	// TakeOver is how long such a keeper waits for the machine. 0: two minutes. A guest that lost its keeper tries again
+	// at least every 30 seconds.
+	TakeOver time.Duration
+
+	Dir         string // of the records, the output and the result; it must be new
+	LogBytes    int64  // the most bytes of records
+	OutputBytes int64  // the most bytes that are kept of each output
+	// VolumeBytes is the size of the volume that Dir is on. Uploads and results get what the log and the output leave of
+	// it: a volume that is full takes the whole pod with it, and the log too.
+	VolumeBytes int64
+	MostMinutes int // the longest limit of a run here
+
+	Limits run.Limits
+	// Resume is how long a broken link may take to come back.
+	Resume time.Duration
+}
+
+// Keeper drives one run.
+type Keeper struct {
+	cfg     Config
+	driver  *run.Driver
+	link    *link.Link
+	machine *machine
+	walls   *Walls
+	gateway *gateway
+	store   *store
+	sender  *sender
+	calls   *calls
+	quiet   context.CancelFunc // ends the sender
+	files   []io.Closer
+}
+
+// check refuses what this keeper cannot do yet, before anything is made.
+func (c Config) check() error {
+	r := c.Request
+	switch {
+	case c.Run.Level == levelVM && (c.Isolation == nil || c.Isolation.RuntimeClass == "" || !slices.ContainsFunc(c.Isolation.Nodes, func(n NodeKernel) bool { return n.MayRun })):
+		return errors.New("keeper: a run at the level vm, and nothing is said of its place")
+	case wantsRoot(r) && c.Run.Level != levelVM:
+		return refused("settings", keyUser+": root is given only at the level vm, where the machine is a VM of its own.")
+	case wantsRoot(r) && !c.Root:
+		return refused("settings", keyUser+": the ClusterPolicy gives no root.")
+	case c.Number > 1:
+		return errors.New("keeper: the run had a keeper already, and its program does not start again")
+	case r.Interaction != run.InteractionNone:
+		return refused("interaction", "This keeper gives no terminal yet.")
+	case slices.ContainsFunc(r.Secrets, func(s run.SecretRequest) bool { return s.Source == nil }):
+		return refused("secrets", "This keeper takes no sealed value yet. Store the key with aviary-run secret set and name it as the source of the secret.")
+	case len(c.Blocked) == 0:
+		return errors.New("keeper: the ranges of the cluster are not named")
+	case slices.ContainsFunc(c.Blocked, func(p netip.Prefix) bool { return !p.IsValid() || p.Addr().Is4In6() }):
+		return errors.New("keeper: a range of the cluster is not valid")
+	case slices.ContainsFunc(c.Closed, func(p netip.Prefix) bool { return !p.IsValid() || p.Addr().Is4In6() }):
+		return errors.New("keeper: a closed address of the cluster is not valid")
+	case checkExceptions(c.Exceptions, c.Closed) != nil:
+		return checkExceptions(c.Exceptions, c.Closed)
+	case len(c.Exceptions) > 0 && c.CoreHost == "":
+		return errors.New("keeper: the core is not named, so no exception can be opened")
+	case c.MostMinutes < 1 || c.MostMinutes > 1440:
+		return errors.New("keeper: the longest time of a run is out of range")
+	case c.Listener == nil || c.Connect == nil || c.Core == nil || c.LogBytes <= 0 || c.OutputBytes < 0:
+		return errors.New("keeper: a part of the configuration is missing")
+	}
+	return nil
+}
+
+// volumeReserve is what the file system and small files take of the volume.
+const volumeReserve = 32 << 20
+
+// room is what the log and the output of the program leave of the volume, also when each of them is full.
+func (c Config) room() int64 {
+	return c.VolumeBytes - c.LogBytes - c.LogBytes/16 - 2*c.OutputBytes - volumeReserve
+}
+
+// archive is how large the upload of the run is.
+func (c Config) archive() int64 {
+	if in := c.Request.Inputs; in != nil && in.Files != nil {
+		return in.Files.Bytes
+	}
+	return 0
+}
+
+// unpacked is how much an upload may become, which stands beside it on the volume for a while. Both are gone before the
+// program starts, and only at its end the result comes.
+func (c Config) unpacked() int64 { return c.room() - c.archive() }
+
+// fit gives the limits of sizes that the volume has room for.
+func (c Config) fit() (run.Limits, error) {
+	l, room := c.Limits, c.room()
+	if c.VolumeBytes <= 0 || room <= 0 {
+		return l, errors.New("keeper: the volume has no room beside the log and the output, or its size is not named")
+	}
+	if c.archive() >= min(l.ArchiveBytes, room) {
+		return l, &run.Error{Code: run.TooLarge, Message: "The files of the run are too large for the volume of its keeper.", Details: map[string]any{"limit_bytes": min(l.ArchiveBytes, room)}}
+	}
+	l.ArchiveBytes, l.ResultBytes = min(l.ArchiveBytes, room), min(l.ResultBytes, room)
+	return l, nil
+}
+
+// isolationOfRun gives what the guest's kernel is held against, nil below the level vm.
+func (c Config) isolationOfRun() *Isolation {
+	if c.Run.Level != levelVM {
+		return nil
+	}
+	return c.Isolation
+}
+
+// New makes a keeper and begins to listen for the machine. Close ends what Drive did not.
+func New(cfg Config) (_ *Keeper, err error) {
+	if err := cfg.check(); err != nil {
+		return nil, err
+	}
+	if cfg.Limits, err = cfg.fit(); err != nil {
+		return nil, err
+	}
+	k := &Keeper{cfg: cfg}
+	defer func() {
+		if err != nil {
+			k.Close()
+		}
+	}()
+	if k.store, err = newStore(cfg.Dir, cfg.LogBytes); err != nil {
+		return nil, err
+	}
+	stdout, out, err := k.store.output("stdout", cfg.OutputBytes)
+	if err != nil {
+		return nil, err
+	}
+	k.files = append(k.files, stdout)
+	stderr, errOut, err := k.store.output("stderr", cfg.OutputBytes)
+	if err != nil {
+		return nil, err
+	}
+	k.files = append(k.files, stderr)
+	cfg.Walls.Identity = cfg.Identity
+	if k.walls, err = NewWalls(cfg.Walls); err != nil {
+		return nil, err
+	}
+	if k.link, err = link.Keeper(link.Config{Identity: cfg.Identity, Peer: cfg.Guest, Resume: cfg.Resume}); err != nil {
+		return nil, err
+	}
+	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, k.store.helper, k.store.fallen)
+	k.gateway.secrets = cfg.Request.Secrets
+	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
+	if cfg.Resolve != nil {
+		k.gateway.resolve = cfg.Resolve
+	}
+	if in := cfg.Request.Inputs; in != nil && in.Files != nil && in.Files.Kind == run.KindGit {
+		if k.gateway.clone, err = cloneRules(*in.Files); err != nil {
+			return nil, err
+		}
+		k.gateway.private = in.Files.KubernetesSecret != nil
+	}
+	files := cfg.Limits
+	files.Start = files.Files // each of these steps has the limit of files
+	k.walls.opened = func() { k.store.nodeOpened(k.walls.ownNode()) }
+	k.store.logLost = k.gateway.frames.logLost
+	k.sender = newSender(cfg.Core, k.store, k.gateway.fail)
+	k.store.sender = k.sender
+	var talk context.Context
+	talk, k.quiet = context.WithCancel(context.Background())
+	go k.sender.run(talk)
+	go k.store.watch(talk)
+	k.calls = newCalls(k)
+	k.machine = newMachine(k.link, machineConfig{
+		isolation: cfg.isolationOfRun(),
+		main:      k.calls.main,
+		mac:       cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, endedBy: func() *run.Actor { return k.driver.EndedBy() },
+		tunnel: k.gateway.Tunnel, placeholders: k.gateway.placeholders, cloned: k.gateway.cloned, refusal: k.gateway.refusal, record: k.store.Record,
+		files:  newMachineFiles(k.link, cfg.Dir, files, cfg.unpacked()),
+		stdout: out, stderr: errOut, outputLost: k.store.outputLost,
+	})
+	var giveRoot func()
+	if wantsRoot(cfg.Request) { // check() let it pass, so it is granted
+		giveRoot = k.machine.grantRoot
+	}
+	k.driver, err = run.New(run.Config{
+		GiveRoot: giveRoot,
+		Given:    true, // check() let only secrets of the cluster pass, and av-injector reads their values
+		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: settings{
+			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil,
+			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
+		},
+		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Notes: func() []run.Record {
+			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes())
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if files := uploaded(cfg.Request); files != nil {
+		go k.fetchFiles(talk, *files)
+	}
+	if cfg.Session != nil {
+		k.calls.serve(cfg.Session)
+	}
+	go func() { _ = k.link.Serve(cfg.Listener) }() // it ends with the link, and the link tells why
+	return k, nil
+}
+
+// Driver is what a server of the run API calls.
+func (k *Keeper) Driver() *run.Driver { return k.driver }
+
+// Drive takes the run to its end. When ctx ends, the run is ended in order as one whose keeper is lost.
+func (k *Keeper) Drive(ctx context.Context) (run.Run, error) {
+	watch, stop := context.WithCancel(ctx)
+	defer stop()
+	go k.walls.watch(watch)
+	// The grace period of the pod runs from the moment on in which the keeper is told to end.
+	told := make(chan time.Time, 1)
+	defer context.AfterFunc(ctx, func() { told <- time.Now() })()
+	r, err := k.driver.Drive(ctx)
+	from := time.Now()
+	if ctx.Err() != nil {
+		from = <-told // the time that the end of the program and the files took is gone
+	}
+	last, end := context.WithDeadline(context.WithoutCancel(ctx), from.Add(cmp.Or(k.cfg.Flush, run.KeeperGrace-run.KeeperReserve)))
+	defer end()
+	_ = k.sender.flush(last, cmp.Or(k.cfg.Stall, stallWait)) // LogFault says what is missing
+	k.quiet()
+	if r.State != run.Completed {
+		// The driver knows that the machine was lost, and only the machine knows why.
+		err = errors.Join(err, k.machine.why())
+	}
+	if err != nil {
+		err = fmt.Errorf("keeper: the run ended with a fault: %w", err)
+	}
+	return r, err
+}
+
+// Visit says who came to a listener of the keeper and where, when that is what broke the walls.
+func (k *Keeper) Visit() *run.Visit {
+	select {
+	case <-k.walls.Broken():
+		return k.walls.fall.visit()
+	default:
+		return nil
+	}
+}
+
+// Cause says, with what Drive gave, what kept a run from its start, in a word of [run.EndReport], or nothing. The log has it only for a run
+// that began.
+func (k *Keeper) Cause(r run.Run, err error) string {
+	if r.Failure == nil || r.Failure.Code != "start_failed" {
+		return ""
+	}
+	select {
+	case <-k.walls.Broken():
+		return k.walls.fall.cause()
+	default:
+	}
+	switch {
+	case errors.Is(err, errRuleLate): // the machine itself came through
+		return run.CauseRuleLate
+	case errors.Is(err, ErrWall):
+		return run.CauseWall
+	case k.machine.why() != nil:
+		return run.CauseMachine
+	case isOver(k.gateway.Down()):
+		return run.CauseGateway
+	}
+	return ""
+}
+
+func isOver(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// LogFault says what is missing of the log after Drive, or nil. It has nothing to do with how the run ended.
+func (k *Keeper) LogFault() error { return errors.Join(k.store.fault(), k.gateway.gap()) }
+
+// Refusal gives the code with which the core refused this keeper for good (`restored`, `gone`, `old-keeper` and so on),
+// or nothing.
+func (k *Keeper) Refusal() string {
+	select {
+	case <-k.sender.over:
+	default:
+		return ""
+	}
+	var f *intake.Fault
+	if errors.As(k.sender.why, &f) {
+		return f.Code
+	}
+	return "disagreement"
+}
+
+// Close ends everything that is still open.
+func (k *Keeper) Close() {
+	if k.calls != nil {
+		k.calls.close()
+	}
+	if k.link != nil {
+		_ = k.link.Close()
+	}
+	if k.gateway != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = k.gateway.Close(ctx)
+	}
+	if k.walls != nil {
+		k.walls.Close()
+	}
+	if k.quiet != nil {
+		k.quiet()
+	}
+	if k.store != nil {
+		_ = k.store.close()
+	}
+	for _, f := range k.files {
+		_ = f.Close()
+	}
+	if k.cfg.Listener != nil {
+		_ = k.cfg.Listener.Close()
+	}
+	if k.cfg.Walls.Reports != nil {
+		_ = k.cfg.Walls.Reports.Close()
+	}
+	if k.cfg.Session != nil {
+		_ = k.cfg.Session.Close()
+	}
+}

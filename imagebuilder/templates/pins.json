@@ -1,0 +1,40 @@
+{
+  "agents": {
+    "claude-code": {
+      "Version": "2.1.358",
+      "BinaryURL": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-arm64/claude",
+      "BinarySHA256": "8e28298e689f84b8fbe66f09ecf9acade601a50383a2bf4631bb33dd1c21c401"
+    },
+    "codex": {
+      "Version": "0.180.0",
+      "URL": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-aarch64-unknown-linux-musl.tar.gz",
+      "SHA256": "4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c",
+      "Member": "codex-aarch64-unknown-linux-musl",
+      "BinaryPath": "/usr/local/bin/codex",
+      "Host": {
+        "URL": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
+        "SHA256": "e8bf862489d767f387807ddfd3b1c2c5fd51ecfba38d9fc432a35c83b92590e8",
+        "Member": "codex-code-mode-host-aarch64-unknown-linux-musl",
+        "BinaryPath": "/usr/local/bin/codex-code-mode-host"
+      }
+    }
+  },
+  "shared": {
+    "chromeDevtoolsMCP": {
+      "Version": "1.17.0",
+      "URL": "https://registry.npmjs.org/chrome-devtools-mcp/-/chrome-devtools-mcp-1.17.0.tgz",
+      "SHA256": "c1d739dbc1b3345bde4085cce6d91ed4de4c77cc080d0201967eed941bd9a003"
+    },
+    "chromium": {
+      "Version": "161.0.8219.4",
+      "URL": "https://storage.googleapis.com/chrome-for-testing-public/161.0.8219.4/linux-arm64/chrome-linux-arm64.zip",
+      "SHA256": "bf01cb7c4e50570e919d53017cd5f546c65879fe7c68ff84698ef836b2944174",
+      "Size": 210960393
+    },
+    "node": {
+      "Version": "26.15.1",
+      "TarballURL": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.xz",
+      "SHA256": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420"
+    }
+  }
+}

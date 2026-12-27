@@ -1,0 +1,118 @@
+;; Sandbox profile of av-remote, the daemon's client for the runs on a cluster.
+;;
+;; av-remote gets the place, its pinned keys, the access key and every secret in
+;; messages on one inherited socket. It connects out over TCP and keeps no
+;; state. Files that are too large for a message lie in one folder that aviaryd
+;; made for it: what is sent, and what came back. It may read and write there and
+;; nowhere else, listen on no socket and start no process. Which place it speaks
+;; to is decided by the pinned keys, not here: a sandbox network rule can name
+;; only "*" or "localhost" as a host.
+;;
+;; aviaryd starts it as:
+;;   sandbox-exec -D HELPER=<path of av-remote>
+;;     -D HELPER_DIR=<folder that holds av-remote> -D FOLDER=<its own folder>
+;;     -f remote.sb <HELPER> --socket-fd 3 --folder <FOLDER>
+;; and, only for a relay on this Mac, -D RELAY=localhost:<its port>.
+;; All three must be real paths: the profile compares paths after symlinks are
+;; resolved.
+;;
+;; Tested by tests/security/sandbox-remote.sh.
+
+(version 1)
+
+;; Everything not allowed below is refused with EPERM.
+(deny default)
+
+;; ---- Shared base: the same in netstack.sb, proxy.sb, injector.sb and
+;; ---- imagebuilder.sb. It is what a Go binary needs to start on macOS.
+
+;; sandbox-exec applies the profile first and then executes the helper, so
+;; the helper's own file is the one program this profile lets it start.
+(allow process-exec (literal (param "HELPER")))
+;; dyld maps the helper's file.
+(allow file-read* (literal (param "HELPER")))
+;; dyld on macOS 27 opens the root folder at start and aborts the process
+;; when it cannot. This allows listing the names in "/" and nothing below it.
+(allow file-read-data (literal "/"))
+;; The system libraries and the dyld shared cache. The kernel maps the
+;; cache, so a Go binary starts without these on macOS 27.2.1; they are kept
+;; read-only so a later dyld that checks the files still starts. They hold
+;; no user data.
+(allow file-read*
+  (subpath "/usr/lib")
+  (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Library/dyld"))
+;; The kernel settings the Go runtime and libSystem read at start: page size
+;; and processor count (the runtime stops without them), the CPU feature
+;; flags (atomics, SHA and the constant-time mode used by crypto), the open
+;; file limit, and the OS version and boot settings libSystem checks.
+(allow sysctl-read
+  (sysctl-name
+    "hw.pagesize" "hw.pagesize_compat" "hw.ncpu" "hw.activecpu"
+    "hw.logicalcpu" "hw.logicalcpu_max" "hw.ephemeral_storage"
+    "kern.osrelease" "kern.osproductversion" "kern.osvariant_status"
+    "kern.iossupportversion" "kern.bootargs" "kern.maxfilesperproc"
+    "security.mac.lockdown_mode_state")
+  (sysctl-name-prefix "hw.optional."))
+;; /dev/null and /dev/urandom, read only. Go's crypto/rand uses getentropy,
+;; which needs no file; /dev/urandom stays readable for libraries that open
+;; it. A descriptor aviaryd passes in (standard error included) was opened
+;; before the profile applied and is not checked again.
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
+
+;; ---- End of the shared base.
+
+;; ---- Outbound TCP.
+
+;; The core, a server or the API of Kubernetes, at any address and port: a
+;; cluster can stand in a private network.
+(allow network-outbound (remote tcp "*:*"))
+;; Never this Mac itself, where services listen that trust whoever can reach
+;; them. When the person uses a relay on this Mac, aviaryd names its one port.
+(deny network-outbound (remote tcp "localhost:*"))
+(if (param "RELAY")
+  (allow network-outbound (remote tcp (param "RELAY"))))
+
+;; ---- Name resolution.
+
+;; Go resolves through libSystem, which asks mDNSResponder over its Unix
+;; socket. Opening it by its usual name resolves the /var symlink, which
+;; needs the metadata of /var.
+(allow network-outbound
+  (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+(allow file-read-metadata (literal "/var"))
+;; ---- Certificate trust.
+
+;; On macOS, Go verifies an upstream certificate with the platform verifier
+;; (Security framework), which asks the trust daemon over Mach. On 27.2.1 the
+;; per-user agent answered; the system daemon is the one asked when the
+;; caller has no user session.
+(allow mach-lookup (global-name "com.apple.trustd.agent" "com.apple.trustd"))
+;; The Security framework looks for the main program's bundle and lists the
+;; folder that holds the helper; without it the verifier cannot even build
+;; its SSL policy ("SecPolicyCreateSSL error: 0"). The folder itself only,
+;; not what is below it.
+(allow file-read* (literal (param "HELPER_DIR")))
+;; The system certificate stores, read only. On 27.2.1 the trust daemon reads
+;; them and the helper does not need this for a refused chain. It is kept
+;; because a chain that verifies could not be tried without the real
+;; network. These folders hold public certificates only; the keychains in
+;; /Library/Keychains, which can hold secrets, are not included.
+(allow file-read*
+  (subpath "/System/Library/Keychains")
+  (subpath "/System/Library/Security"))
+
+;; ---- Its own folder.
+
+;; os.OpenRoot opens the folder itself. No file in it can be started: there is
+;; no process-exec but the helper's own.
+(allow file-read* file-write* (subpath (param "FOLDER")))
+;; A link made there would lead a later reader of the folder elsewhere.
+(deny file-write-create (require-all (subpath (param "FOLDER")) (vnode-type SYMLINK)))
+
+;; Stated for the reader; the default rule already refuses them. No
+;; listening or inbound socket and no fork.
+(deny network-bind)
+(deny network-inbound)
+(deny process-fork)

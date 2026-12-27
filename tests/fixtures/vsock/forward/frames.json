@@ -1,0 +1,31 @@
+{
+  "open": [
+    { "port": 1, "hex": "000000040100000001" },
+    { "port": 8080, "hex": "000000040100001f90" },
+    { "port": 65535, "hex": "00000004010000ffff" }
+  ],
+  "badOpen": [
+    { "name": "port zero", "hex": "000000040100000000" },
+    { "name": "port 65536", "hex": "000000040100010000" },
+    { "name": "port 4294967295", "hex": "0000000401ffffffff" },
+    { "name": "wrong type", "hex": "000000040200001f90" },
+    { "name": "payload of 2 bytes", "hex": "00000002011f90" },
+    { "name": "payload of 5 bytes", "hex": "00000005010000001f90" },
+    { "name": "payload of 1 MiB", "hex": "001000000100001f90" },
+    { "name": "length 4294967295", "hex": "ffffffff0100001f90" }
+  ],
+  "ready": "0000000002",
+  "refused": [
+    { "reason": 1, "hex": "000000010301" },
+    { "reason": 2, "hex": "000000010302" },
+    { "reason": 3, "hex": "000000010303" },
+    { "reason": 4, "hex": "000000010304" },
+    { "reason": 5, "hex": "000000010305" }
+  ],
+  "badAnswer": [
+    { "name": "ready with a payload", "hex": "000000010200" },
+    { "name": "refused without a reason", "hex": "0000000003" },
+    { "name": "an open frame", "hex": "000000040100001f90" },
+    { "name": "a JSON frame", "hex": "00000002017b7d" }
+  ]
+}

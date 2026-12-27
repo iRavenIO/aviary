@@ -1,0 +1,16 @@
+{"model":"claude-sonnet-4-5","max_tokens":8192,"stream":true,
+ "system":[{"type":"text","text":"You are a coding agent working in a sandbox."},{"type":"text","text":"Answer briefly.","cache_control":{"type":"ephemeral"}}],
+ "tools":[{"name":"Bash","description":"Run a shell command","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}],
+ "messages":[
+  {"role":"user","content":[
+   {"type":"text","text":"<system-reminder>\nToday is a test day.\n</system-reminder>"},
+   {"type":"text","text":"List the files in the current folder."}
+  ]},
+  {"role":"assistant","content":[
+   {"type":"text","text":"I will list the files."},
+   {"type":"tool_use","id":"toolu_01ABC","name":"Bash","input":{"command":"ls -la"}}
+  ]},
+  {"role":"user","content":[
+   {"type":"tool_result","tool_use_id":"toolu_01ABC","content":"total 8\nREADME.md\nmain.go\n","cache_control":{"type":"ephemeral"}}
+  ]}
+ ]}

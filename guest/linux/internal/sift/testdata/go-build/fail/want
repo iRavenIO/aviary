@@ -1,0 +1,4 @@
+--- stderr ---
+# example.test/shop/d
+d/bad.go:2:23: cannot use "x" (untyped string constant) as int value in return statement
+d/bad.go:3:14: undefined: missing

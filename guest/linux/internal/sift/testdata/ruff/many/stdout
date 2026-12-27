@@ -1,0 +1,1528 @@
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m1.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price1(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price1(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m1.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m1.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m1.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price1(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m1.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price1(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price1(items: List[int], tax) -> int:
+5 + def price1(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m1.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name1`
+  --> shop/m1.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name1 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket1:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m10.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price10(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price10(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m10.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m10.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m10.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price10(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m10.py:5:20
+  |
+3 | from typing import List
+4 |
+5 | def price10(items: List[int], tax) -> int:
+  |                    ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price10(items: List[int], tax) -> int:
+5 + def price10(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m10.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name10`
+  --> shop/m10.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name10 + total
+   |            ^^^^^^^^^^^^^^
+13 |
+14 | class Basket10:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m11.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price11(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price11(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m11.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m11.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m11.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price11(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m11.py:5:20
+  |
+3 | from typing import List
+4 |
+5 | def price11(items: List[int], tax) -> int:
+  |                    ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price11(items: List[int], tax) -> int:
+5 + def price11(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m11.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name11`
+  --> shop/m11.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name11 + total
+   |            ^^^^^^^^^^^^^^
+13 |
+14 | class Basket11:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m12.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price12(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price12(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m12.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m12.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m12.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price12(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m12.py:5:20
+  |
+3 | from typing import List
+4 |
+5 | def price12(items: List[int], tax) -> int:
+  |                    ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price12(items: List[int], tax) -> int:
+5 + def price12(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m12.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name12`
+  --> shop/m12.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name12 + total
+   |            ^^^^^^^^^^^^^^
+13 |
+14 | class Basket12:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m13.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price13(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price13(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m13.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m13.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m13.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price13(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m13.py:5:20
+  |
+3 | from typing import List
+4 |
+5 | def price13(items: List[int], tax) -> int:
+  |                    ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price13(items: List[int], tax) -> int:
+5 + def price13(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m13.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name13`
+  --> shop/m13.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name13 + total
+   |            ^^^^^^^^^^^^^^
+13 |
+14 | class Basket13:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m14.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price14(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price14(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m14.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m14.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m14.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price14(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m14.py:5:20
+  |
+3 | from typing import List
+4 |
+5 | def price14(items: List[int], tax) -> int:
+  |                    ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price14(items: List[int], tax) -> int:
+5 + def price14(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m14.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name14`
+  --> shop/m14.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name14 + total
+   |            ^^^^^^^^^^^^^^
+13 |
+14 | class Basket14:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m2.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price2(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price2(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m2.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m2.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m2.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price2(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m2.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price2(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price2(items: List[int], tax) -> int:
+5 + def price2(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m2.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name2`
+  --> shop/m2.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name2 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket2:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m3.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price3(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price3(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m3.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m3.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m3.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price3(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m3.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price3(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price3(items: List[int], tax) -> int:
+5 + def price3(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m3.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name3`
+  --> shop/m3.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name3 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket3:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m4.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price4(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price4(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m4.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m4.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m4.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price4(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m4.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price4(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price4(items: List[int], tax) -> int:
+5 + def price4(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m4.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name4`
+  --> shop/m4.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name4 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket4:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m5.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price5(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price5(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m5.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m5.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m5.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price5(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m5.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price5(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price5(items: List[int], tax) -> int:
+5 + def price5(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m5.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name5`
+  --> shop/m5.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name5 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket5:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m6.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price6(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price6(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m6.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m6.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m6.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price6(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m6.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price6(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price6(items: List[int], tax) -> int:
+5 + def price6(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m6.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name6`
+  --> shop/m6.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name6 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket6:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m7.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price7(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price7(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m7.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m7.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m7.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price7(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m7.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price7(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price7(items: List[int], tax) -> int:
+5 + def price7(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m7.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name7`
+  --> shop/m7.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name7 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket7:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m8.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price8(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price8(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m8.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m8.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m8.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price8(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m8.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price8(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price8(items: List[int], tax) -> int:
+5 + def price8(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m8.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name8`
+  --> shop/m8.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name8 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket8:
+   |
+
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m9.py:1:1
+  |
+1 | / import os, sys
+2 | | import json
+3 | | from typing import List
+  | |_______________________^
+4 |
+5 |   def price9(items: List[int], tax) -> int:
+  |
+help: Organize imports
+  |
+  - import os, sys
+1 | import json
+2 + import os
+3 + import sys
+4 | from typing import List
+5 |
+6 +
+7 | def price9(items: List[int], tax) -> int:
+  |
+
+F401 [*] `os` imported but unused
+ --> shop/m9.py:1:8
+  |
+1 | import os, sys
+  |        ^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+F401 [*] `sys` imported but unused
+ --> shop/m9.py:1:12
+  |
+1 | import os, sys
+  |            ^^^
+2 | import json
+3 | from typing import List
+  |
+help: Remove unused import
+  |
+  - import os, sys
+1 | import json
+  |
+
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m9.py:3:1
+  |
+1 | import os, sys
+2 | import json
+3 | from typing import List
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+4 |
+5 | def price9(items: List[int], tax) -> int:
+  |
+
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m9.py:5:19
+  |
+3 | from typing import List
+4 |
+5 | def price9(items: List[int], tax) -> int:
+  |                   ^^^^
+6 |     total = 0
+7 |     for i in items:
+  |
+help: Replace with `list`
+  |
+4 |
+  - def price9(items: List[int], tax) -> int:
+5 + def price9(items: list[int], tax) -> int:
+6 |     total = 0
+  |
+
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m9.py:9:5
+   |
+ 7 |     for i in items:
+ 8 |         total += i
+ 9 |     unused = json.dumps(items)
+   |     ^^^^^^
+10 |     if total == None:
+11 |         return "none"
+   |
+help: Remove assignment to unused variable `unused`
+   |
+8  |         total += i
+   -     unused = json.dumps(items)
+9  +     json.dumps(items)
+10 |     if total == None:
+   |
+note: This is an unsafe fix and may change runtime behavior
+
+F821 Undefined name `missing_name9`
+  --> shop/m9.py:12:12
+   |
+10 |     if total == None:
+11 |         return "none"
+12 |     return missing_name9 + total
+   |            ^^^^^^^^^^^^^
+13 |
+14 | class Basket9:
+   |
+
+Found 98 errors.
+[*] 56 fixable with `--fix` (14 unsafe fixes available with `--fix --unsafe-fixes`).

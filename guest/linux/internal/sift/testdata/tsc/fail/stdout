@@ -1,0 +1,45 @@
+src/m1.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m1.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m1.ts(1,84): error TS2304: Cannot find name 'missing1'.
+src/m10.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m10.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m10.ts(1,86): error TS2304: Cannot find name 'missing10'.
+src/m11.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m11.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m11.ts(1,86): error TS2304: Cannot find name 'missing11'.
+src/m12.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m12.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m12.ts(1,86): error TS2304: Cannot find name 'missing12'.
+src/m13.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m13.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m13.ts(1,86): error TS2304: Cannot find name 'missing13'.
+src/m14.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m14.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m14.ts(1,86): error TS2304: Cannot find name 'missing14'.
+src/m15.ts(1,42): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m15.ts(1,67): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m15.ts(1,86): error TS2304: Cannot find name 'missing15'.
+src/m2.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m2.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m2.ts(1,84): error TS2304: Cannot find name 'missing2'.
+src/m3.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m3.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m3.ts(1,84): error TS2304: Cannot find name 'missing3'.
+src/m4.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m4.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m4.ts(1,84): error TS2304: Cannot find name 'missing4'.
+src/m5.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m5.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m5.ts(1,84): error TS2304: Cannot find name 'missing5'.
+src/m6.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m6.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m6.ts(1,84): error TS2304: Cannot find name 'missing6'.
+src/m7.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m7.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m7.ts(1,84): error TS2304: Cannot find name 'missing7'.
+src/m8.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m8.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m8.ts(1,84): error TS2304: Cannot find name 'missing8'.
+src/m9.ts(1,41): error TS2322: Type 'number' is not assignable to type 'string'.
+src/m9.ts(1,66): error TS2322: Type 'string' is not assignable to type 'number'.
+src/m9.ts(1,84): error TS2304: Cannot find name 'missing9'.

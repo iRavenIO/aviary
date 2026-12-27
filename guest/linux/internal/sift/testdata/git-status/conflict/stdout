@@ -1,0 +1,40 @@
+On branch main
+Your branch and 'origin/main' have diverged,
+and have 1 and 1 different commits each, respectively.
+  (use "git pull" if you want to integrate the remote branch with yours)
+
+You have unmerged paths.
+  (fix conflicts and run "git commit")
+  (use "git merge --abort" to abort the merge)
+
+Changes to be committed:
+	new file:   o1.txt
+	new file:   o10.txt
+	new file:   o11.txt
+	new file:   o12.txt
+	new file:   o13.txt
+	new file:   o14.txt
+	new file:   o15.txt
+	new file:   o16.txt
+	new file:   o17.txt
+	new file:   o18.txt
+	new file:   o19.txt
+	new file:   o2.txt
+	new file:   o20.txt
+	new file:   o21.txt
+	new file:   o22.txt
+	new file:   o23.txt
+	new file:   o24.txt
+	new file:   o25.txt
+	new file:   o3.txt
+	new file:   o4.txt
+	new file:   o5.txt
+	new file:   o6.txt
+	new file:   o7.txt
+	new file:   o8.txt
+	new file:   o9.txt
+
+Unmerged paths:
+  (use "git add <file>..." to mark resolution)
+	both modified:   src/p1/f1.txt
+

@@ -1,0 +1,8 @@
+{
+  "name": "cargo-build",
+  "family": "build",
+  "match": [{ "program": "cargo", "sub": "build" }, { "program": "cargo", "sub": "check" }],
+  "off": ["--message-format", "--build-plan", "--unit-graph", "-Z"],
+  "dropLines": ["^\\s+(Compiling|Checking|Downloaded|Downloading|Locking|Updating|Adding) "],
+  "always": ["^\\s+Finished ", "^error(\\[|:)"]
+}

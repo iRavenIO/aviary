@@ -1,0 +1,7 @@
+{
+  "name": "find",
+  "family": "files",
+  "match": [{ "program": "find" }],
+  "off": ["-print0", "-printf", "-ls", "--help"],
+  "group": "folder"
+}

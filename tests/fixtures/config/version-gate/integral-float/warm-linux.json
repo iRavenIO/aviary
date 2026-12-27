@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "vm": {
+    "warm": {
+      "linux": 1.0
+    }
+  }
+}

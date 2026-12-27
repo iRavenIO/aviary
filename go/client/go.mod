@@ -1,0 +1,18 @@
+module github.com/iRavenIO/aviary/go/client
+
+// go/record needs 1.27 for ML-DSA, and a module cannot ask for less than what it uses.
+go 1.27.0
+
+require (
+	github.com/iRavenIO/aviary/go/core v0.0.0
+	github.com/iRavenIO/aviary/go/record v0.0.0
+	github.com/iRavenIO/aviary/go/run v0.0.0
+)
+
+replace (
+	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/record => ../record
+	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite
+)
+
+replace github.com/iRavenIO/aviary/go/run => ../run

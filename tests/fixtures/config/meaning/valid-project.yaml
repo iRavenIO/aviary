@@ -1,0 +1,63 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app/
+image:
+  os: linux
+  base: company-base
+  users:
+    - name: dev
+      uid: 1001
+  files:
+    - from: ~/.aviary/projects/web-app-91c2e0/install.sh
+      to: /usr/local/bin/install.sh
+  tools:
+    - name: good
+      url: https://example.com/good
+      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      install: cp $DOWNLOAD /usr/local/bin/good
+  build:
+    network:
+      mode: open
+      allow:
+        - id: npm
+          host: registry.npmjs.org
+run:
+  profile: open-network
+  guest:
+    user: dev
+  network:
+    tlsPassthrough:
+      - "*.bank.example"
+    quic: true
+    allowPrivate:
+      - 10.1.0.0/16
+      - 172.16.4.0/24
+      - 192.168.0.0/16
+      - 100.64.0.0/10
+      - fd12:3456::/32
+    allow:
+      - id: npm
+        host: registry.npmjs.org
+        paths:
+          - /**
+      - id: github-fetch
+        host: github.com
+        methods:
+          - GET
+        paths:
+          - /*/*/info/refs
+agents:
+  codex:
+    run:
+      filesystem:
+        mode: direct
+      network:
+        allow:
+          - id: npm
+            host: registry.npmjs.org
+# A Project file that passes every meaning check. The same rule id appears in three lists, which
+# is allowed: each list is its own level or scope.
+# expect: none

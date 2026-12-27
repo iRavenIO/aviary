@@ -1,0 +1,76 @@
+# The machine of one run: the guest program first, then the program as uid 1000. It connects out to its
+# keeper and accepts nothing.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent
+  namespace: aviary-run-example
+  labels:
+    aviary.iraven.io/part: agent
+    aviary.iraven.io/wall: machine # network-policy.yaml holds every pod with this label
+spec:
+  # The level of the run. This is Kata, the level vm. The level container has no such line.
+  runtimeClassName: kata-qemu-runtime-rs
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  # There is nothing to resolve here: the program's names are answered by av-netstack, through the tunnel.
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: [192.168.127.1]
+  # The keeper ends a run in time. This ends a machine whose keeper cannot.
+  activeDeadlineSeconds: 90000
+  terminationGracePeriodSeconds: 15
+  securityContext:
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: agent
+      image: harbor.example.com/aviary/base@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      args: [--pod]
+      env:
+        # The guest tries the kubelet of this address, port 10250, with the probes of the keeper.
+        - name: HOST_IP
+          valueFrom: { fieldRef: { fieldPath: status.hostIP } }
+      # Shown to people. The keeper goes by the link alone. A machine that never starts is ended by the operator before.
+      startupProbe: { exec: { command: [/usr/local/libexec/aviary-guest, probe, started] }, periodSeconds: 2, timeoutSeconds: 5, failureThreshold: 360 }
+      readinessProbe: { exec: { command: [/usr/local/libexec/aviary-guest, probe, ready] }, periodSeconds: 5, timeoutSeconds: 5 }
+      securityContext:
+        # The guest program makes the tap and the filter as root and then starts the program as uid 1000
+        # with no capability and no new privileges.
+        runAsUser: 0
+        runAsGroup: 0
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+          add: [NET_ADMIN, MKNOD, SETUID, SETGID]
+      resources:
+        requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi }
+        limits: { cpu: "2", memory: 4Gi, ephemeral-storage: 12Gi }
+      volumeMounts:
+        - { name: workspace, mountPath: /workspace }
+        - { name: home, mountPath: /home/agent }
+        - { name: tmp, mountPath: /tmp }
+        - { name: run, mountPath: /run }
+        # The guest puts the certificate authority of the run here, and update-ca-certificates makes the rest anew.
+        - { name: authority, mountPath: /usr/local/share/ca-certificates }
+        - { name: certs, mountPath: /etc/ssl/certs }
+        # Where the guest looks for it (guest/linux/internal/pod/pod.go).
+        - { name: link, mountPath: /run/aviary/link, readOnly: true }
+  volumes:
+    # The machine's key for the link, the pin of the keeper's, and its address. Only root reads it.
+    - name: link
+      secret: { secretName: agent-link, defaultMode: 0400 }
+    - name: workspace
+      emptyDir: { sizeLimit: 8Gi }
+    - name: home
+      emptyDir: { sizeLimit: 2Gi }
+    - name: tmp
+      emptyDir: { sizeLimit: 1Gi }
+    - name: run
+      emptyDir: { medium: Memory, sizeLimit: 64Mi }
+    - name: authority
+      emptyDir: { sizeLimit: 1Mi }
+    - name: certs
+      emptyDir: { sizeLimit: 16Mi }

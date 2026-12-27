@@ -1,0 +1,1020 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/agent-definition-v1.schema.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+      "x-aviary-note": "The agent id, equal to the file name without .json."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^\\S.{0,63}$",
+      "x-aviary-note": "The name shown to the person. At most 64 characters and 105 bytes."
+    },
+    "command": {
+      "type": "string",
+      "pattern": "\\S",
+      "x-aviary-note": "The command the agent runs as."
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "x-aviary-note": "No longer drawn; kept so that a definition of an older version loads."
+    },
+    "install": {
+      "type": "object",
+      "properties": {
+        "script": {
+          "type": "string",
+          "pattern": "\\S",
+          "x-aviary-note": "The script run when the base image is built. ${version} stands for the version."
+        },
+        "version": {
+          "type": "string",
+          "pattern": "\\S",
+          "x-aviary-note": "The pinned version."
+        },
+        "verify": {
+          "type": "string",
+          "pattern": "\\S",
+          "x-aviary-note": "The command that checks the installed agent."
+        }
+      },
+      "required": [
+        "script",
+        "version",
+        "verify"
+      ],
+      "additionalProperties": false,
+      "x-aviary-note": "How the agent enters its base image."
+    },
+    "launch": {
+      "type": "object",
+      "properties": {
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "The program and its arguments."
+        },
+        "skipPermissionsArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-aviary-note": "Arguments that skip the agent's own permission prompts."
+        },
+        "rootEnv": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-aviary-note": "Variables set when the agent runs as root."
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-aviary-note": "Variables of every run. The person's own variables win."
+        },
+        "resumeArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-aviary-note": "Arguments that resume one session. They hold {session} exactly once."
+        },
+        "continueArgs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "Arguments that continue the latest session."
+        },
+        "modelArgs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "Arguments that choose the model. {model} is one whole element."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$"
+          },
+          "x-aviary-note": "Model names the app suggests."
+        },
+        "modelList": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$",
+          "x-aviary-note": "Where the app reads the agent's own model list."
+        },
+        "effortArgs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "Arguments that choose the effort level. {effort} is one whole element, or the value of one <key>={effort} element."
+        },
+        "effortLevels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$"
+          },
+          "x-aviary-note": "The effort levels the agent accepts."
+        },
+        "promptArgs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "Arguments that pass the task text. They end with -- and {prompt}."
+        },
+        "headless": {
+          "type": "object",
+          "properties": {
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "."
+              },
+              "x-aviary-note": "The program and its arguments for a task, without the task."
+            },
+            "result": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$",
+              "x-aviary-note": "The reader of the program's standard output."
+            },
+            "skipPermissionsArgs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "."
+              },
+              "x-aviary-note": "Used in place of launch.skipPermissionsArgs for a task."
+            },
+            "refusesWithoutAnswer": {
+              "type": "boolean",
+              "x-aviary-note": "Whether the program refuses a tool call that needs an answer when permissions are asked. Without it asking protects nothing in a task."
+            }
+          },
+          "required": [
+            "argv",
+            "result"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "How the agent takes a task with nobody there. Without it no such run starts."
+        }
+      },
+      "required": [
+        "argv"
+      ],
+      "additionalProperties": false,
+      "x-aviary-note": "How the agent starts."
+    },
+    "sessions": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": "string",
+          "pattern": "^~/(?!/)(?!.*(^|/)\\.{1,2}(/|$))[^\\x00-\\x1f]+$",
+          "x-aviary-note": "The folder of the session files."
+        },
+        "pattern": {
+          "type": "string",
+          "pattern": "\\{session\\}",
+          "x-aviary-note": "The path of a session file below root. {session} is the id, {folder} a whole part with any name, {digits:N} N digits, {stamp} a time."
+        }
+      },
+      "required": [
+        "root",
+        "pattern"
+      ],
+      "additionalProperties": false,
+      "x-aviary-note": "Where the agent keeps its sessions, and how the id is read from a path. Without it Aviary cannot tell which session a run used."
+    },
+    "guests": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "linux",
+          "macos"
+        ]
+      },
+      "x-aviary-note": "The guests the agent runs in."
+    },
+    "credentials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "x-aviary-note": "The credential's name, as the rules name it."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*$"
+            },
+            "x-aviary-note": "The hosts the secret may be sent to."
+          },
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,64}$",
+            "x-aviary-note": "The schema of the requests that carry the slot's secret. A slot of a sign-in Aviary knows names the schema the code fixes."
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]{1,32}$",
+                  "x-aviary-note": "The way's id. Its slot is <slot>-<id>."
+                },
+                "title": {
+                  "type": "string",
+                  "pattern": "^(?=.*\\S)[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,64}$",
+                  "x-aviary-note": "The name shown to the person."
+                },
+                "env": {
+                  "type": "string",
+                  "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+                  "x-aviary-note": "The variable the agent reads."
+                },
+                "header": {
+                  "type": "string",
+                  "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$",
+                  "x-aviary-note": "The header the secret is sent in."
+                },
+                "format": {
+                  "type": "string",
+                  "pattern": "^(?!.*\\{secret\\}.*\\{secret\\})[ -~]{0,32}\\{secret\\}$",
+                  "x-aviary-note": "What the header holds: a prefix and {secret}."
+                },
+                "setup": {
+                  "type": "object",
+                  "properties": {
+                    "paste": {
+                      "type": "boolean",
+                      "x-aviary-note": "The person pastes the secret."
+                    },
+                    "hostCommand": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$"
+                      },
+                      "x-aviary-note": "The app runs this command on the Mac and reads a token from its output. Only a command of the fixed list of Aviary is accepted."
+                    },
+                    "hostKeychain": {
+                      "type": "string",
+                      "x-aviary-note": "The Keychain item of another program, read at each run start. Only an item Aviary lists is accepted."
+                    },
+                    "hostFile": {
+                      "type": "string",
+                      "x-aviary-note": "The sign-in file of another program, read at each run start. Only a file Aviary lists is accepted."
+                    },
+                    "tokenPath": {
+                      "type": "string",
+                      "x-aviary-note": "The keys of the token in the item or file, with dots."
+                    },
+                    "expiresAtPath": {
+                      "type": "string",
+                      "x-aviary-note": "The keys of the time the token ends, with dots."
+                    },
+                    "accountPath": {
+                      "type": "string",
+                      "x-aviary-note": "The keys of the account id, with dots."
+                    },
+                    "tokenPrefix": {
+                      "type": "string",
+                      "pattern": "^[ -~]{3,32}$",
+                      "x-aviary-note": "How the token starts."
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "x-aviary-note": "How the secret reaches Aviary: exactly one of paste, hostCommand, hostKeychain and hostFile."
+                },
+                "hint": {
+                  "type": "string",
+                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,200}$",
+                  "x-aviary-note": "One plain sentence for the person."
+                },
+                "launchArgs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$"
+                  },
+                  "x-aviary-note": "Arguments added after launch.argv when a run signs in this way."
+                },
+                "signInFile": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]{1,512}$",
+                      "x-aviary-note": "The file's path below the agent's home."
+                    },
+                    "form": {
+                      "type": "string",
+                      "enum": [
+                        "openai-chatgpt-auth"
+                      ],
+                      "x-aviary-note": "The form of the file."
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "form"
+                  ],
+                  "additionalProperties": false,
+                  "x-aviary-note": "A sign-in file the VM gets, with a placeholder and no secret. Only with setup.hostFile."
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "env",
+                "header",
+                "format",
+                "setup"
+              ],
+              "additionalProperties": false,
+              "x-aviary-note": "One way to sign in."
+            },
+            "x-aviary-note": "The ways to fill the slot."
+          }
+        },
+        "required": [
+          "slot",
+          "hosts",
+          "choices"
+        ],
+        "additionalProperties": false,
+        "x-aviary-note": "One credential of the agent."
+      },
+      "x-aviary-note": "The agent's credentials. They are alternatives: a run signs in with one."
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "x-aviary-note": "The ids of the built-in network rules every run of the agent gets."
+    },
+    "decoder": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$",
+      "x-aviary-note": "The decoder the gateway uses for the agent's model traffic."
+    },
+    "guidePath": {
+      "type": "string",
+      "x-aviary-note": "Where the agent guide is written: an absolute path, or ~/ and a path."
+    },
+    "files": {
+      "type": "object",
+      "properties": {
+        "notebook": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "x-aviary-note": "A file only root can change (an absolute path), or one in the home folder (~/ and a path)."
+            },
+            "importIn": {
+              "type": "string",
+              "x-aviary-note": "The memory file that names an absolute path."
+            },
+            "importLine": {
+              "type": "string",
+              "pattern": "^.{1,200}$",
+              "x-aviary-note": "The line that names it; {path} is the path."
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "The read-only copy of the shared memory. At the guide's own path it follows the guide."
+        },
+        "subagents": {
+          "type": "string",
+          "x-aviary-note": "The file of a subagent; {name} is its name."
+        },
+        "skill": {
+          "type": "string",
+          "x-aviary-note": "The file of a skill; {name} is its name."
+        },
+        "servers": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "x-aviary-note": "~/ and a path."
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "json",
+                "toml"
+              ]
+            },
+            "table": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "x-aviary-note": "The key or the table that holds the servers by name."
+            }
+          },
+          "required": [
+            "path",
+            "format",
+            "table"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "The agent's own file of MCP servers, for an agent that takes none as an argument."
+        },
+        "ownSubagents": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,255}$",
+          "x-aviary-note": "The folder of a person's own subagents, below the home and below a project."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "x-aviary-note": "Where Aviary's files for a run go. A part that is missing is a file the agent has no place for."
+    },
+    "models": {
+      "type": "object",
+      "properties": {
+        "idPrefix": {
+          "type": "string",
+          "pattern": "^[a-z]{1,16}-$",
+          "x-aviary-note": "How the agent's full model ids begin."
+        },
+        "pricesReadOn": {
+          "type": "string",
+          "pattern": "^.{1,32}$",
+          "x-aviary-note": "The day the prices were read."
+        },
+        "prices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+                },
+                "x-aviary-note": "The model ids with this price, the alias's first."
+              },
+              "alias": {
+                "type": "string",
+                "pattern": "^[a-z]{1,24}$",
+                "x-aviary-note": "The short name the agent's command takes."
+              },
+              "input": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens."
+              },
+              "cacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens."
+              },
+              "cacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens."
+              },
+              "output": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens."
+              },
+              "longFrom": {
+                "type": "integer",
+                "minimum": 1,
+                "x-aviary-note": "A prompt longer than this has the long prices."
+              },
+              "longInput": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens of a long request."
+              },
+              "longCacheWrite": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens of a long request."
+              },
+              "longCacheRead": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens of a long request."
+              },
+              "longOutput": {
+                "type": "number",
+                "minimum": 0,
+                "x-aviary-note": "Dollars for a million tokens of a long request."
+              }
+            },
+            "required": [
+              "ids",
+              "input",
+              "cacheWrite",
+              "cacheRead",
+              "output"
+            ],
+            "additionalProperties": false,
+            "x-aviary-note": "The price of one group of models."
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "x-aviary-note": "What is known of the agent's models. A model that is not listed has no price."
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "onMac": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^.{1,255}$",
+              "x-aviary-note": "A file of the home folder of this Mac, ~/ and a path."
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "x-aviary-note": "The key or the table that holds the servers by name."
+            }
+          },
+          "required": [
+            "path",
+            "key"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "Where a person's own MCP servers are listed. Only the files of McpSourceAllowed are accepted."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "x-aviary-note": "The agent's MCP servers on the Mac. How they reach the agent is context.mcpArgs or files.servers."
+    },
+    "home": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,255}$",
+            "x-aviary-note": "Below the home folder."
+          },
+          "join": {
+            "type": "string",
+            "enum": [
+              "json",
+              "jsonAdds",
+              "block"
+            ],
+            "x-aviary-note": "How a new version joins the file that is there: json sets keys, jsonAdds only adds the ones that are missing, block replaces a marked part of a text."
+          },
+          "keys": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                },
+                "levels": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 4
+                },
+                "strict": {
+                  "type": "boolean",
+                  "x-aviary-note": "A value that is not an object is an error, and the file stays as it is."
+                },
+                "keep": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "x-aviary-note": "Keys whose value in the file wins: the person decided it."
+                }
+              },
+              "required": [
+                "name",
+                "levels"
+              ],
+              "additionalProperties": false
+            },
+            "x-aviary-note": "The keys of a json file that are joined below the top level."
+          },
+          "block": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "x-aviary-note": "The name in the marks of a block."
+          },
+          "seed": {
+            "type": "string",
+            "pattern": "^\\{",
+            "x-aviary-note": "A JSON object, written as text, for the start of a run, so that the agent does not ask its first questions. {folder} is the folder the agent starts in, and {tail:NAME} the end of the variable NAME, which holds a placeholder."
+          },
+          "ifVariables": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "x-aviary-note": "The seed is written when one of these variables is set."
+          },
+          "ifArgument": {
+            "type": "string",
+            "pattern": ".",
+            "x-aviary-note": "The seed is written when the agent starts with this argument."
+          }
+        },
+        "required": [
+          "path",
+          "join"
+        ],
+        "additionalProperties": false
+      },
+      "x-aviary-note": "Files in the agent's home that are filled in or joined in the VM. Any other file is written whole."
+    },
+    "hooks": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^/.*\\.json$",
+          "x-aviary-note": "The agent's own file of hooks: an absolute path. Without it hooks go into context.managedSettings."
+        },
+        "moments": {
+          "type": "object",
+          "properties": {
+            "beforeTool": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "afterTool": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "turnEnd": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "prompt": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "x-aviary-note": "The person sends a prompt."
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "x-aviary-note": "The agent's name for each moment a hook of Aviary runs at. A moment that is missing has no hook."
+        },
+        "tools": {
+          "type": "object",
+          "properties": {
+            "shell": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "subagent": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "read": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            },
+            "servers": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "x-aviary-note": "What the name of every tool of an MCP server starts with."
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "x-aviary-note": "The agent's names of the tools that a hook asks for by name."
+        },
+        "coversSubagents": {
+          "type": "boolean",
+          "x-aviary-note": "Whether hooks run for the tool calls of a subagent. Left out: not known."
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "tool": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "input": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "output": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "cwd": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "session": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "subagentId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            },
+            "subagentType": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}(\\.[A-Za-z0-9_-]{1,64}){0,7}$"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "x-aviary-note": "Where a hook finds each value in its input: keys with a dot between them. A value that is missing is one the agent does not send."
+        },
+        "neverAsks": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "x-aviary-note": "The permission mode in which the agent asks nothing. Only then does a hook change a command."
+        },
+        "commandRules": {
+          "type": "object",
+          "properties": {
+            "system": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^/(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,254}$"
+              },
+              "x-aviary-note": "Absolute paths."
+            },
+            "home": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,255}$"
+              },
+              "x-aviary-note": "Paths below the home folder."
+            },
+            "project": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,255}$"
+              },
+              "x-aviary-note": "Paths below the working folder and each folder above it."
+            },
+            "env": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "x-aviary-note": "A variable that names another home of the agent."
+            },
+            "envPaths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,255}$"
+              },
+              "x-aviary-note": "Paths below that home."
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "x-aviary-note": "Files and folders where the agent may have rules of its own for commands. A hook changes no command when one is there, or when this is left out."
+        }
+      },
+      "required": [
+        "moments"
+      ],
+      "additionalProperties": false,
+      "x-aviary-note": "How the agent takes hooks."
+    },
+    "turnEnd": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-aviary-note": "What ends a turn."
+    },
+    "configFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^0[0-7]{3}$"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "x-aviary-note": "A file of the base image."
+      }
+    },
+    "importFromHost": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^~/(?!/)(?!.*(^|/)\\.{1,2}(/|$))[^\\x00-\\x1f]+$"
+      },
+      "x-aviary-note": "What a person may bring from the Mac."
+    },
+    "persist": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-aviary-note": "Files and folders below the guest's home that are kept between runs."
+    },
+    "serverTools": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+          "x-aviary-note": "The reader of token use."
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._\\[\\]*][A-Za-z0-9._\\[\\]*-]{0,63}$",
+                "x-aviary-note": "A model name; * stands for any characters."
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000000,
+                "x-aviary-note": "The model's context window."
+              },
+              "autoCompact": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000000,
+                "x-aviary-note": "The tokens at which the agent compacts by itself."
+              }
+            },
+            "required": [
+              "model",
+              "tokens"
+            ],
+            "additionalProperties": false,
+            "x-aviary-note": "The window of the models with a matching name."
+          }
+        },
+        "mcpArgs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "."
+          },
+          "x-aviary-note": "Arguments that name the run's MCP server file. {file} is a whole entry or the value of --name={file}."
+        },
+        "hookSets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$"
+          },
+          "x-aviary-note": "The hook sets the agent takes."
+        },
+        "sift": {
+          "type": "string",
+          "enum": [
+            "post",
+            "wrap"
+          ],
+          "x-aviary-note": "How Sift is attached: after the command, or around it."
+        },
+        "managedSettings": {
+          "type": "string",
+          "pattern": "^/.*\\.json$",
+          "x-aviary-note": "The settings file Aviary writes for a run, below /etc/<id>/."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]{1,32}$",
+                "x-aviary-note": "The id the app asks for the file by."
+              },
+              "title": {
+                "type": "string",
+                "pattern": "^.{1,64}$",
+                "x-aviary-note": "The name shown to the person."
+              },
+              "base": {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "workspace"
+                ],
+                "x-aviary-note": "What path is relative to."
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^(?!/)(?!.*(^|/)\\.{0,2}(/|$))[^\\x00-\\x1f]{1,512}$",
+                "x-aviary-note": "A clean relative path."
+              },
+              "folder": {
+                "type": "boolean",
+                "x-aviary-note": "True for a folder, whose files are listed."
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "base",
+              "path"
+            ],
+            "additionalProperties": false,
+            "x-aviary-note": "A file or folder of the guest that Aviary may list and read."
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "x-aviary-note": "What Aviary knows of the agent's context window and its files."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "command",
+    "install"
+  ],
+  "additionalProperties": false,
+  "x-aviary-note": "An agent definition: one JSON file for each agent in apps/Aviary/Resources/agents. What a pattern cannot say, such as {session} exactly once, the daemon checks when it reads the file."
+}

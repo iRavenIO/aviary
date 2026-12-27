@@ -1,0 +1,4 @@
+base: &base
+  mode: allowlist
+run:
+  network: *base

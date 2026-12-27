@@ -1,0 +1,26 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  network:
+    allowPrivate:
+      - 10.20.0.0/16
+      - 127.0.0.0/8
+      - 10.0.0.0/7
+      - 100.64.0.0/10
+      - 8.8.8.0/24
+      - fd00:1234::/32
+      - "::ffff:10.0.0.0/104"
+      - 172.32.0.0/16
+      - 192.168.1.0/24
+      - fe80::/10
+# allowPrivate ranges must lie inside RFC 1918, 100.64.0.0/10 or fc00::/7.
+# expect: 11:9 run.network.allowPrivate[1]
+# expect: 12:9 run.network.allowPrivate[2]
+# expect: 14:9 run.network.allowPrivate[4]
+# expect: 16:9 run.network.allowPrivate[6]
+# expect: 17:9 run.network.allowPrivate[7]
+# expect: 19:9 run.network.allowPrivate[9]

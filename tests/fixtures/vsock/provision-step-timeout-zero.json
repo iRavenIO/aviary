@@ -1,0 +1,1 @@
+{"index":0,"name":"image.packages.apt","script":"apt-get install -y --no-install-recommends jq ripgrep\n","timeoutMs":0,"type":"provisionStep"}

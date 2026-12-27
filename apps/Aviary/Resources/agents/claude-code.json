@@ -1,0 +1,135 @@
+{
+    "id": "claude-code",
+    "name": "Claude Code",
+    "command": "claude",
+    "color": "#C5B2E8",
+    "install": {
+        "script": "/usr/local/libexec/aviary-install-claude-code ${version}",
+        "version": "2.1.358",
+        "verify": "claude --version"
+    },
+    "launch": {
+        "argv": ["claude"],
+        "skipPermissionsArgs": ["--dangerously-skip-permissions"],
+        "rootEnv": { "IS_SANDBOX": "1" },
+        "environment": {
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+            "CLAUDE_CODE_GZIP_REQUEST_BODIES": "0",
+            "CLAUDE_CODE_ZSTD_REQUEST_BODIES": "0"
+        },
+        "resumeArgs": ["--resume", "{session}"],
+        "continueArgs": ["--continue"],
+        "modelArgs": ["--model", "{model}"],
+        "modelList": "claude-code-initialize",
+        "models": ["fable", "opus", "sonnet", "haiku", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+        "effortArgs": ["--effort", "{effort}"],
+        "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+        "promptArgs": ["--", "{prompt}"],
+        "headless": {
+            "argv": ["claude", "-p", "--output-format", "json"],
+            "result": "claude-code-json",
+            "refusesWithoutAnswer": true
+        }
+    },
+    "sessions": { "root": "~/.claude/projects", "pattern": "{folder}/{session}.jsonl" },
+    "guests": ["linux", "macos"],
+    "credentials": [
+        { "slot": "anthropic", "schema": "anthropic-messages", "hosts": ["api.anthropic.com"], "choices": [
+            { "id": "api-key", "title": "API key", "env": "ANTHROPIC_API_KEY", "header": "x-api-key", "format": "{secret}",
+              "setup": { "paste": true }, "hint": "Paste an API key from the Anthropic console." },
+            { "id": "subscription", "title": "Claude subscription", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
+              "setup": { "hostCommand": ["claude", "setup-token"], "tokenPrefix": "sk-ant-oat01-" },
+              "hint": "Sign in once on this Mac with your Claude subscription; Aviary keeps the token." },
+            { "id": "claude-code-mac", "title": "Claude Code on this Mac", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
+              "setup": { "hostKeychain": "Claude Code-credentials", "tokenPath": "claudeAiOauth.accessToken", "expiresAtPath": "claudeAiOauth.expiresAt", "tokenPrefix": "sk-ant-oat01-" },
+              "hint": "Use the Claude Code sign-in of this Mac; Aviary reads it at each run start and keeps no copy." }
+        ] }
+    ],
+    "rules": ["anthropic-messages", "anthropic-account"],
+    "decoder": "anthropic-messages",
+    "guidePath": "/etc/claude-code/CLAUDE.md",
+    "files": {
+        "notebook": { "path": "/etc/claude-code/aviary-memory.md", "importIn": "/etc/claude-code/CLAUDE.md", "importLine": "@{path}" },
+        "subagents": "/etc/claude-code/.claude/agents/{name}.md",
+        "ownSubagents": ".claude/agents",
+        "skill": "/etc/claude-code/.claude/skills/{name}/SKILL.md"
+    },
+    "home": [
+        {
+            "path": ".claude.json",
+            "join": "json",
+            "keys": [{"name": "mcpServers", "levels": 1, "strict": true}, {"name": "projects", "levels": 2, "keep": ["hasTrustDialogAccepted"]}],
+            "seed": "{\"hasCompletedOnboarding\":true,\"customApiKeyResponses\":{\"approved\":[\"{tail:ANTHROPIC_API_KEY}\"],\"rejected\":[]},\"projects\":{\"{folder}\":{\"hasTrustDialogAccepted\":true}}}",
+            "ifVariables": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+        },
+        {
+            "path": ".claude/settings.json",
+            "join": "jsonAdds",
+            "seed": "{\"skipDangerousModePermissionPrompt\":true}",
+            "ifVariables": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"],
+            "ifArgument": "--dangerously-skip-permissions"
+        },
+        {
+            "path": ".claude/CLAUDE.md",
+            "join": "block",
+            "block": "aviary-browser"
+        }
+    ],
+    "models": {
+        "idPrefix": "claude-",
+        "pricesReadOn": "6 December 2026",
+        "prices": [
+            {"ids": ["claude-fable-5-2", "claude-mythos-5-2"], "alias": "fable", "input": 8, "cacheWrite": 10, "cacheRead": 0.2, "output": 40},
+            {"ids": ["claude-mythos-5-2"], "alias": "mythos", "input": 8, "cacheWrite": 10, "cacheRead": 0.2, "output": 40},
+            {"ids": ["claude-fable-5-1", "claude-mythos-5-1"], "input": 10, "cacheWrite": 12.5, "cacheRead": 0.25, "output": 50},
+            {"ids": ["claude-fable-5", "claude-mythos-5"], "input": 10, "cacheWrite": 12.5, "cacheRead": 1, "output": 50},
+            {"ids": ["claude-opus-5-5"], "alias": "opus", "input": 4, "cacheWrite": 5, "cacheRead": 0.2, "output": 20},
+            {"ids": ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"], "input": 5, "cacheWrite": 6.25, "cacheRead": 0.5, "output": 25},
+            {"ids": ["claude-opus-4-1", "claude-opus-4"], "input": 15, "cacheWrite": 18.75, "cacheRead": 1.5, "output": 75},
+            {"ids": ["claude-sonnet-5-5"], "alias": "sonnet", "input": 2, "cacheWrite": 2.5, "cacheRead": 0.1, "output": 10},
+            {"ids": ["claude-sonnet-5"], "input": 2, "cacheWrite": 2.5, "cacheRead": 0.2, "output": 10},
+            {"ids": ["claude-sonnet-4-6", "claude-sonnet-4-5", "claude-sonnet-4"], "input": 3, "cacheWrite": 3.75, "cacheRead": 0.3, "output": 15},
+            {"ids": ["claude-haiku-5-5"], "alias": "haiku", "input": 0.1, "cacheWrite": 0.125, "cacheRead": 0.01, "output": 0.5, "longFrom": 100000, "longInput": 0.5, "longCacheWrite": 0.625, "longCacheRead": 0.05, "longOutput": 2.5},
+            {"ids": ["claude-haiku-4-5"], "input": 1, "cacheWrite": 1.25, "cacheRead": 0.1, "output": 5}
+        ]
+    },
+    "mcp": { "onMac": { "path": "~/.claude.json", "key": "mcpServers" } },
+    "hooks": {
+        "moments": { "beforeTool": "PreToolUse", "afterTool": "PostToolUse", "turnEnd": "Stop", "prompt": "UserPromptSubmit" },
+        "tools": { "shell": "Bash", "subagent": "Agent", "read": "Read", "servers": "mcp__" },
+        "payload": {
+            "event": "hook_event_name", "tool": "tool_name", "input": "tool_input", "output": "tool_response",
+            "mode": "permission_mode", "cwd": "cwd", "session": "session_id",
+            "subagentId": "agent_id", "subagentType": "agent_type"
+        }
+    },
+    "turnEnd": ["gateway", "hook:Stop"],
+    "configFiles": [
+        { "path": "/etc/claude-code/managed-settings.json", "template": "claude-code-managed.json", "owner": "root", "mode": "0644" }
+    ],
+    "importFromHost": ["~/.claude/CLAUDE.md", "~/.claude/settings.json", "~/.claude/commands", "~/.claude/agents", "~/.claude/skills"],
+    "persist": ["~/.claude/projects", "~/.claude/todos", "~/.aviary/task"],
+    "context": {
+        "usage": "anthropic-messages",
+        "windows": [
+            { "model": "*", "tokens": 200000, "autoCompact": 200000 },
+            { "model": "*[1m]", "tokens": 1000000, "autoCompact": 400000 }
+        ],
+        "mcpArgs": ["--strict-mcp-config", "--mcp-config={file}"],
+        "hookSets": ["aviary-context"],
+        "sift": "post",
+        "managedSettings": "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "files": [
+            { "id": "user-memory", "title": "User memory", "base": "home", "path": ".claude/CLAUDE.md" },
+            { "id": "project-memory", "title": "Project memory", "base": "workspace", "path": "CLAUDE.md" },
+            { "id": "project-memory-local", "title": "Local project memory", "base": "workspace", "path": "CLAUDE.local.md" },
+            { "id": "auto-memory", "title": "Auto memory", "base": "home", "path": ".claude/projects", "folder": true },
+            { "id": "project-mcp", "title": "Project MCP servers", "base": "workspace", "path": ".mcp.json" },
+            { "id": "user-settings", "title": "User settings", "base": "home", "path": ".claude/settings.json" },
+            { "id": "project-settings", "title": "Project settings", "base": "workspace", "path": ".claude/settings.json" },
+            { "id": "user-skills", "title": "User skills", "base": "home", "path": ".claude/skills", "folder": true },
+            { "id": "project-skills", "title": "Project skills", "base": "workspace", "path": ".claude/skills", "folder": true }
+        ]
+    }
+}

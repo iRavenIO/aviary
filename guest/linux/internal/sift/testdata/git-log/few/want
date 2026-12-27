@@ -1,0 +1,15 @@
+commit 436ac54fd8cbea1f36516318b2ab890f2a4f8e2d
+Author: Dev <dev@example.test>
+Date:   Tue Dec 22 04:30:59 2026 +0000
+
+    Change number 40 of the shop
+    
+    Why: the reason of change 40, in one line.
+
+commit 5778e9453dfa82ec0e86bd01716417249cefe13e
+Author: Dev <dev@example.test>
+Date:   Tue Dec 22 04:30:59 2026 +0000
+
+    Change number 39 of the shop
+    
+    Why: the reason of change 39, in one line.

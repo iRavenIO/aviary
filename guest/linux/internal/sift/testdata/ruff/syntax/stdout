@@ -1,0 +1,13 @@
+invalid-syntax: Expected a parameter or the end of the parameter list
+ --> shop/bad.py:1:12
+  |
+1 | def broken(:
+  |            ^
+
+invalid-syntax: unexpected EOF while parsing
+ --> shop/bad.py:1:14
+  |
+1 | def broken(:
+  |             ^
+
+Found 2 errors.

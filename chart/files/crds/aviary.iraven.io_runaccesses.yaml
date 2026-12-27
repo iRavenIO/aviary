@@ -1,0 +1,124 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: runaccesses.aviary.iraven.io
+spec:
+  group: aviary.iraven.io
+  names:
+    categories:
+    - aviary
+    kind: RunAccess
+    listKind: RunAccessList
+    plural: runaccesses
+    singular: runaccess
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.role
+      name: Role
+      type: string
+    - jsonPath: .spec.validMinutes
+      name: Minutes
+      type: integer
+    - jsonPath: .spec.createdBy
+      name: By
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          RunAccess lets one client key into one run for a short time. It lies beside its Run. For a run whose
+          object is gone it lies in the namespace of the system.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RunAccessSpec is one key, one run, one role.
+            properties:
+              createdBy:
+                description: |-
+                  CreatedBy is the name of whoever creates the object, as the API server knows it. A client writes its
+                  own name here, and the admission part refuses any other. It is the actor in the record.
+                maxLength: 512
+                minLength: 1
+                type: string
+              endedRun:
+                description: EndedRun is a run whose object is gone. The core decides
+                  whether CreatedBy may read it.
+                maxLength: 30
+                pattern: ^run_[0-7][0-9A-HJKMNP-TV-Z]{25}$
+                type: string
+              publicKey:
+                description: PublicKey is the client's key on the curve P-384, in
+                  base64 of its SubjectPublicKeyInfo.
+                maxLength: 160
+                pattern: ^MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE[A-Za-z0-9+/]{128}$
+                type: string
+              role:
+                enum:
+                - use
+                - delete
+                type: string
+              run:
+                description: Run is the object beside this one.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                    type: string
+                  uid:
+                    maxLength: 36
+                    minLength: 36
+                    type: string
+                required:
+                - name
+                - uid
+                type: object
+              validMinutes:
+                description: |-
+                  ValidMinutes counts from the creation of the object. A length and not a date: the API server sets the
+                  time of creation, so nobody can ask for more than a day, whatever his clock says.
+                format: int32
+                maximum: 1440
+                minimum: 1
+                type: integer
+            required:
+            - createdBy
+            - publicKey
+            - role
+            - validMinutes
+            type: object
+            x-kubernetes-validations:
+            - message: an access cannot be changed; create another one
+              rule: self == oldSelf
+            - message: either run or endedRun
+              rule: has(self.run) != has(self.endedRun)
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

@@ -1,0 +1,464 @@
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m1.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m1.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m1.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m1.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m1.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m1.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name1`
+  --> shop/m1.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m10.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m10.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m10.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m10.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m10.py:5:20
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m10.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name10`
+  --> shop/m10.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m11.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m11.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m11.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m11.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m11.py:5:20
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m11.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name11`
+  --> shop/m11.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m12.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m12.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m12.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m12.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m12.py:5:20
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m12.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name12`
+  --> shop/m12.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m13.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m13.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m13.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m13.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m13.py:5:20
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m13.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name13`
+  --> shop/m13.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m14.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m14.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m14.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m14.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m14.py:5:20
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m14.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name14`
+  --> shop/m14.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m2.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m2.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m2.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m2.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m2.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m2.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name2`
+  --> shop/m2.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m3.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m3.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m3.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m3.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m3.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m3.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name3`
+  --> shop/m3.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m4.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m4.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m4.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m4.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m4.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m4.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name4`
+  --> shop/m4.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m5.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m5.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m5.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m5.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m5.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m5.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name5`
+  --> shop/m5.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m6.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m6.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m6.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m6.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m6.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m6.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name6`
+  --> shop/m6.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m7.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m7.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m7.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m7.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m7.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m7.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name7`
+  --> shop/m7.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m8.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m8.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m8.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m8.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m8.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m8.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name8`
+  --> shop/m8.py:12:12
+[... 9 lines left out]
+I001 [*] Import block is un-sorted or un-formatted
+ --> shop/m9.py:1:1
+[... 8 lines left out]
+help: Organize imports
+[... 11 lines left out]
+F401 [*] `os` imported but unused
+ --> shop/m9.py:1:8
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+F401 [*] `sys` imported but unused
+ --> shop/m9.py:1:12
+[... 6 lines left out]
+help: Remove unused import
+[... 5 lines left out]
+UP035 `typing.List` is deprecated, use `list` instead
+ --> shop/m9.py:3:1
+[... 9 lines left out]
+UP006 [*] Use `list` instead of `List` for type annotation
+ --> shop/m9.py:5:19
+[... 8 lines left out]
+help: Replace with `list`
+[... 7 lines left out]
+F841 Local variable `unused` is assigned to but never used
+  --> shop/m9.py:9:5
+[... 8 lines left out]
+help: Remove assignment to unused variable `unused`
+[... 6 lines left out]
+note: This is an unsafe fix and may change runtime behavior
+[... 1 line left out]
+F821 Undefined name `missing_name9`
+  --> shop/m9.py:12:12
+[... 9 lines left out]
+Found 98 errors.
+[*] 56 fixable with `--fix` (14 unsafe fixes available with `--fix --unsafe-fixes`).

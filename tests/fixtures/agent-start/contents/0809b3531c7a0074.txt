@@ -1,0 +1,56 @@
+# Where you run (Aviary)
+
+You run inside a Linux virtual machine that Aviary made for this run. It is yours to
+change. Nothing you install reaches the Mac.
+This VM has 4 CPUs and 8 GiB of memory.
+Tool calls run without asking the person.
+
+## What you may do
+
+Root: you have no sudo and no root password. Install tools in your home folder
+(for example with pip --user or npm --prefix). When you need a system package, say
+which one; the person adds it to the run's image.
+Network: only allowed hosts answer. A name that does not resolve or a 403 from the
+proxy means the host is not allowed. It is a rule, not a fault.
+Do not try to get around a block: no other DNS server, no tunnel, no proxy, no change
+to the network setup. Ask instead.
+
+## Where the files are
+
+The project is at /Users/test/proj. It is a copy of the person's project.
+The person reviews your changes before they reach the Mac.
+Files the person changes on the Mac appear here by themselves.
+
+## How to ask
+
+When you need a blocked host, say which host and why; the person can allow it.
+No SSH key is available in this run; use HTTPS for Git.
+
+## Secrets
+
+Secrets are held outside the VM. An API key you see here is a placeholder; that is
+expected.
+
+# Shared memory (Aviary)
+
+A read-only copy of the notebook of this project's memory link. A change here is not kept; Aviary offers memory changes for review after the run.
+
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+A line the last run wrote down.
+

@@ -1,0 +1,244 @@
+[96msrc/m1.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f1(a: number): string { return a; } export const v1: number = 'x'; missing1();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m1.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f1(a: number): string { return a; } export const v1: number = 'x'; missing1();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m1.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing1'.
+
+[7m1[0m export function f1(a: number): string { return a; } export const v1: number = 'x'; missing1();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m10.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f10(a: number): string { return a; } export const v10: number = 'x'; missing10();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m10.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f10(a: number): string { return a; } export const v10: number = 'x'; missing10();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m10.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing10'.
+
+[7m1[0m export function f10(a: number): string { return a; } export const v10: number = 'x'; missing10();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m11.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f11(a: number): string { return a; } export const v11: number = 'x'; missing11();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m11.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f11(a: number): string { return a; } export const v11: number = 'x'; missing11();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m11.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing11'.
+
+[7m1[0m export function f11(a: number): string { return a; } export const v11: number = 'x'; missing11();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m12.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f12(a: number): string { return a; } export const v12: number = 'x'; missing12();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m12.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f12(a: number): string { return a; } export const v12: number = 'x'; missing12();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m12.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing12'.
+
+[7m1[0m export function f12(a: number): string { return a; } export const v12: number = 'x'; missing12();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m13.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f13(a: number): string { return a; } export const v13: number = 'x'; missing13();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m13.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f13(a: number): string { return a; } export const v13: number = 'x'; missing13();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m13.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing13'.
+
+[7m1[0m export function f13(a: number): string { return a; } export const v13: number = 'x'; missing13();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m14.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f14(a: number): string { return a; } export const v14: number = 'x'; missing14();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m14.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f14(a: number): string { return a; } export const v14: number = 'x'; missing14();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m14.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing14'.
+
+[7m1[0m export function f14(a: number): string { return a; } export const v14: number = 'x'; missing14();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m15.ts[0m:[93m1[0m:[93m42[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f15(a: number): string { return a; } export const v15: number = 'x'; missing15();
+[7m [0m [91m                                         ~~~~~~[0m
+
+[96msrc/m15.ts[0m:[93m1[0m:[93m67[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f15(a: number): string { return a; } export const v15: number = 'x'; missing15();
+[7m [0m [91m                                                                  ~~~[0m
+
+[96msrc/m15.ts[0m:[93m1[0m:[93m86[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing15'.
+
+[7m1[0m export function f15(a: number): string { return a; } export const v15: number = 'x'; missing15();
+[7m [0m [91m                                                                                     ~~~~~~~~~[0m
+
+[96msrc/m2.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f2(a: number): string { return a; } export const v2: number = 'x'; missing2();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m2.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f2(a: number): string { return a; } export const v2: number = 'x'; missing2();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m2.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing2'.
+
+[7m1[0m export function f2(a: number): string { return a; } export const v2: number = 'x'; missing2();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m3.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f3(a: number): string { return a; } export const v3: number = 'x'; missing3();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m3.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f3(a: number): string { return a; } export const v3: number = 'x'; missing3();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m3.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing3'.
+
+[7m1[0m export function f3(a: number): string { return a; } export const v3: number = 'x'; missing3();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m4.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f4(a: number): string { return a; } export const v4: number = 'x'; missing4();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m4.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f4(a: number): string { return a; } export const v4: number = 'x'; missing4();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m4.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing4'.
+
+[7m1[0m export function f4(a: number): string { return a; } export const v4: number = 'x'; missing4();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m5.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f5(a: number): string { return a; } export const v5: number = 'x'; missing5();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m5.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f5(a: number): string { return a; } export const v5: number = 'x'; missing5();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m5.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing5'.
+
+[7m1[0m export function f5(a: number): string { return a; } export const v5: number = 'x'; missing5();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m6.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f6(a: number): string { return a; } export const v6: number = 'x'; missing6();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m6.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f6(a: number): string { return a; } export const v6: number = 'x'; missing6();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m6.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing6'.
+
+[7m1[0m export function f6(a: number): string { return a; } export const v6: number = 'x'; missing6();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m7.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f7(a: number): string { return a; } export const v7: number = 'x'; missing7();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m7.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f7(a: number): string { return a; } export const v7: number = 'x'; missing7();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m7.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing7'.
+
+[7m1[0m export function f7(a: number): string { return a; } export const v7: number = 'x'; missing7();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m8.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f8(a: number): string { return a; } export const v8: number = 'x'; missing8();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m8.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f8(a: number): string { return a; } export const v8: number = 'x'; missing8();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m8.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing8'.
+
+[7m1[0m export function f8(a: number): string { return a; } export const v8: number = 'x'; missing8();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+[96msrc/m9.ts[0m:[93m1[0m:[93m41[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m1[0m export function f9(a: number): string { return a; } export const v9: number = 'x'; missing9();
+[7m [0m [91m                                        ~~~~~~[0m
+
+[96msrc/m9.ts[0m:[93m1[0m:[93m66[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m1[0m export function f9(a: number): string { return a; } export const v9: number = 'x'; missing9();
+[7m [0m [91m                                                                 ~~[0m
+
+[96msrc/m9.ts[0m:[93m1[0m:[93m84[0m - [91merror[0m[90m TS2304: [0mCannot find name 'missing9'.
+
+[7m1[0m export function f9(a: number): string { return a; } export const v9: number = 'x'; missing9();
+[7m [0m [91m                                                                                   ~~~~~~~~[0m
+
+
+Found 45 errors in 15 files.
+
+Errors  Files
+     3  src/m1.ts[90m:1[0m
+     3  src/m10.ts[90m:1[0m
+     3  src/m11.ts[90m:1[0m
+     3  src/m12.ts[90m:1[0m
+     3  src/m13.ts[90m:1[0m
+     3  src/m14.ts[90m:1[0m
+     3  src/m15.ts[90m:1[0m
+     3  src/m2.ts[90m:1[0m
+     3  src/m3.ts[90m:1[0m
+     3  src/m4.ts[90m:1[0m
+     3  src/m5.ts[90m:1[0m
+     3  src/m6.ts[90m:1[0m
+     3  src/m7.ts[90m:1[0m
+     3  src/m8.ts[90m:1[0m
+     3  src/m9.ts[90m:1[0m

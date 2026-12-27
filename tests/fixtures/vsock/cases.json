@@ -1,0 +1,4492 @@
+{
+  "cases": [
+    {
+      "name": "hello",
+      "file": "hello",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "hello with every field"
+    },
+    {
+      "name": "hello-no-image",
+      "file": "hello-no-image",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a guest without /etc/aviary/image.json"
+    },
+    {
+      "name": "ready",
+      "file": "ready",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "ready has no fields"
+    },
+    {
+      "name": "status",
+      "file": "status",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status with one state word"
+    },
+    {
+      "name": "heartbeat",
+      "file": "heartbeat",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "heartbeat"
+    },
+    {
+      "name": "heartbeat-max",
+      "file": "heartbeat-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the largest safe integer"
+    },
+    {
+      "name": "step-result",
+      "file": "step-result",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that passed"
+    },
+    {
+      "name": "step-result-failed",
+      "file": "step-result-failed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that exited 1"
+    },
+    {
+      "name": "step-result-killed",
+      "file": "step-result-killed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step ended by its timeout, after the largest safe event number"
+    },
+    {
+      "name": "step-result-no-output",
+      "file": "step-result-no-output",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that wrote no output"
+    },
+    {
+      "name": "manifest",
+      "file": "manifest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "manifest with packages and their architectures, runtimes, and setuid and setgid files with modes"
+    },
+    {
+      "name": "manifest-empty",
+      "file": "manifest-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "manifest with empty lists"
+    },
+    {
+      "name": "manifest-setuid-and-setgid",
+      "file": "manifest-setuid-and-setgid",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a file with both special bits"
+    },
+    {
+      "name": "configure-build",
+      "file": "configure-build",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "configureBuild without a CA (M1)"
+    },
+    {
+      "name": "configure-build-ca",
+      "file": "configure-build-ca",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "configureBuild with a CA and no environment"
+    },
+    {
+      "name": "provision-step",
+      "file": "provision-step",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the apt step"
+    },
+    {
+      "name": "provision-step-escapes",
+      "file": "provision-step-escapes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "quotes, a backslash, controls, DEL and characters beyond ASCII"
+    },
+    {
+      "name": "collect-manifest",
+      "file": "collect-manifest",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "collectManifest has no fields"
+    },
+    {
+      "name": "clean-image",
+      "file": "clean-image",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "cleanImage with the project path"
+    },
+    {
+      "name": "clean-image-base",
+      "file": "clean-image-base",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "cleanImage for a base build"
+    },
+    {
+      "name": "poweroff",
+      "file": "poweroff",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "poweroff has no fields"
+    },
+    {
+      "name": "step-output",
+      "file": "step-output",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "step output on stdout"
+    },
+    {
+      "name": "step-output-stderr",
+      "file": "step-output-stderr",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "binary step output on stderr"
+    },
+    {
+      "name": "ack",
+      "file": "ack",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an acknowledgement"
+    },
+    {
+      "name": "ack-zero",
+      "file": "ack-zero",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an acknowledgement of nothing"
+    },
+    {
+      "name": "frame-oversize",
+      "file": "frame-oversize",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "1 MiB plus one byte, header only"
+    },
+    {
+      "name": "frame-length-max",
+      "file": "frame-length-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the largest length field"
+    },
+    {
+      "name": "frame-short-header",
+      "file": "frame-short-header",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the header"
+    },
+    {
+      "name": "frame-short-payload",
+      "file": "frame-short-payload",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the payload"
+    },
+    {
+      "name": "frame-unknown-type",
+      "file": "frame-unknown-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x02 on the control channel"
+    },
+    {
+      "name": "frame-type-zero",
+      "file": "frame-type-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x00 on the control channel"
+    },
+    {
+      "name": "frame-unknown-type-events",
+      "file": "frame-unknown-type-events",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x05 on the events channel"
+    },
+    {
+      "name": "unknown-type",
+      "file": "unknown-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown message type"
+    },
+    {
+      "name": "missing-type",
+      "file": "missing-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "no type member"
+    },
+    {
+      "name": "type-not-string",
+      "file": "type-not-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "type is a number"
+    },
+    {
+      "name": "not-object",
+      "file": "not-object",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a list, not an object"
+    },
+    {
+      "name": "empty-payload",
+      "file": "empty-payload",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty payload"
+    },
+    {
+      "name": "run-vm-sensor-state",
+      "file": "run-vm-sensor-state",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "wrong-direction-poweroff",
+      "file": "poweroff",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a host message sent by the guest"
+    },
+    {
+      "name": "wrong-direction-hello",
+      "file": "hello",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a guest message sent by the host"
+    },
+    {
+      "name": "wrong-channel-heartbeat",
+      "file": "heartbeat",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a control message on the events channel"
+    },
+    {
+      "name": "wrong-channel-step-output",
+      "file": "step-output",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an event on the control channel"
+    },
+    {
+      "name": "unknown-field",
+      "file": "unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "unknown-field-case",
+      "file": "unknown-field-case",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a field name in the wrong case"
+    },
+    {
+      "name": "missing-field",
+      "file": "missing-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a missing field"
+    },
+    {
+      "name": "ready-with-field",
+      "file": "ready-with-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "ready takes no fields"
+    },
+    {
+      "name": "duplicate-key",
+      "file": "duplicate-key",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a duplicate member name"
+    },
+    {
+      "name": "duplicate-type",
+      "file": "duplicate-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a duplicate type member"
+    },
+    {
+      "name": "wrong-kind",
+      "file": "wrong-kind",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a string where a number belongs"
+    },
+    {
+      "name": "null-field",
+      "file": "null-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "null where a number belongs"
+    },
+    {
+      "name": "number-fraction",
+      "file": "number-fraction",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a fraction"
+    },
+    {
+      "name": "number-integral-fraction",
+      "file": "number-integral-fraction",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "1.0 is not a whole number"
+    },
+    {
+      "name": "number-exponent",
+      "file": "number-exponent",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an exponent"
+    },
+    {
+      "name": "number-leading-zero",
+      "file": "number-leading-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a leading zero"
+    },
+    {
+      "name": "number-negative",
+      "file": "number-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative sequence"
+    },
+    {
+      "name": "number-too-large",
+      "file": "number-too-large",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "2^53"
+    },
+    {
+      "name": "number-huge",
+      "file": "number-huge",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number that overflows 64 bits"
+    },
+    {
+      "name": "status-too-long",
+      "file": "status-too-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a state of 65 bytes"
+    },
+    {
+      "name": "status-not-word",
+      "file": "status-not-word",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a state with a space"
+    },
+    {
+      "name": "hello-version-space",
+      "file": "hello-version-space",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a version with a space"
+    },
+    {
+      "name": "hello-protocol-zero",
+      "file": "hello-protocol-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "protocol number 0"
+    },
+    {
+      "name": "hello-image-id-path",
+      "file": "hello-image-id-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an image id with a slash"
+    },
+    {
+      "name": "hello-os-empty",
+      "file": "hello-os-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty os"
+    },
+    {
+      "name": "hello-os-newline",
+      "file": "hello-os-newline",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a line break in os"
+    },
+    {
+      "name": "hello-os-c1-control",
+      "file": "hello-os-c1-control",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a C1 control in os"
+    },
+    {
+      "name": "hello-instance-empty",
+      "file": "hello-instance-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty guest instance id"
+    },
+    {
+      "name": "hello-instance-slash",
+      "file": "hello-instance-slash",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a guest instance id with a slash"
+    },
+    {
+      "name": "hello-next-answer-zero",
+      "file": "hello-next-answer-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "next answer 0"
+    },
+    {
+      "name": "hello-no-instance",
+      "file": "hello-no-instance",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a hello without a guest instance id"
+    },
+    {
+      "name": "hello-newer-protocol",
+      "file": "hello-newer-protocol",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a hello of a newer protocol with a field this protocol does not know"
+    },
+    {
+      "name": "step-result-exit-256",
+      "file": "step-result-exit-256",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit code 256"
+    },
+    {
+      "name": "step-result-last-event-negative",
+      "file": "step-result-last-event-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative last event number"
+    },
+    {
+      "name": "step-result-no-last-event",
+      "file": "step-result-no-last-event",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a step result without its last event number"
+    },
+    {
+      "name": "manifest-relative-setuid",
+      "file": "manifest-relative-setuid",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a relative setuid path"
+    },
+    {
+      "name": "manifest-entry-extra-field",
+      "file": "manifest-entry-extra-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown package field"
+    },
+    {
+      "name": "manifest-entry-empty-name",
+      "file": "manifest-entry-empty-name",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty package name"
+    },
+    {
+      "name": "manifest-setuid-not-object",
+      "file": "manifest-setuid-not-object",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number where a setuid entry belongs"
+    },
+    {
+      "name": "manifest-setuid-bare-path",
+      "file": "manifest-setuid-bare-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a bare path without its mode"
+    },
+    {
+      "name": "manifest-package-no-architecture",
+      "file": "manifest-package-no-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a package without its architecture"
+    },
+    {
+      "name": "manifest-package-empty-architecture",
+      "file": "manifest-package-empty-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty architecture"
+    },
+    {
+      "name": "manifest-package-architecture-space",
+      "file": "manifest-package-architecture-space",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an architecture with a space"
+    },
+    {
+      "name": "manifest-package-architecture-too-long",
+      "file": "manifest-package-architecture-too-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an architecture of 17 bytes"
+    },
+    {
+      "name": "manifest-package-architecture-number",
+      "file": "manifest-package-architecture-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number as the architecture"
+    },
+    {
+      "name": "manifest-entry-runtime-architecture",
+      "file": "manifest-entry-runtime-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a runtime takes no architecture"
+    },
+    {
+      "name": "manifest-setuid-no-mode",
+      "file": "manifest-setuid-no-mode",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a setuid entry without its mode"
+    },
+    {
+      "name": "manifest-setuid-no-path",
+      "file": "manifest-setuid-no-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a setuid entry without its path"
+    },
+    {
+      "name": "manifest-setuid-extra-field",
+      "file": "manifest-setuid-extra-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown setuid field"
+    },
+    {
+      "name": "manifest-setuid-mode-number",
+      "file": "manifest-setuid-mode-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number as the mode"
+    },
+    {
+      "name": "manifest-setuid-mode-short",
+      "file": "manifest-setuid-mode-short",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode of three digits"
+    },
+    {
+      "name": "manifest-setuid-mode-long",
+      "file": "manifest-setuid-mode-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode of five digits"
+    },
+    {
+      "name": "manifest-setuid-mode-not-octal",
+      "file": "manifest-setuid-mode-not-octal",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode with the digit 8"
+    },
+    {
+      "name": "manifest-setuid-mode-empty",
+      "file": "manifest-setuid-mode-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty mode"
+    },
+    {
+      "name": "manifest-setuid-mode-no-special-bit",
+      "file": "manifest-setuid-mode-no-special-bit",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode without setuid or setgid"
+    },
+    {
+      "name": "manifest-setuid-mode-sticky-only",
+      "file": "manifest-setuid-mode-sticky-only",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode with the sticky bit only"
+    },
+    {
+      "name": "configure-build-empty-id",
+      "file": "configure-build-empty-id",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty build id"
+    },
+    {
+      "name": "configure-build-env-name",
+      "file": "configure-build-env-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an environment name that starts with a digit"
+    },
+    {
+      "name": "configure-build-env-nul",
+      "file": "configure-build-env-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in an environment value"
+    },
+    {
+      "name": "configure-build-env-not-string",
+      "file": "configure-build-env-not-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a number as an environment value"
+    },
+    {
+      "name": "provision-step-nul",
+      "file": "provision-step-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in a script"
+    },
+    {
+      "name": "provision-step-timeout-zero",
+      "file": "provision-step-timeout-zero",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a timeout of 0"
+    },
+    {
+      "name": "provision-step-index-too-large",
+      "file": "provision-step-index-too-large",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "step index 10000"
+    },
+    {
+      "name": "provision-step-empty-name",
+      "file": "provision-step-empty-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty step name"
+    },
+    {
+      "name": "clean-image-relative",
+      "file": "clean-image-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a relative project path"
+    },
+    {
+      "name": "invalid-utf8",
+      "file": "invalid-utf8",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a byte that is not UTF-8"
+    },
+    {
+      "name": "utf8-surrogate",
+      "file": "utf8-surrogate",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a surrogate written as UTF-8"
+    },
+    {
+      "name": "utf8-overlong",
+      "file": "utf8-overlong",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an overlong UTF-8 form"
+    },
+    {
+      "name": "lone-surrogate-escape",
+      "file": "lone-surrogate-escape",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unpaired surrogate escape"
+    },
+    {
+      "name": "raw-control-in-string",
+      "file": "raw-control-in-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a raw tab inside a string"
+    },
+    {
+      "name": "bad-escape",
+      "file": "bad-escape",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an invalid escape"
+    },
+    {
+      "name": "trailing-data",
+      "file": "trailing-data",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a second value"
+    },
+    {
+      "name": "trailing-comma",
+      "file": "trailing-comma",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a trailing comma"
+    },
+    {
+      "name": "deep-nesting",
+      "file": "deep-nesting",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "nesting deeper than 8"
+    },
+    {
+      "name": "byte-order-mark",
+      "file": "byte-order-mark",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a byte order mark"
+    },
+    {
+      "name": "single-quotes",
+      "file": "single-quotes",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "single quotes"
+    },
+    {
+      "name": "unterminated",
+      "file": "unterminated",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a missing closing brace"
+    },
+    {
+      "name": "event-unknown-type",
+      "file": "event-unknown-type",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "guest metrics are not in M1"
+    },
+    {
+      "name": "event-sequence-zero",
+      "file": "event-sequence-zero",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "event sequence 0"
+    },
+    {
+      "name": "event-unknown-stream",
+      "file": "event-unknown-stream",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown stream"
+    },
+    {
+      "name": "event-base64-noncanonical",
+      "file": "event-base64-noncanonical",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 with stray low bits"
+    },
+    {
+      "name": "event-base64-no-padding",
+      "file": "event-base64-no-padding",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 without padding"
+    },
+    {
+      "name": "event-base64-newline",
+      "file": "event-base64-newline",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 with a line break"
+    },
+    {
+      "name": "event-base64-url",
+      "file": "event-base64-url",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "the URL-safe alphabet"
+    },
+    {
+      "name": "event-empty-data",
+      "file": "event-empty-data",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty chunk"
+    },
+    {
+      "name": "event-missing-sequence",
+      "file": "event-missing-sequence",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an event without a sequence number"
+    },
+    {
+      "name": "ack-negative",
+      "file": "ack-negative",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a negative acknowledgement"
+    },
+    {
+      "name": "ack-extra-field",
+      "file": "ack-extra-field",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "ack-from-guest",
+      "file": "ack",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an acknowledgement sent by the guest"
+    },
+    {
+      "name": "agent-exited",
+      "file": "agent-exited",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the agent exited with code 0 and no signal"
+    },
+    {
+      "name": "agent-exited-signal",
+      "file": "agent-exited-signal",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the agent was killed by signal 9; code is 0"
+    },
+    {
+      "name": "agent-exited-max",
+      "file": "agent-exited-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the largest code (255) and signal (64)"
+    },
+    {
+      "name": "agent-exited-missing-field",
+      "file": "agent-exited-missing-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "agentExited without signal"
+    },
+    {
+      "name": "agent-exited-unknown-field",
+      "file": "agent-exited-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "agentExited with an unknown field"
+    },
+    {
+      "name": "agent-exited-code-256",
+      "file": "agent-exited-code-256",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "code above 255"
+    },
+    {
+      "name": "agent-exited-code-negative",
+      "file": "agent-exited-code-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative code"
+    },
+    {
+      "name": "agent-exited-signal-65",
+      "file": "agent-exited-signal-65",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "signal above 64"
+    },
+    {
+      "name": "agent-exited-code-string",
+      "file": "agent-exited-code-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "code is a string"
+    },
+    {
+      "name": "agent-exited-from-host",
+      "file": "agent-exited-from-host",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "agentExited sent by the host"
+    },
+    {
+      "name": "configure-run",
+      "file": "configure-run",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "every field: two variables, three arguments, two VM-local folders, two home files"
+    },
+    {
+      "name": "configure-run-minimal",
+      "file": "configure-run-minimal",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "no variables, one argument, no folders, no files; working folder equals the mount path"
+    },
+    {
+      "name": "configure-run-empty-later-argument",
+      "file": "configure-run-empty-later-argument",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an empty argument after the first is allowed"
+    },
+    {
+      "name": "configure-run-with-ca",
+      "file": "configure-run-with-ca",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a CA certificate with line breaks"
+    },
+    {
+      "name": "configure-run-from-guest",
+      "file": "configure-run-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "configureRun sent by the guest"
+    },
+    {
+      "name": "configure-run-missing-field",
+      "file": "configure-run-missing-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without argv"
+    },
+    {
+      "name": "configure-run-missing-runId",
+      "file": "configure-run-missing-runId",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without runId"
+    },
+    {
+      "name": "configure-run-missing-filesystemMode",
+      "file": "configure-run-missing-filesystemMode",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without filesystemMode"
+    },
+    {
+      "name": "configure-run-missing-shareTag",
+      "file": "configure-run-missing-shareTag",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without shareTag"
+    },
+    {
+      "name": "configure-run-missing-mountPath",
+      "file": "configure-run-missing-mountPath",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without mountPath"
+    },
+    {
+      "name": "configure-run-missing-workspaceSubpath",
+      "file": "configure-run-missing-workspaceSubpath",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without workspaceSubpath"
+    },
+    {
+      "name": "configure-run-missing-guestUser",
+      "file": "configure-run-missing-guestUser",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without guestUser"
+    },
+    {
+      "name": "configure-run-missing-workingFolder",
+      "file": "configure-run-missing-workingFolder",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without workingFolder"
+    },
+    {
+      "name": "configure-run-missing-environment",
+      "file": "configure-run-missing-environment",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without environment"
+    },
+    {
+      "name": "configure-run-missing-caCertificate",
+      "file": "configure-run-missing-caCertificate",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without caCertificate"
+    },
+    {
+      "name": "configure-run-missing-vmLocalFolders",
+      "file": "configure-run-missing-vmLocalFolders",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without vmLocalFolders"
+    },
+    {
+      "name": "configure-run-missing-homeFiles",
+      "file": "configure-run-missing-homeFiles",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without homeFiles"
+    },
+    {
+      "name": "configure-run-unknown-field",
+      "file": "configure-run-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun with an unknown field"
+    },
+    {
+      "name": "configure-run-unknown-field-case",
+      "file": "configure-run-unknown-field-case",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a field name in the wrong case (and runId present)"
+    },
+    {
+      "name": "configure-run-duplicate-key",
+      "file": "configure-run-duplicate-key",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a duplicate member name"
+    },
+    {
+      "name": "configure-run-run-id-empty",
+      "file": "configure-run-run-id-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "empty runId"
+    },
+    {
+      "name": "configure-run-run-id-space",
+      "file": "configure-run-run-id-space",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "runId with a space"
+    },
+    {
+      "name": "configure-run-run-id-long",
+      "file": "configure-run-run-id-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "runId of 129 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-mode-direct",
+      "file": "configure-run-mode-direct",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a direct run with VM-local folders"
+    },
+    {
+      "name": "configure-run-mode-number",
+      "file": "configure-run-mode-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "filesystemMode is a number"
+    },
+    {
+      "name": "configure-run-share-tag",
+      "file": "configure-run-share-tag",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "shareTag must be share"
+    },
+    {
+      "name": "configure-run-workspace-subpath",
+      "file": "configure-run-workspace-subpath",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workspaceSubpath must be workspace"
+    },
+    {
+      "name": "configure-run-workspace-subpath-root",
+      "file": "configure-run-workspace-subpath-root",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty workspaceSubpath"
+    },
+    {
+      "name": "configure-run-mount-path-relative",
+      "file": "configure-run-mount-path-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "mountPath is not absolute"
+    },
+    {
+      "name": "configure-run-mount-path-root",
+      "file": "configure-run-mount-path-root",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the root as mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-dotdot",
+      "file": "configure-run-mount-path-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-dot",
+      "file": "configure-run-mount-path-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a . component in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-trailing-slash",
+      "file": "configure-run-mount-path-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a trailing slash in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-double-slash",
+      "file": "configure-run-mount-path-double-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty component in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-nul",
+      "file": "configure-run-mount-path-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-newline",
+      "file": "configure-run-mount-path-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a line break in mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-empty",
+      "file": "configure-run-mount-path-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty mountPath"
+    },
+    {
+      "name": "configure-run-mount-path-long",
+      "file": "configure-run-mount-path-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "mountPath of 4097 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-mount-path-max",
+      "file": "configure-run-mount-path-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "mountPath of 4096 bytes, the limit"
+    },
+    {
+      "name": "configure-run-working-folder-outside",
+      "file": "configure-run-working-folder-outside",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workingFolder outside the mount path"
+    },
+    {
+      "name": "configure-run-working-folder-sibling-prefix",
+      "file": "configure-run-working-folder-sibling-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workingFolder shares a name prefix with the mount path but is not below it"
+    },
+    {
+      "name": "configure-run-working-folder-parent",
+      "file": "configure-run-working-folder-parent",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workingFolder above the mount path"
+    },
+    {
+      "name": "configure-run-working-folder-dotdot",
+      "file": "configure-run-working-folder-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workingFolder escapes the mount path with .."
+    },
+    {
+      "name": "configure-run-working-folder-relative",
+      "file": "configure-run-working-folder-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "workingFolder is not absolute"
+    },
+    {
+      "name": "configure-run-working-folder-nul",
+      "file": "configure-run-working-folder-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in workingFolder"
+    },
+    {
+      "name": "configure-run-working-folder-empty",
+      "file": "configure-run-working-folder-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty workingFolder"
+    },
+    {
+      "name": "configure-run-user-name-root-uid",
+      "file": "configure-run-user-name-root-uid",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "root is not a run user in v1"
+    },
+    {
+      "name": "configure-run-user-uid-0",
+      "file": "configure-run-user-uid-0",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "uid 0"
+    },
+    {
+      "name": "configure-run-user-gid-0",
+      "file": "configure-run-user-gid-0",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "gid 0"
+    },
+    {
+      "name": "configure-run-user-uid-65535",
+      "file": "configure-run-user-uid-65535",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "uid 65535, above the limit"
+    },
+    {
+      "name": "configure-run-user-uid-negative",
+      "file": "configure-run-user-uid-negative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a negative uid"
+    },
+    {
+      "name": "configure-run-user-uid-string",
+      "file": "configure-run-user-uid-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "uid is a string"
+    },
+    {
+      "name": "configure-run-user-name-upper",
+      "file": "configure-run-user-name-upper",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an upper case user name"
+    },
+    {
+      "name": "configure-run-user-name-empty",
+      "file": "configure-run-user-name-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty user name"
+    },
+    {
+      "name": "configure-run-user-name-digit-first",
+      "file": "configure-run-user-name-digit-first",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a user name that starts with a digit"
+    },
+    {
+      "name": "configure-run-user-name-colon",
+      "file": "configure-run-user-name-colon",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a user name with a colon"
+    },
+    {
+      "name": "configure-run-user-name-long",
+      "file": "configure-run-user-name-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a user name of 33 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-user-home-relative",
+      "file": "configure-run-user-home-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a relative home"
+    },
+    {
+      "name": "configure-run-user-home-root",
+      "file": "configure-run-user-home-root",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the root as home"
+    },
+    {
+      "name": "configure-run-user-home-dotdot",
+      "file": "configure-run-user-home-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component in home"
+    },
+    {
+      "name": "configure-run-user-max-ids",
+      "file": "configure-run-user-max-ids",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "uid and gid 65534, the largest"
+    },
+    {
+      "name": "configure-run-user-missing-field",
+      "file": "configure-run-user-missing-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "guestUser without gid"
+    },
+    {
+      "name": "configure-run-user-unknown-field",
+      "file": "configure-run-user-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "guestUser with an unknown field"
+    },
+    {
+      "name": "configure-run-user-not-object",
+      "file": "configure-run-user-not-object",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "guestUser is a string"
+    },
+    {
+      "name": "configure-run-env-name-dash",
+      "file": "configure-run-env-name-dash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a variable name with a dash"
+    },
+    {
+      "name": "configure-run-env-name-digit-first",
+      "file": "configure-run-env-name-digit-first",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a variable name that starts with a digit"
+    },
+    {
+      "name": "configure-run-env-name-empty",
+      "file": "configure-run-env-name-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty variable name"
+    },
+    {
+      "name": "configure-run-env-name-long",
+      "file": "configure-run-env-name-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a variable name of 129 bytes"
+    },
+    {
+      "name": "configure-run-env-value-long",
+      "file": "configure-run-env-value-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a variable value of 2049 bytes"
+    },
+    {
+      "name": "configure-run-env-value-max",
+      "file": "configure-run-env-value-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a variable value of 2048 bytes, the limit"
+    },
+    {
+      "name": "configure-run-env-value-newline",
+      "file": "configure-run-env-value-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a line break in a variable value"
+    },
+    {
+      "name": "configure-run-env-value-nul",
+      "file": "configure-run-env-value-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in a variable value"
+    },
+    {
+      "name": "configure-run-env-value-number",
+      "file": "configure-run-env-value-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a variable value that is a number"
+    },
+    {
+      "name": "configure-run-env-65-entries",
+      "file": "configure-run-env-65-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "65 variables, one over the limit"
+    },
+    {
+      "name": "configure-run-env-64-entries",
+      "file": "configure-run-env-64-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "64 variables, the limit"
+    },
+    {
+      "name": "configure-run-env-not-object",
+      "file": "configure-run-env-not-object",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "environment is a list"
+    },
+    {
+      "name": "configure-run-argv-empty",
+      "file": "configure-run-argv-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "argv with no entry"
+    },
+    {
+      "name": "configure-run-argv-first-empty",
+      "file": "configure-run-argv-first-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty program"
+    },
+    {
+      "name": "configure-run-argv-65-entries",
+      "file": "configure-run-argv-65-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "65 arguments, one over the limit"
+    },
+    {
+      "name": "configure-run-argv-64-entries",
+      "file": "configure-run-argv-64-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "64 arguments, the limit"
+    },
+    {
+      "name": "configure-run-argv-long",
+      "file": "configure-run-argv-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an argument of 1025 bytes"
+    },
+    {
+      "name": "configure-run-argv-max",
+      "file": "configure-run-argv-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an argument of 1024 bytes, the limit"
+    },
+    {
+      "name": "configure-run-argv-nul",
+      "file": "configure-run-argv-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in an argument"
+    },
+    {
+      "name": "configure-run-argv-newline",
+      "file": "configure-run-argv-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a line break in an argument, which exec takes as it is"
+    },
+    {
+      "name": "configure-run-argv-number",
+      "file": "configure-run-argv-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an argument that is a number"
+    },
+    {
+      "name": "configure-run-argv-string",
+      "file": "configure-run-argv-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "argv is a string"
+    },
+    {
+      "name": "configure-run-ca-long",
+      "file": "configure-run-ca-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a CA of 16385 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-ca-nul",
+      "file": "configure-run-ca-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in the CA"
+    },
+    {
+      "name": "configure-run-local-folders-absolute",
+      "file": "configure-run-local-folders-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-dotdot",
+      "file": "configure-run-local-folders-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component in a VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-dot",
+      "file": "configure-run-local-folders-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a . component in a VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-trailing-slash",
+      "file": "configure-run-local-folders-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a trailing slash in a VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-empty-entry",
+      "file": "configure-run-local-folders-empty-entry",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-duplicate",
+      "file": "configure-run-local-folders-duplicate",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the same VM-local folder twice"
+    },
+    {
+      "name": "configure-run-local-folders-nul",
+      "file": "configure-run-local-folders-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in a VM-local folder"
+    },
+    {
+      "name": "configure-run-local-folders-long",
+      "file": "configure-run-local-folders-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a VM-local folder of 513 bytes"
+    },
+    {
+      "name": "configure-run-local-folders-max-length",
+      "file": "configure-run-local-folders-max-length",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a VM-local folder of 512 bytes, the limit"
+    },
+    {
+      "name": "configure-run-local-folders-65-entries",
+      "file": "configure-run-local-folders-65-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "65 VM-local folders, one over the limit"
+    },
+    {
+      "name": "configure-run-local-folders-64-entries",
+      "file": "configure-run-local-folders-64-entries",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "64 VM-local folders, the limit"
+    },
+    {
+      "name": "configure-run-local-folders-number",
+      "file": "configure-run-local-folders-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a VM-local folder that is a number"
+    },
+    {
+      "name": "configure-run-home-files-absolute-path",
+      "file": "configure-run-home-files-absolute-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute home file path"
+    },
+    {
+      "name": "configure-run-home-files-dotdot-path",
+      "file": "configure-run-home-files-dotdot-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component in a home file path"
+    },
+    {
+      "name": "configure-run-home-files-empty-path",
+      "file": "configure-run-home-files-empty-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty home file path"
+    },
+    {
+      "name": "configure-run-home-files-duplicate-path",
+      "file": "configure-run-home-files-duplicate-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the same home file twice"
+    },
+    {
+      "name": "configure-run-home-files-long-path",
+      "file": "configure-run-home-files-long-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a home file path of 513 bytes"
+    },
+    {
+      "name": "configure-run-home-files-mode-setuid",
+      "file": "configure-run-home-files-mode-setuid",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode with the setuid bit"
+    },
+    {
+      "name": "configure-run-home-files-mode-sticky",
+      "file": "configure-run-home-files-mode-sticky",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode with the sticky bit"
+    },
+    {
+      "name": "configure-run-home-files-mode-three-digits",
+      "file": "configure-run-home-files-mode-three-digits",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode of three digits"
+    },
+    {
+      "name": "configure-run-home-files-mode-five-digits",
+      "file": "configure-run-home-files-mode-five-digits",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode of five digits"
+    },
+    {
+      "name": "configure-run-home-files-mode-not-octal",
+      "file": "configure-run-home-files-mode-not-octal",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode with a digit 8"
+    },
+    {
+      "name": "configure-run-home-files-mode-number",
+      "file": "configure-run-home-files-mode-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a mode that is a number"
+    },
+    {
+      "name": "configure-run-home-files-data-not-base64",
+      "file": "configure-run-home-files-data-not-base64",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "data that is not base64"
+    },
+    {
+      "name": "configure-run-home-files-data-no-padding",
+      "file": "configure-run-home-files-data-no-padding",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "base64 without its padding"
+    },
+    {
+      "name": "configure-run-home-files-data-non-canonical",
+      "file": "configure-run-home-files-data-non-canonical",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "base64 with a non-zero trailing bit (not the canonical form)"
+    },
+    {
+      "name": "configure-run-home-files-data-newline",
+      "file": "configure-run-home-files-data-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "base64 with a line break"
+    },
+    {
+      "name": "configure-run-home-files-data-url-alphabet",
+      "file": "configure-run-home-files-data-url-alphabet",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "base64 of the URL alphabet"
+    },
+    {
+      "name": "configure-run-home-files-data-number",
+      "file": "configure-run-home-files-data-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "data that is a number"
+    },
+    {
+      "name": "configure-run-home-files-17-files",
+      "file": "configure-run-home-files-17-files",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "17 home files, one over the limit"
+    },
+    {
+      "name": "configure-run-home-files-16-files",
+      "file": "configure-run-home-files-16-files",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "16 home files, the limit"
+    },
+    {
+      "name": "configure-run-home-files-missing-field",
+      "file": "configure-run-home-files-missing-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a home file without data"
+    },
+    {
+      "name": "configure-run-home-files-unknown-field",
+      "file": "configure-run-home-files-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a home file with an unknown field"
+    },
+    {
+      "name": "configure-run-home-files-not-object",
+      "file": "configure-run-home-files-not-object",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a home file that is a string"
+    },
+    {
+      "name": "configure-run-home-files-65536-bytes",
+      "file": "configure-run-home-files-65536-bytes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "one home file of 64 KiB"
+    },
+    {
+      "name": "start-agent",
+      "file": "start-agent",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a terminal on all three streams, 80 by 24"
+    },
+    {
+      "name": "start-agent-pipes",
+      "file": "start-agent-pipes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "pipe mode: no stream is a terminal (B1)"
+    },
+    {
+      "name": "start-agent-mixed",
+      "file": "start-agent-mixed",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "stdout is a pipe, the others terminals"
+    },
+    {
+      "name": "start-agent-max",
+      "file": "start-agent-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the largest size and a TERM of 64 bytes"
+    },
+    {
+      "name": "start-agent-min",
+      "file": "start-agent-min",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the smallest size"
+    },
+    {
+      "name": "start-agent-from-guest",
+      "file": "start-agent-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "startAgent sent by the guest"
+    },
+    {
+      "name": "start-agent-columns-0",
+      "file": "start-agent-columns-0",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "zero columns"
+    },
+    {
+      "name": "start-agent-columns-65536",
+      "file": "start-agent-columns-65536",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "columns above 16 bits"
+    },
+    {
+      "name": "start-agent-rows-0",
+      "file": "start-agent-rows-0",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "zero rows"
+    },
+    {
+      "name": "start-agent-rows-65536",
+      "file": "start-agent-rows-65536",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "rows above 16 bits"
+    },
+    {
+      "name": "start-agent-rows-negative",
+      "file": "start-agent-rows-negative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "negative rows"
+    },
+    {
+      "name": "start-agent-columns-string",
+      "file": "start-agent-columns-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "columns is a string"
+    },
+    {
+      "name": "start-agent-term-empty",
+      "file": "start-agent-term-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty TERM"
+    },
+    {
+      "name": "start-agent-term-space",
+      "file": "start-agent-term-space",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a TERM with a space"
+    },
+    {
+      "name": "start-agent-term-long",
+      "file": "start-agent-term-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a TERM of 65 bytes, one over the limit"
+    },
+    {
+      "name": "start-agent-stream-unknown",
+      "file": "start-agent-stream-unknown",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a stream that is neither tty nor pipe"
+    },
+    {
+      "name": "start-agent-stream-upper",
+      "file": "start-agent-stream-upper",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "TTY in upper case"
+    },
+    {
+      "name": "start-agent-stream-bool",
+      "file": "start-agent-stream-bool",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a stream that is a boolean"
+    },
+    {
+      "name": "start-agent-missing-stderr",
+      "file": "start-agent-missing-stderr",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "startAgent without stderr"
+    },
+    {
+      "name": "start-agent-missing-term",
+      "file": "start-agent-missing-term",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "startAgent without term"
+    },
+    {
+      "name": "start-agent-unknown-field",
+      "file": "start-agent-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "startAgent with an unknown field"
+    },
+    {
+      "name": "signal-term",
+      "file": "signal-term",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal TERM"
+    },
+    {
+      "name": "signal-int",
+      "file": "signal-int",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal INT"
+    },
+    {
+      "name": "signal-hup",
+      "file": "signal-hup",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal HUP"
+    },
+    {
+      "name": "signal-quit",
+      "file": "signal-quit",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal QUIT"
+    },
+    {
+      "name": "signal-kill",
+      "file": "signal-kill",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal KILL"
+    },
+    {
+      "name": "signal-from-guest",
+      "file": "signal-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "signal sent by the guest"
+    },
+    {
+      "name": "signal-unknown-name",
+      "file": "signal-unknown-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a signal name not in the list"
+    },
+    {
+      "name": "signal-lower-case",
+      "file": "signal-lower-case",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a signal name in lower case"
+    },
+    {
+      "name": "signal-with-prefix",
+      "file": "signal-with-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a signal name with the SIG prefix"
+    },
+    {
+      "name": "signal-number",
+      "file": "signal-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the signal as a number"
+    },
+    {
+      "name": "signal-empty-name",
+      "file": "signal-empty-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty signal name"
+    },
+    {
+      "name": "signal-missing-name",
+      "file": "signal-missing-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal without a name"
+    },
+    {
+      "name": "signal-unknown-field",
+      "file": "signal-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal with an unknown field"
+    },
+    {
+      "name": "terminal-data-to-guest",
+      "file": "terminal-data-to-guest",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "data 68 65 6c 6c 6f 0d 0a (\"hello\\r\\n\") to the guest"
+    },
+    {
+      "name": "terminal-data-from-guest",
+      "file": "terminal-data-from-guest",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "data \"$ \" from the guest"
+    },
+    {
+      "name": "terminal-data-empty",
+      "file": "terminal-data-empty",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "data with no bytes"
+    },
+    {
+      "name": "terminal-data-binary",
+      "file": "terminal-data-binary",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "data holding every byte value 0x00 to 0xff"
+    },
+    {
+      "name": "terminal-data-max",
+      "file": "terminal-data-max",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "data of 65536 bytes, the limit; every byte 0x61"
+    },
+    {
+      "name": "terminal-data-oversize",
+      "file": "terminal-data-oversize",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "data length field 65537, header only: refused at the header"
+    },
+    {
+      "name": "terminal-data-length-max",
+      "file": "terminal-data-length-max",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the largest length field 0xffffffff on a data frame"
+    },
+    {
+      "name": "terminal-resize",
+      "file": "terminal-resize",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "resize rows=24 columns=80 (payload 00 18 00 50)"
+    },
+    {
+      "name": "terminal-resize-max",
+      "file": "terminal-resize-max",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "resize rows=65535 columns=65535"
+    },
+    {
+      "name": "terminal-resize-min",
+      "file": "terminal-resize-min",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "resize rows=1 columns=1"
+    },
+    {
+      "name": "terminal-resize-short",
+      "file": "terminal-resize-short",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "resize payload of 3 bytes"
+    },
+    {
+      "name": "terminal-resize-long",
+      "file": "terminal-resize-long",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "resize payload of 5 bytes"
+    },
+    {
+      "name": "terminal-resize-empty",
+      "file": "terminal-resize-empty",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "resize payload of 0 bytes"
+    },
+    {
+      "name": "terminal-resize-rows-0",
+      "file": "terminal-resize-rows-0",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "resize with 0 rows"
+    },
+    {
+      "name": "terminal-resize-columns-0",
+      "file": "terminal-resize-columns-0",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "resize with 0 columns"
+    },
+    {
+      "name": "terminal-resize-from-guest",
+      "file": "terminal-resize-from-guest",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a resize frame sent by the guest"
+    },
+    {
+      "name": "terminal-signal-hup",
+      "file": "terminal-signal-hup",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal frame, Linux signal number 1 (SIGHUP)"
+    },
+    {
+      "name": "terminal-signal-int",
+      "file": "terminal-signal-int",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal frame, Linux signal number 2 (SIGINT)"
+    },
+    {
+      "name": "terminal-signal-quit",
+      "file": "terminal-signal-quit",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal frame, Linux signal number 3 (SIGQUIT)"
+    },
+    {
+      "name": "terminal-signal-term",
+      "file": "terminal-signal-term",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "signal frame, Linux signal number 15 (SIGTERM)"
+    },
+    {
+      "name": "terminal-signal-kill",
+      "file": "terminal-signal-kill",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal 9 (KILL) is sent on the control channel only"
+    },
+    {
+      "name": "terminal-signal-0",
+      "file": "terminal-signal-0",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal number 0"
+    },
+    {
+      "name": "terminal-signal-4",
+      "file": "terminal-signal-4",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal number 4, not in the list"
+    },
+    {
+      "name": "terminal-signal-255",
+      "file": "terminal-signal-255",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal number 255"
+    },
+    {
+      "name": "terminal-signal-empty",
+      "file": "terminal-signal-empty",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal payload of 0 bytes"
+    },
+    {
+      "name": "terminal-signal-long",
+      "file": "terminal-signal-long",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "signal payload of 2 bytes"
+    },
+    {
+      "name": "terminal-signal-from-guest",
+      "file": "terminal-signal-from-guest",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a signal frame sent by the guest"
+    },
+    {
+      "name": "terminal-exit",
+      "file": "terminal-exit",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "exit code=0 signal=0 (payload 8 bytes)"
+    },
+    {
+      "name": "terminal-exit-code",
+      "file": "terminal-exit-code",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "exit code=3 signal=0"
+    },
+    {
+      "name": "terminal-exit-signal",
+      "file": "terminal-exit-signal",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "exit code=0 signal=9"
+    },
+    {
+      "name": "terminal-exit-max",
+      "file": "terminal-exit-max",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "exit code=255 signal=64"
+    },
+    {
+      "name": "terminal-exit-code-256",
+      "file": "terminal-exit-code-256",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit with code 256"
+    },
+    {
+      "name": "terminal-exit-code-32bit",
+      "file": "terminal-exit-code-32bit",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit with code 0xffffffff"
+    },
+    {
+      "name": "terminal-exit-signal-65",
+      "file": "terminal-exit-signal-65",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit with signal 65"
+    },
+    {
+      "name": "terminal-exit-signal-32bit",
+      "file": "terminal-exit-signal-32bit",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit with signal 0xffffffff"
+    },
+    {
+      "name": "terminal-exit-short",
+      "file": "terminal-exit-short",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit payload of 7 bytes"
+    },
+    {
+      "name": "terminal-exit-long",
+      "file": "terminal-exit-long",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit payload of 9 bytes"
+    },
+    {
+      "name": "terminal-exit-empty",
+      "file": "terminal-exit-empty",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit payload of 0 bytes"
+    },
+    {
+      "name": "terminal-exit-to-guest",
+      "file": "terminal-exit-to-guest",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an exit frame sent towards the guest"
+    },
+    {
+      "name": "terminal-end-of-input",
+      "file": "terminal-end-of-input",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "end of input, empty payload"
+    },
+    {
+      "name": "terminal-end-of-input-payload",
+      "file": "terminal-end-of-input-payload",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "end of input with 1 byte"
+    },
+    {
+      "name": "terminal-end-of-input-from-guest",
+      "file": "terminal-end-of-input-from-guest",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an end of input frame sent by the guest"
+    },
+    {
+      "name": "terminal-stderr",
+      "file": "terminal-stderr",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "stderr \"oops\\n\" from the guest"
+    },
+    {
+      "name": "terminal-stderr-empty",
+      "file": "terminal-stderr-empty",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "stderr with no bytes"
+    },
+    {
+      "name": "terminal-stderr-max",
+      "file": "terminal-stderr-max",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "stderr of 65536 bytes, the limit; every byte 0x62"
+    },
+    {
+      "name": "terminal-stderr-oversize",
+      "file": "terminal-stderr-oversize",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "stderr length field 65537, header only"
+    },
+    {
+      "name": "terminal-stderr-to-guest",
+      "file": "terminal-stderr-to-guest",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a stderr frame sent towards the guest"
+    },
+    {
+      "name": "terminal-type-00",
+      "file": "terminal-type-00",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x00, not one of 0x01 to 0x06"
+    },
+    {
+      "name": "terminal-type-07",
+      "file": "terminal-type-07",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x07, not one of 0x01 to 0x06"
+    },
+    {
+      "name": "terminal-type-7f",
+      "file": "terminal-type-7f",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x7f, not one of 0x01 to 0x06"
+    },
+    {
+      "name": "terminal-type-ff",
+      "file": "terminal-type-ff",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "frame type 0xff, not one of 0x01 to 0x06"
+    },
+    {
+      "name": "terminal-type-08",
+      "file": "terminal-type-08",
+      "channel": "terminal",
+      "direction": "hostToGuest",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x08, not one of 0x01 to 0x06"
+    },
+    {
+      "name": "terminal-short-header",
+      "file": "terminal-short-header",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the header (3 bytes)"
+    },
+    {
+      "name": "terminal-short-payload",
+      "file": "terminal-short-payload",
+      "channel": "terminal",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the payload: length 4, 2 bytes follow"
+    },
+    {
+      "name": "configure-run-missing-persist",
+      "file": "configure-run-missing-persist",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without persist"
+    },
+    {
+      "name": "configure-run-persist-one",
+      "file": "configure-run-persist-one",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "one persist entry"
+    },
+    {
+      "name": "configure-run-persist-two",
+      "file": "configure-run-persist-two",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "two entries side by side"
+    },
+    {
+      "name": "configure-run-persist-eight",
+      "file": "configure-run-persist-eight",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "eight entries, the limit"
+    },
+    {
+      "name": "configure-run-persist-nine",
+      "file": "configure-run-persist-nine",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "nine entries, one over the limit"
+    },
+    {
+      "name": "configure-run-persist-long-max",
+      "file": "configure-run-persist-long-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an entry of 514 bytes, the limit"
+    },
+    {
+      "name": "configure-run-persist-long",
+      "file": "configure-run-persist-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry of 515 bytes"
+    },
+    {
+      "name": "configure-run-persist-unicode",
+      "file": "configure-run-persist-unicode",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an entry with a non-ASCII name"
+    },
+    {
+      "name": "configure-run-persist-no-prefix",
+      "file": "configure-run-persist-no-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry without ~/"
+    },
+    {
+      "name": "configure-run-persist-absolute",
+      "file": "configure-run-persist-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute entry"
+    },
+    {
+      "name": "configure-run-persist-home",
+      "file": "configure-run-persist-home",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the home itself"
+    },
+    {
+      "name": "configure-run-persist-tilde",
+      "file": "configure-run-persist-tilde",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the home without a slash"
+    },
+    {
+      "name": "configure-run-persist-tilde-user",
+      "file": "configure-run-persist-tilde-user",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "another user home"
+    },
+    {
+      "name": "configure-run-persist-dotdot",
+      "file": "configure-run-persist-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that leaves the home"
+    },
+    {
+      "name": "configure-run-persist-inner-dotdot",
+      "file": "configure-run-persist-inner-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a .. component"
+    },
+    {
+      "name": "configure-run-persist-dot",
+      "file": "configure-run-persist-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a . component"
+    },
+    {
+      "name": "configure-run-persist-double-slash",
+      "file": "configure-run-persist-double-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with an empty component"
+    },
+    {
+      "name": "configure-run-persist-trailing-slash",
+      "file": "configure-run-persist-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a trailing slash"
+    },
+    {
+      "name": "configure-run-persist-newline",
+      "file": "configure-run-persist-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a line feed"
+    },
+    {
+      "name": "configure-run-persist-nul",
+      "file": "configure-run-persist-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with U+0000"
+    },
+    {
+      "name": "configure-run-persist-empty",
+      "file": "configure-run-persist-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty entry"
+    },
+    {
+      "name": "configure-run-persist-twice",
+      "file": "configure-run-persist-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry twice"
+    },
+    {
+      "name": "configure-run-persist-nested",
+      "file": "configure-run-persist-nested",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry below another"
+    },
+    {
+      "name": "configure-run-persist-nested-reverse",
+      "file": "configure-run-persist-nested-reverse",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry above another"
+    },
+    {
+      "name": "configure-run-persist-sibling-prefix",
+      "file": "configure-run-persist-sibling-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "entries that share a prefix but no component"
+    },
+    {
+      "name": "configure-run-persist-number",
+      "file": "configure-run-persist-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that is a number"
+    },
+    {
+      "name": "configure-run-persist-not-array",
+      "file": "configure-run-persist-not-array",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "persist that is a string"
+    },
+    {
+      "name": "flush",
+      "file": "flush",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "flush with token ck_01"
+    },
+    {
+      "name": "flush-token-max",
+      "file": "flush-token-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a token of 128 bytes, the limit"
+    },
+    {
+      "name": "flush-token-long",
+      "file": "flush-token-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token of 129 bytes"
+    },
+    {
+      "name": "flush-token-empty",
+      "file": "flush-token-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty token"
+    },
+    {
+      "name": "flush-token-space",
+      "file": "flush-token-space",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with a space"
+    },
+    {
+      "name": "flush-token-slash",
+      "file": "flush-token-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with a slash"
+    },
+    {
+      "name": "flush-token-nul",
+      "file": "flush-token-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with U+0000"
+    },
+    {
+      "name": "flush-token-number",
+      "file": "flush-token-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the token as a number"
+    },
+    {
+      "name": "flush-missing-token",
+      "file": "flush-missing-token",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flush without a token"
+    },
+    {
+      "name": "flush-unknown-field",
+      "file": "flush-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flush with an unknown field"
+    },
+    {
+      "name": "flush-from-guest",
+      "file": "flush-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flush sent by the guest"
+    },
+    {
+      "name": "flushed",
+      "file": "flushed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "three processes stopped and the share synced"
+    },
+    {
+      "name": "flushed-not-synced",
+      "file": "flushed-not-synced",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "no process stopped and syncfs failed"
+    },
+    {
+      "name": "flushed-frozen-max",
+      "file": "flushed-frozen-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "frozen 4194304 and a token of 128 bytes, the limits"
+    },
+    {
+      "name": "flushed-frozen-over",
+      "file": "flushed-frozen-over",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "frozen above 4194304"
+    },
+    {
+      "name": "flushed-frozen-negative",
+      "file": "flushed-frozen-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative frozen"
+    },
+    {
+      "name": "flushed-frozen-string",
+      "file": "flushed-frozen-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "frozen is a string"
+    },
+    {
+      "name": "flushed-synced-number",
+      "file": "flushed-synced-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is a number"
+    },
+    {
+      "name": "flushed-synced-string",
+      "file": "flushed-synced-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is a string"
+    },
+    {
+      "name": "flushed-synced-null",
+      "file": "flushed-synced-null",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is null"
+    },
+    {
+      "name": "flushed-token-long",
+      "file": "flushed-token-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a token of 129 bytes"
+    },
+    {
+      "name": "flushed-token-empty",
+      "file": "flushed-token-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty token"
+    },
+    {
+      "name": "flushed-token-control",
+      "file": "flushed-token-control",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a token with an escape character"
+    },
+    {
+      "name": "flushed-missing-synced",
+      "file": "flushed-missing-synced",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed without synced"
+    },
+    {
+      "name": "flushed-missing-token",
+      "file": "flushed-missing-token",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed without a token"
+    },
+    {
+      "name": "flushed-unknown-field",
+      "file": "flushed-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed with an unknown field"
+    },
+    {
+      "name": "flushed-from-host",
+      "file": "flushed-from-host",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flushed sent by the host"
+    },
+    {
+      "name": "configure-run-context",
+      "file": "configure-run-context",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "systemFiles and contextFiles, protocol 6"
+    },
+    {
+      "name": "configure-run-system-files-max",
+      "file": "configure-run-system-files-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "four system files, a path of 256 bytes, both modes"
+    },
+    {
+      "name": "configure-run-context-files-max",
+      "file": "configure-run-context-files-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "sixteen context entries, an id of 32 bytes and a path of 512 bytes"
+    },
+    {
+      "name": "configure-run-system-file-not-etc",
+      "file": "configure-run-system-file-not-etc",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file outside /etc/"
+    },
+    {
+      "name": "configure-run-system-file-etc-itself",
+      "file": "configure-run-system-file-etc-itself",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the system file /etc itself"
+    },
+    {
+      "name": "configure-run-system-file-etc-prefix",
+      "file": "configure-run-system-file-etc-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file below /etcx, not /etc/"
+    },
+    {
+      "name": "configure-run-system-file-dotdot",
+      "file": "configure-run-system-file-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with .."
+    },
+    {
+      "name": "configure-run-system-file-dot",
+      "file": "configure-run-system-file-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with ."
+    },
+    {
+      "name": "configure-run-system-file-empty-part",
+      "file": "configure-run-system-file-empty-part",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with an empty part"
+    },
+    {
+      "name": "configure-run-system-file-trailing-slash",
+      "file": "configure-run-system-file-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with a trailing slash"
+    },
+    {
+      "name": "configure-run-system-file-relative",
+      "file": "configure-run-system-file-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a relative system file path"
+    },
+    {
+      "name": "configure-run-system-file-nul",
+      "file": "configure-run-system-file-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with U+0000"
+    },
+    {
+      "name": "configure-run-system-file-control",
+      "file": "configure-run-system-file-control",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path with an escape character"
+    },
+    {
+      "name": "configure-run-system-file-path-long",
+      "file": "configure-run-system-file-path-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file path of 257 bytes"
+    },
+    {
+      "name": "configure-run-system-file-path-empty",
+      "file": "configure-run-system-file-path-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty system file path"
+    },
+    {
+      "name": "configure-run-system-file-mode-0755",
+      "file": "configure-run-system-file-mode-0755",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 0755"
+    },
+    {
+      "name": "configure-run-system-file-mode-0666",
+      "file": "configure-run-system-file-mode-0666",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 0666"
+    },
+    {
+      "name": "configure-run-system-file-mode-4644",
+      "file": "configure-run-system-file-mode-4644",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 4644"
+    },
+    {
+      "name": "configure-run-system-file-mode-0640",
+      "file": "configure-run-system-file-mode-0640",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 0640"
+    },
+    {
+      "name": "configure-run-system-file-mode-644",
+      "file": "configure-run-system-file-mode-644",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 644"
+    },
+    {
+      "name": "configure-run-system-file-mode-00644",
+      "file": "configure-run-system-file-mode-00644",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode 00644"
+    },
+    {
+      "name": "configure-run-system-file-mode-rw-r",
+      "file": "configure-run-system-file-mode-rw-r",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file of mode rw-r"
+    },
+    {
+      "name": "configure-run-system-file-twice",
+      "file": "configure-run-system-file-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "one system file path twice"
+    },
+    {
+      "name": "configure-run-system-files-too-many",
+      "file": "configure-run-system-files-too-many",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "seventeen system files (protocol 16)"
+    },
+    {
+      "name": "configure-run-system-files-empty",
+      "file": "configure-run-system-files-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "systemFiles present but empty"
+    },
+    {
+      "name": "configure-run-system-files-object",
+      "file": "configure-run-system-files-object",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "systemFiles is an object"
+    },
+    {
+      "name": "configure-run-system-file-unknown-field",
+      "file": "configure-run-system-file-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file with an unknown field"
+    },
+    {
+      "name": "configure-run-system-file-missing-mode",
+      "file": "configure-run-system-file-missing-mode",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a system file without a mode"
+    },
+    {
+      "name": "configure-run-system-file-data-not-base64",
+      "file": "configure-run-system-file-data-not-base64",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "system file data that is not canonical base64"
+    },
+    {
+      "name": "configure-run-context-file-id-upper",
+      "file": "configure-run-context-file-id-upper",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an id with a capital letter"
+    },
+    {
+      "name": "configure-run-context-file-id-underscore",
+      "file": "configure-run-context-file-id-underscore",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an id with _"
+    },
+    {
+      "name": "configure-run-context-file-id-dot",
+      "file": "configure-run-context-file-id-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an id with ."
+    },
+    {
+      "name": "configure-run-context-file-id-slash",
+      "file": "configure-run-context-file-id-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an id with a slash"
+    },
+    {
+      "name": "configure-run-context-file-id-empty",
+      "file": "configure-run-context-file-id-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty id"
+    },
+    {
+      "name": "configure-run-context-file-id-long",
+      "file": "configure-run-context-file-id-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an id of 33 bytes"
+    },
+    {
+      "name": "configure-run-context-file-id-number",
+      "file": "configure-run-context-file-id-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the id as a number"
+    },
+    {
+      "name": "configure-run-context-file-base-other",
+      "file": "configure-run-context-file-base-other",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a base that is neither home nor workspace"
+    },
+    {
+      "name": "configure-run-context-file-path-absolute",
+      "file": "configure-run-context-file-path-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute path"
+    },
+    {
+      "name": "configure-run-context-file-path-dotdot",
+      "file": "configure-run-context-file-path-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path with .."
+    },
+    {
+      "name": "configure-run-context-file-path-inner-dotdot",
+      "file": "configure-run-context-file-path-inner-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path with .. inside"
+    },
+    {
+      "name": "configure-run-context-file-path-dot",
+      "file": "configure-run-context-file-path-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path with ."
+    },
+    {
+      "name": "configure-run-context-file-path-trailing-slash",
+      "file": "configure-run-context-file-path-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path with a trailing slash"
+    },
+    {
+      "name": "configure-run-context-file-path-empty",
+      "file": "configure-run-context-file-path-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty path"
+    },
+    {
+      "name": "configure-run-context-file-path-nul",
+      "file": "configure-run-context-file-path-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path with U+0000"
+    },
+    {
+      "name": "configure-run-context-file-path-long",
+      "file": "configure-run-context-file-path-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path of 513 bytes"
+    },
+    {
+      "name": "configure-run-context-file-folder-string",
+      "file": "configure-run-context-file-folder-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "folder is a string"
+    },
+    {
+      "name": "configure-run-context-file-folder-number",
+      "file": "configure-run-context-file-folder-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "folder is a number"
+    },
+    {
+      "name": "configure-run-context-file-id-twice",
+      "file": "configure-run-context-file-id-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "one id twice"
+    },
+    {
+      "name": "configure-run-context-files-too-many",
+      "file": "configure-run-context-files-too-many",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "seventeen context entries"
+    },
+    {
+      "name": "configure-run-context-files-empty",
+      "file": "configure-run-context-files-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "contextFiles present but empty"
+    },
+    {
+      "name": "configure-run-context-file-unknown-field",
+      "file": "configure-run-context-file-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a context entry with an unknown field"
+    },
+    {
+      "name": "configure-run-context-file-missing-folder",
+      "file": "configure-run-context-file-missing-folder",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a context entry without folder"
+    },
+    {
+      "name": "context-list",
+      "file": "context-list",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "list entry claude-md"
+    },
+    {
+      "name": "context-list-max",
+      "file": "context-list-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the largest request and an entry of 32 bytes"
+    },
+    {
+      "name": "context-list-request-zero",
+      "file": "context-list-request-zero",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "request 0"
+    },
+    {
+      "name": "context-list-request-negative",
+      "file": "context-list-request-negative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a negative request"
+    },
+    {
+      "name": "context-list-request-string",
+      "file": "context-list-request-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "request is a string"
+    },
+    {
+      "name": "context-list-entry-empty",
+      "file": "context-list-entry-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty entry"
+    },
+    {
+      "name": "context-list-entry-long",
+      "file": "context-list-entry-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry of 33 bytes"
+    },
+    {
+      "name": "context-list-entry-path",
+      "file": "context-list-entry-path",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that is a path"
+    },
+    {
+      "name": "context-list-entry-upper",
+      "file": "context-list-entry-upper",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a capital"
+    },
+    {
+      "name": "context-list-path-field",
+      "file": "context-list-path-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path from the client is an unknown field"
+    },
+    {
+      "name": "context-list-missing-entry",
+      "file": "context-list-missing-entry",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "no entry"
+    },
+    {
+      "name": "context-list-from-guest",
+      "file": "context-list-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "contextList sent by the guest"
+    },
+    {
+      "name": "context-read",
+      "file": "context-read",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "read file 0 of entry memory"
+    },
+    {
+      "name": "context-read-index-max",
+      "file": "context-read-index-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "index 63, the limit"
+    },
+    {
+      "name": "context-read-index-over",
+      "file": "context-read-index-over",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "index 64"
+    },
+    {
+      "name": "context-read-index-negative",
+      "file": "context-read-index-negative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a negative index"
+    },
+    {
+      "name": "context-read-entry-bad",
+      "file": "context-read-entry-bad",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a slash"
+    },
+    {
+      "name": "context-read-missing-index",
+      "file": "context-read-missing-index",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "no index"
+    },
+    {
+      "name": "context-read-unknown-field",
+      "file": "context-read-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a name from the client"
+    },
+    {
+      "name": "context-read-from-guest",
+      "file": "context-read-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "contextRead sent by the guest"
+    },
+    {
+      "name": "context-listed",
+      "file": "context-listed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "two files of a folder entry"
+    },
+    {
+      "name": "context-listed-file-entry",
+      "file": "context-listed-file-entry",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a file entry: one file with an empty name"
+    },
+    {
+      "name": "context-listed-not-found",
+      "file": "context-listed-not-found",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the entry does not exist"
+    },
+    {
+      "name": "context-listed-max",
+      "file": "context-listed-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "sixty-four files, a name of 512 bytes and the largest size"
+    },
+    {
+      "name": "context-listed-refused",
+      "file": "context-listed-refused",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status refused"
+    },
+    {
+      "name": "context-listed-failed",
+      "file": "context-listed-failed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status failed"
+    },
+    {
+      "name": "context-listed-status-unknown",
+      "file": "context-listed-status-unknown",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown status"
+    },
+    {
+      "name": "context-listed-status-upper",
+      "file": "context-listed-status-upper",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "status OK in capitals"
+    },
+    {
+      "name": "context-listed-failed-with-files",
+      "file": "context-listed-failed-with-files",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "files with a failed status"
+    },
+    {
+      "name": "context-listed-too-many",
+      "file": "context-listed-too-many",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "sixty-five files"
+    },
+    {
+      "name": "context-listed-name-absolute",
+      "file": "context-listed-name-absolute",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an absolute name"
+    },
+    {
+      "name": "context-listed-name-dotdot",
+      "file": "context-listed-name-dotdot",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with .."
+    },
+    {
+      "name": "context-listed-name-dot",
+      "file": "context-listed-name-dot",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with ."
+    },
+    {
+      "name": "context-listed-name-empty-part",
+      "file": "context-listed-name-empty-part",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with an empty part"
+    },
+    {
+      "name": "context-listed-name-trailing-slash",
+      "file": "context-listed-name-trailing-slash",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with a trailing slash"
+    },
+    {
+      "name": "context-listed-name-control",
+      "file": "context-listed-name-control",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with an escape character"
+    },
+    {
+      "name": "context-listed-name-newline",
+      "file": "context-listed-name-newline",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with a line feed"
+    },
+    {
+      "name": "context-listed-name-nul",
+      "file": "context-listed-name-nul",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name with U+0000"
+    },
+    {
+      "name": "context-listed-name-long",
+      "file": "context-listed-name-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a name of 513 bytes"
+    },
+    {
+      "name": "context-listed-name-twice",
+      "file": "context-listed-name-twice",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "one name twice"
+    },
+    {
+      "name": "context-listed-size-negative",
+      "file": "context-listed-size-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative size"
+    },
+    {
+      "name": "context-listed-size-string",
+      "file": "context-listed-size-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "size is a string"
+    },
+    {
+      "name": "context-listed-request-negative",
+      "file": "context-listed-request-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative request"
+    },
+    {
+      "name": "context-listed-unknown-field",
+      "file": "context-listed-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "context-listed-file-unknown-field",
+      "file": "context-listed-file-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a file with an unknown field"
+    },
+    {
+      "name": "context-listed-missing-files",
+      "file": "context-listed-missing-files",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "no files"
+    },
+    {
+      "name": "context-listed-from-host",
+      "file": "context-listed-from-host",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "contextListed sent by the host"
+    },
+    {
+      "name": "context-data",
+      "file": "context-data",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a whole file of five bytes"
+    },
+    {
+      "name": "context-data-truncated",
+      "file": "context-data-truncated",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the first five bytes of a file of 1000 bytes"
+    },
+    {
+      "name": "context-data-empty-file",
+      "file": "context-data-empty-file",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "an empty file"
+    },
+    {
+      "name": "context-data-binary",
+      "file": "context-data-binary",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "bytes that are not text"
+    },
+    {
+      "name": "context-data-notFound",
+      "file": "context-data-notFound",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status notFound"
+    },
+    {
+      "name": "context-data-refused",
+      "file": "context-data-refused",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status refused"
+    },
+    {
+      "name": "context-data-failed",
+      "file": "context-data-failed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status failed"
+    },
+    {
+      "name": "context-data-status-unknown",
+      "file": "context-data-status-unknown",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown status"
+    },
+    {
+      "name": "context-data-refused-with-data",
+      "file": "context-data-refused-with-data",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "data with a refused status"
+    },
+    {
+      "name": "context-data-refused-with-size",
+      "file": "context-data-refused-with-size",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a size with a refused status"
+    },
+    {
+      "name": "context-data-refused-truncated",
+      "file": "context-data-refused-truncated",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "truncated with a refused status"
+    },
+    {
+      "name": "context-data-longer-than-size",
+      "file": "context-data-longer-than-size",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "data longer than size"
+    },
+    {
+      "name": "context-data-truncated-missing",
+      "file": "context-data-truncated-missing",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "data shorter than size without truncated"
+    },
+    {
+      "name": "context-data-truncated-wrong",
+      "file": "context-data-truncated-wrong",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "truncated while data is the whole file"
+    },
+    {
+      "name": "context-data-size-negative",
+      "file": "context-data-size-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative size"
+    },
+    {
+      "name": "context-data-not-base64",
+      "file": "context-data-not-base64",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "data that is not base64"
+    },
+    {
+      "name": "context-data-base64-newline",
+      "file": "context-data-base64-newline",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 with a line break"
+    },
+    {
+      "name": "context-data-truncated-string",
+      "file": "context-data-truncated-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "truncated is a string"
+    },
+    {
+      "name": "context-data-unknown-field",
+      "file": "context-data-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "context-data-missing-truncated",
+      "file": "context-data-missing-truncated",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "no truncated"
+    },
+    {
+      "name": "context-data-from-host",
+      "file": "context-data-from-host",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "contextData sent by the host"
+    },
+    {
+      "name": "configure-run-direct",
+      "file": "configure-run-direct",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "Direct mount without protected paths, protocol 11"
+    },
+    {
+      "name": "configure-run-protected-paths",
+      "file": "configure-run-protected-paths",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "Direct mount with three protected paths, protocol 11"
+    },
+    {
+      "name": "configure-run-protected-paths-max",
+      "file": "configure-run-protected-paths-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "64 protected paths, one of 255 bytes"
+    },
+    {
+      "name": "configure-run-mode-other",
+      "file": "configure-run-mode-other",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an unknown filesystem mode"
+    },
+    {
+      "name": "configure-run-protected-paths-isolated",
+      "file": "configure-run-protected-paths-isolated",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "protectedPaths on an isolated run"
+    },
+    {
+      "name": "configure-run-protected-paths-empty",
+      "file": "configure-run-protected-paths-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "protectedPaths present but empty"
+    },
+    {
+      "name": "configure-run-protected-paths-too-many",
+      "file": "configure-run-protected-paths-too-many",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "65 protected paths, one over the limit"
+    },
+    {
+      "name": "configure-run-protected-paths-long",
+      "file": "configure-run-protected-paths-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a protected path of 256 bytes, one over the limit"
+    },
+    {
+      "name": "configure-run-protected-paths-absolute",
+      "file": "configure-run-protected-paths-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute path"
+    },
+    {
+      "name": "configure-run-protected-paths-dot",
+      "file": "configure-run-protected-paths-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the path ."
+    },
+    {
+      "name": "configure-run-protected-paths-dotdot",
+      "file": "configure-run-protected-paths-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the path .."
+    },
+    {
+      "name": "configure-run-protected-paths-inner-dotdot",
+      "file": "configure-run-protected-paths-inner-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a .. component inside"
+    },
+    {
+      "name": "configure-run-protected-paths-empty-entry",
+      "file": "configure-run-protected-paths-empty-entry",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty path"
+    },
+    {
+      "name": "configure-run-protected-paths-trailing-slash",
+      "file": "configure-run-protected-paths-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a trailing slash"
+    },
+    {
+      "name": "configure-run-protected-paths-double-slash",
+      "file": "configure-run-protected-paths-double-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty component"
+    },
+    {
+      "name": "configure-run-protected-paths-nul",
+      "file": "configure-run-protected-paths-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL"
+    },
+    {
+      "name": "configure-run-protected-paths-newline",
+      "file": "configure-run-protected-paths-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a line feed"
+    },
+    {
+      "name": "configure-run-protected-paths-c1",
+      "file": "configure-run-protected-paths-c1",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a C1 control"
+    },
+    {
+      "name": "configure-run-protected-paths-twice",
+      "file": "configure-run-protected-paths-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a path twice"
+    },
+    {
+      "name": "configure-run-protected-paths-number",
+      "file": "configure-run-protected-paths-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that is a number"
+    },
+    {
+      "name": "configure-run-protected-paths-not-array",
+      "file": "configure-run-protected-paths-not-array",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a string, not a list"
+    },
+    {
+      "name": "sift-report",
+      "file": "sift-report",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the sums of three calls of one rule"
+    },
+    {
+      "name": "sift-report-unknown-rule",
+      "file": "sift-report-unknown-rule",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a rule off the list"
+    },
+    {
+      "name": "sift-report-out-above-in",
+      "file": "sift-report-out-above-in",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "bytesOut above bytesIn"
+    },
+    {
+      "name": "ssh-agent-request",
+      "file": "ssh-agent-request",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a request for the identities"
+    },
+    {
+      "name": "ssh-agent-request-id-zero",
+      "file": "ssh-agent-request-id-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "id below 1"
+    },
+    {
+      "name": "ssh-agent-request-empty",
+      "file": "ssh-agent-request-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a message of no bytes"
+    },
+    {
+      "name": "ssh-agent-request-no-message",
+      "file": "ssh-agent-request-no-message",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "message is missing"
+    },
+    {
+      "name": "ssh-agent-reply",
+      "file": "ssh-agent-reply",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an empty list of identities"
+    },
+    {
+      "name": "ssh-agent-reply-failure",
+      "file": "ssh-agent-reply-failure",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "no message means failure"
+    },
+    {
+      "name": "ssh-agent-reply-empty",
+      "file": "ssh-agent-reply-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "present but empty"
+    },
+    {
+      "name": "ssh-agent-reply-unknown-field",
+      "file": "ssh-agent-reply-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "configure-run-ssh-agent",
+      "file": "configure-run-ssh-agent",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the SSH agent socket on"
+    },
+    {
+      "name": "configure-run-ssh-agent-false",
+      "file": "configure-run-ssh-agent-false",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "false: leave it out instead"
+    },
+    {
+      "name": "configure-run-agent-form",
+      "file": "configure-run-agent-form",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the agent's form for the hooks"
+    },
+    {
+      "name": "configure-run-agent-form-4096-bytes",
+      "file": "configure-run-agent-form-4096-bytes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "agentForm at its limit"
+    },
+    {
+      "name": "configure-run-agent-form-4097-bytes",
+      "file": "configure-run-agent-form-4097-bytes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "agentForm over its limit"
+    },
+    {
+      "name": "configure-run-agent-form-empty",
+      "file": "configure-run-agent-form-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "present but empty: leave it out instead"
+    },
+    {
+      "name": "configure-run-agent-form-not-base64",
+      "file": "configure-run-agent-form-not-base64",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "agentForm is not base64"
+    }
+  ]
+}

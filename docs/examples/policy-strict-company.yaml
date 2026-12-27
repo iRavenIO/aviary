@@ -1,0 +1,39 @@
+# A strict company policy for Aviary.
+# Place it as /Library/Application Support/Aviary/policy.yaml (see docs/policy.md).
+schema: 1
+kind: Policy
+id: acme-strict
+version: 1
+
+# Values no level may change, a run flag included.
+force:
+  run:
+    network:
+      mode: allowlist
+      recordBodies: true
+      # An add-only list: no level can remove these entries.
+      deny:
+        - "*.pastebin.com"
+        - "transfer.sh"
+        - "*.ngrok.io"
+  features:
+    browser: false
+    containers: false
+  access:
+    answers: [once, session]
+
+# Values that replace the built-in defaults. The person may change them
+# inside the limits of "allow".
+defaults:
+  run:
+    profile: strict
+    agent:
+      model: sonnet
+    vm:
+      cpus: 4
+
+# What a lower level may choose, per key.
+allow:
+  run.profile: [strict]
+  run.agent.model: [sonnet, haiku]
+  run.vm.cpus: { max: 8 }

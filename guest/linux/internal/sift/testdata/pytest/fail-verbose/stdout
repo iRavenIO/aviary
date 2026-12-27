@@ -1,0 +1,268 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/fx/venv/bin/python
+cachedir: .pytest_cache
+rootdir: /tmp/fx/pyf
+collecting ... collected 206 items
+
+tests/test_broken.py::test_total_wrong FAILED                            [  0%]
+tests/test_broken.py::test_key_missing FAILED                            [  0%]
+tests/test_broken.py::test_needs_db ERROR                                [  1%]
+tests/test_broken.py::test_skipped SKIPPED (not on this platform)        [  1%]
+tests/test_broken.py::test_expected XFAIL                                [  2%]
+tests/test_broken.py::test_warns PASSED                                  [  2%]
+tests/test_mod1.py::test_m1_case_1 PASSED                                [  3%]
+tests/test_mod1.py::test_m1_case_2 PASSED                                [  3%]
+tests/test_mod1.py::test_m1_case_3 PASSED                                [  4%]
+tests/test_mod1.py::test_m1_case_4 PASSED                                [  4%]
+tests/test_mod1.py::test_m1_case_5 PASSED                                [  5%]
+tests/test_mod1.py::test_m1_case_6 PASSED                                [  5%]
+tests/test_mod1.py::test_m1_case_7 PASSED                                [  6%]
+tests/test_mod1.py::test_m1_case_8 PASSED                                [  6%]
+tests/test_mod1.py::test_m1_case_9 PASSED                                [  7%]
+tests/test_mod1.py::test_m1_case_10 PASSED                               [  7%]
+tests/test_mod1.py::test_m1_case_11 PASSED                               [  8%]
+tests/test_mod1.py::test_m1_case_12 PASSED                               [  8%]
+tests/test_mod1.py::test_m1_case_13 PASSED                               [  9%]
+tests/test_mod1.py::test_m1_case_14 PASSED                               [  9%]
+tests/test_mod1.py::test_m1_case_15 PASSED                               [ 10%]
+tests/test_mod1.py::test_m1_case_16 PASSED                               [ 10%]
+tests/test_mod1.py::test_m1_case_17 PASSED                               [ 11%]
+tests/test_mod1.py::test_m1_case_18 PASSED                               [ 11%]
+tests/test_mod1.py::test_m1_case_19 PASSED                               [ 12%]
+tests/test_mod1.py::test_m1_case_20 PASSED                               [ 12%]
+tests/test_mod1.py::test_m1_case_21 PASSED                               [ 13%]
+tests/test_mod1.py::test_m1_case_22 PASSED                               [ 13%]
+tests/test_mod1.py::test_m1_case_23 PASSED                               [ 14%]
+tests/test_mod1.py::test_m1_case_24 PASSED                               [ 14%]
+tests/test_mod1.py::test_m1_case_25 PASSED                               [ 15%]
+tests/test_mod2.py::test_m2_case_1 PASSED                                [ 15%]
+tests/test_mod2.py::test_m2_case_2 PASSED                                [ 16%]
+tests/test_mod2.py::test_m2_case_3 PASSED                                [ 16%]
+tests/test_mod2.py::test_m2_case_4 PASSED                                [ 16%]
+tests/test_mod2.py::test_m2_case_5 PASSED                                [ 17%]
+tests/test_mod2.py::test_m2_case_6 PASSED                                [ 17%]
+tests/test_mod2.py::test_m2_case_7 PASSED                                [ 18%]
+tests/test_mod2.py::test_m2_case_8 PASSED                                [ 18%]
+tests/test_mod2.py::test_m2_case_9 PASSED                                [ 19%]
+tests/test_mod2.py::test_m2_case_10 PASSED                               [ 19%]
+tests/test_mod2.py::test_m2_case_11 PASSED                               [ 20%]
+tests/test_mod2.py::test_m2_case_12 PASSED                               [ 20%]
+tests/test_mod2.py::test_m2_case_13 PASSED                               [ 21%]
+tests/test_mod2.py::test_m2_case_14 PASSED                               [ 21%]
+tests/test_mod2.py::test_m2_case_15 PASSED                               [ 22%]
+tests/test_mod2.py::test_m2_case_16 PASSED                               [ 22%]
+tests/test_mod2.py::test_m2_case_17 PASSED                               [ 23%]
+tests/test_mod2.py::test_m2_case_18 PASSED                               [ 23%]
+tests/test_mod2.py::test_m2_case_19 PASSED                               [ 24%]
+tests/test_mod2.py::test_m2_case_20 PASSED                               [ 24%]
+tests/test_mod2.py::test_m2_case_21 PASSED                               [ 25%]
+tests/test_mod2.py::test_m2_case_22 PASSED                               [ 25%]
+tests/test_mod2.py::test_m2_case_23 PASSED                               [ 26%]
+tests/test_mod2.py::test_m2_case_24 PASSED                               [ 26%]
+tests/test_mod2.py::test_m2_case_25 PASSED                               [ 27%]
+tests/test_mod3.py::test_m3_case_1 PASSED                                [ 27%]
+tests/test_mod3.py::test_m3_case_2 PASSED                                [ 28%]
+tests/test_mod3.py::test_m3_case_3 PASSED                                [ 28%]
+tests/test_mod3.py::test_m3_case_4 PASSED                                [ 29%]
+tests/test_mod3.py::test_m3_case_5 PASSED                                [ 29%]
+tests/test_mod3.py::test_m3_case_6 PASSED                                [ 30%]
+tests/test_mod3.py::test_m3_case_7 PASSED                                [ 30%]
+tests/test_mod3.py::test_m3_case_8 PASSED                                [ 31%]
+tests/test_mod3.py::test_m3_case_9 PASSED                                [ 31%]
+tests/test_mod3.py::test_m3_case_10 PASSED                               [ 32%]
+tests/test_mod3.py::test_m3_case_11 PASSED                               [ 32%]
+tests/test_mod3.py::test_m3_case_12 PASSED                               [ 33%]
+tests/test_mod3.py::test_m3_case_13 PASSED                               [ 33%]
+tests/test_mod3.py::test_m3_case_14 PASSED                               [ 33%]
+tests/test_mod3.py::test_m3_case_15 PASSED                               [ 34%]
+tests/test_mod3.py::test_m3_case_16 PASSED                               [ 34%]
+tests/test_mod3.py::test_m3_case_17 PASSED                               [ 35%]
+tests/test_mod3.py::test_m3_case_18 PASSED                               [ 35%]
+tests/test_mod3.py::test_m3_case_19 PASSED                               [ 36%]
+tests/test_mod3.py::test_m3_case_20 PASSED                               [ 36%]
+tests/test_mod3.py::test_m3_case_21 PASSED                               [ 37%]
+tests/test_mod3.py::test_m3_case_22 PASSED                               [ 37%]
+tests/test_mod3.py::test_m3_case_23 PASSED                               [ 38%]
+tests/test_mod3.py::test_m3_case_24 PASSED                               [ 38%]
+tests/test_mod3.py::test_m3_case_25 PASSED                               [ 39%]
+tests/test_mod4.py::test_m4_case_1 PASSED                                [ 39%]
+tests/test_mod4.py::test_m4_case_2 PASSED                                [ 40%]
+tests/test_mod4.py::test_m4_case_3 PASSED                                [ 40%]
+tests/test_mod4.py::test_m4_case_4 PASSED                                [ 41%]
+tests/test_mod4.py::test_m4_case_5 PASSED                                [ 41%]
+tests/test_mod4.py::test_m4_case_6 PASSED                                [ 42%]
+tests/test_mod4.py::test_m4_case_7 PASSED                                [ 42%]
+tests/test_mod4.py::test_m4_case_8 PASSED                                [ 43%]
+tests/test_mod4.py::test_m4_case_9 PASSED                                [ 43%]
+tests/test_mod4.py::test_m4_case_10 PASSED                               [ 44%]
+tests/test_mod4.py::test_m4_case_11 PASSED                               [ 44%]
+tests/test_mod4.py::test_m4_case_12 PASSED                               [ 45%]
+tests/test_mod4.py::test_m4_case_13 PASSED                               [ 45%]
+tests/test_mod4.py::test_m4_case_14 PASSED                               [ 46%]
+tests/test_mod4.py::test_m4_case_15 PASSED                               [ 46%]
+tests/test_mod4.py::test_m4_case_16 PASSED                               [ 47%]
+tests/test_mod4.py::test_m4_case_17 PASSED                               [ 47%]
+tests/test_mod4.py::test_m4_case_18 PASSED                               [ 48%]
+tests/test_mod4.py::test_m4_case_19 PASSED                               [ 48%]
+tests/test_mod4.py::test_m4_case_20 PASSED                               [ 49%]
+tests/test_mod4.py::test_m4_case_21 PASSED                               [ 49%]
+tests/test_mod4.py::test_m4_case_22 PASSED                               [ 50%]
+tests/test_mod4.py::test_m4_case_23 PASSED                               [ 50%]
+tests/test_mod4.py::test_m4_case_24 PASSED                               [ 50%]
+tests/test_mod4.py::test_m4_case_25 PASSED                               [ 51%]
+tests/test_mod5.py::test_m5_case_1 PASSED                                [ 51%]
+tests/test_mod5.py::test_m5_case_2 PASSED                                [ 52%]
+tests/test_mod5.py::test_m5_case_3 PASSED                                [ 52%]
+tests/test_mod5.py::test_m5_case_4 PASSED                                [ 53%]
+tests/test_mod5.py::test_m5_case_5 PASSED                                [ 53%]
+tests/test_mod5.py::test_m5_case_6 PASSED                                [ 54%]
+tests/test_mod5.py::test_m5_case_7 PASSED                                [ 54%]
+tests/test_mod5.py::test_m5_case_8 PASSED                                [ 55%]
+tests/test_mod5.py::test_m5_case_9 PASSED                                [ 55%]
+tests/test_mod5.py::test_m5_case_10 PASSED                               [ 56%]
+tests/test_mod5.py::test_m5_case_11 PASSED                               [ 56%]
+tests/test_mod5.py::test_m5_case_12 PASSED                               [ 57%]
+tests/test_mod5.py::test_m5_case_13 PASSED                               [ 57%]
+tests/test_mod5.py::test_m5_case_14 PASSED                               [ 58%]
+tests/test_mod5.py::test_m5_case_15 PASSED                               [ 58%]
+tests/test_mod5.py::test_m5_case_16 PASSED                               [ 59%]
+tests/test_mod5.py::test_m5_case_17 PASSED                               [ 59%]
+tests/test_mod5.py::test_m5_case_18 PASSED                               [ 60%]
+tests/test_mod5.py::test_m5_case_19 PASSED                               [ 60%]
+tests/test_mod5.py::test_m5_case_20 PASSED                               [ 61%]
+tests/test_mod5.py::test_m5_case_21 PASSED                               [ 61%]
+tests/test_mod5.py::test_m5_case_22 PASSED                               [ 62%]
+tests/test_mod5.py::test_m5_case_23 PASSED                               [ 62%]
+tests/test_mod5.py::test_m5_case_24 PASSED                               [ 63%]
+tests/test_mod5.py::test_m5_case_25 PASSED                               [ 63%]
+tests/test_mod6.py::test_m6_case_1 PASSED                                [ 64%]
+tests/test_mod6.py::test_m6_case_2 PASSED                                [ 64%]
+tests/test_mod6.py::test_m6_case_3 PASSED                                [ 65%]
+tests/test_mod6.py::test_m6_case_4 PASSED                                [ 65%]
+tests/test_mod6.py::test_m6_case_5 PASSED                                [ 66%]
+tests/test_mod6.py::test_m6_case_6 PASSED                                [ 66%]
+tests/test_mod6.py::test_m6_case_7 PASSED                                [ 66%]
+tests/test_mod6.py::test_m6_case_8 PASSED                                [ 67%]
+tests/test_mod6.py::test_m6_case_9 PASSED                                [ 67%]
+tests/test_mod6.py::test_m6_case_10 PASSED                               [ 68%]
+tests/test_mod6.py::test_m6_case_11 PASSED                               [ 68%]
+tests/test_mod6.py::test_m6_case_12 PASSED                               [ 69%]
+tests/test_mod6.py::test_m6_case_13 PASSED                               [ 69%]
+tests/test_mod6.py::test_m6_case_14 PASSED                               [ 70%]
+tests/test_mod6.py::test_m6_case_15 PASSED                               [ 70%]
+tests/test_mod6.py::test_m6_case_16 PASSED                               [ 71%]
+tests/test_mod6.py::test_m6_case_17 PASSED                               [ 71%]
+tests/test_mod6.py::test_m6_case_18 PASSED                               [ 72%]
+tests/test_mod6.py::test_m6_case_19 PASSED                               [ 72%]
+tests/test_mod6.py::test_m6_case_20 PASSED                               [ 73%]
+tests/test_mod6.py::test_m6_case_21 PASSED                               [ 73%]
+tests/test_mod6.py::test_m6_case_22 PASSED                               [ 74%]
+tests/test_mod6.py::test_m6_case_23 PASSED                               [ 74%]
+tests/test_mod6.py::test_m6_case_24 PASSED                               [ 75%]
+tests/test_mod6.py::test_m6_case_25 PASSED                               [ 75%]
+tests/test_mod7.py::test_m7_case_1 PASSED                                [ 76%]
+tests/test_mod7.py::test_m7_case_2 PASSED                                [ 76%]
+tests/test_mod7.py::test_m7_case_3 PASSED                                [ 77%]
+tests/test_mod7.py::test_m7_case_4 PASSED                                [ 77%]
+tests/test_mod7.py::test_m7_case_5 PASSED                                [ 78%]
+tests/test_mod7.py::test_m7_case_6 PASSED                                [ 78%]
+tests/test_mod7.py::test_m7_case_7 PASSED                                [ 79%]
+tests/test_mod7.py::test_m7_case_8 PASSED                                [ 79%]
+tests/test_mod7.py::test_m7_case_9 PASSED                                [ 80%]
+tests/test_mod7.py::test_m7_case_10 PASSED                               [ 80%]
+tests/test_mod7.py::test_m7_case_11 PASSED                               [ 81%]
+tests/test_mod7.py::test_m7_case_12 PASSED                               [ 81%]
+tests/test_mod7.py::test_m7_case_13 PASSED                               [ 82%]
+tests/test_mod7.py::test_m7_case_14 PASSED                               [ 82%]
+tests/test_mod7.py::test_m7_case_15 PASSED                               [ 83%]
+tests/test_mod7.py::test_m7_case_16 PASSED                               [ 83%]
+tests/test_mod7.py::test_m7_case_17 PASSED                               [ 83%]
+tests/test_mod7.py::test_m7_case_18 PASSED                               [ 84%]
+tests/test_mod7.py::test_m7_case_19 PASSED                               [ 84%]
+tests/test_mod7.py::test_m7_case_20 PASSED                               [ 85%]
+tests/test_mod7.py::test_m7_case_21 PASSED                               [ 85%]
+tests/test_mod7.py::test_m7_case_22 PASSED                               [ 86%]
+tests/test_mod7.py::test_m7_case_23 PASSED                               [ 86%]
+tests/test_mod7.py::test_m7_case_24 PASSED                               [ 87%]
+tests/test_mod7.py::test_m7_case_25 PASSED                               [ 87%]
+tests/test_mod8.py::test_m8_case_1 PASSED                                [ 88%]
+tests/test_mod8.py::test_m8_case_2 PASSED                                [ 88%]
+tests/test_mod8.py::test_m8_case_3 PASSED                                [ 89%]
+tests/test_mod8.py::test_m8_case_4 PASSED                                [ 89%]
+tests/test_mod8.py::test_m8_case_5 PASSED                                [ 90%]
+tests/test_mod8.py::test_m8_case_6 PASSED                                [ 90%]
+tests/test_mod8.py::test_m8_case_7 PASSED                                [ 91%]
+tests/test_mod8.py::test_m8_case_8 PASSED                                [ 91%]
+tests/test_mod8.py::test_m8_case_9 PASSED                                [ 92%]
+tests/test_mod8.py::test_m8_case_10 PASSED                               [ 92%]
+tests/test_mod8.py::test_m8_case_11 PASSED                               [ 93%]
+tests/test_mod8.py::test_m8_case_12 PASSED                               [ 93%]
+tests/test_mod8.py::test_m8_case_13 PASSED                               [ 94%]
+tests/test_mod8.py::test_m8_case_14 PASSED                               [ 94%]
+tests/test_mod8.py::test_m8_case_15 PASSED                               [ 95%]
+tests/test_mod8.py::test_m8_case_16 PASSED                               [ 95%]
+tests/test_mod8.py::test_m8_case_17 PASSED                               [ 96%]
+tests/test_mod8.py::test_m8_case_18 PASSED                               [ 96%]
+tests/test_mod8.py::test_m8_case_19 PASSED                               [ 97%]
+tests/test_mod8.py::test_m8_case_20 PASSED                               [ 97%]
+tests/test_mod8.py::test_m8_case_21 PASSED                               [ 98%]
+tests/test_mod8.py::test_m8_case_22 PASSED                               [ 98%]
+tests/test_mod8.py::test_m8_case_23 PASSED                               [ 99%]
+tests/test_mod8.py::test_m8_case_24 PASSED                               [ 99%]
+tests/test_mod8.py::test_m8_case_25 PASSED                               [100%]
+
+==================================== ERRORS ====================================
+_______________________ ERROR at setup of test_needs_db ________________________
+
+    @pytest.fixture
+    def db():
+>       raise RuntimeError("no database")
+E       RuntimeError: no database
+
+tests/test_broken.py:12: RuntimeError
+=================================== FAILURES ===================================
+_______________________________ test_total_wrong _______________________________
+
+    def test_total_wrong():
+        print("captured line from the test")
+        logging.getLogger("shop").warning("low stock")
+>       assert total([{"price": 2}, {"price": 3}]) == 6, "the total must be six"
+E       AssertionError: the total must be six
+E       assert 5 == 6
+E        +  where 5 = total([{'price': 2}, {'price': 3}])
+
+tests/test_broken.py:7: AssertionError
+----------------------------- Captured stdout call -----------------------------
+captured line from the test
+------------------------------ Captured log call -------------------------------
+WARNING  shop:test_broken.py:6 low stock
+_______________________________ test_key_missing _______________________________
+
+    def test_key_missing():
+>       total([{"cost": 1}])
+
+tests/test_broken.py:9: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_broken.py:3: in total
+    return sum(i["price"] for i in items)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0xe77d27d93d90>
+
+>   return sum(i["price"] for i in items)
+               ^^^^^^^^^^
+E   KeyError: 'price'
+
+tests/test_broken.py:3: KeyError
+=============================== warnings summary ===============================
+tests/test_broken.py::test_warns
+  /tmp/fx/pyf/tests/test_broken.py:18: DeprecationWarning: old call
+    def test_warns(): warnings.warn("old call", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_broken.py::test_total_wrong - AssertionError: the total mus...
+FAILED tests/test_broken.py::test_key_missing - KeyError: 'price'
+ERROR tests/test_broken.py::test_needs_db - RuntimeError: no database
+=== 2 failed, 201 passed, 1 skipped, 1 xfailed, 1 warning, 1 error in 0.10s ====

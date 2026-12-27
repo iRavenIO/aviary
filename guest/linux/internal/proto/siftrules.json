@@ -1,0 +1,19 @@
+[
+  "cap",
+  "cargo-build",
+  "cargo-test",
+  "find",
+  "generic",
+  "git-commit",
+  "git-pull",
+  "go-test",
+  "grep",
+  "ls",
+  "pip-install",
+  "pytest",
+  "repeat",
+  "rg",
+  "ruff",
+  "tree",
+  "tsc"
+]

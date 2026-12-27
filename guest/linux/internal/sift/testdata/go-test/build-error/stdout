@@ -1,0 +1,6 @@
+ok  	example.test/shop/a	0.014s
+ok  	example.test/shop/b	0.005s
+?   	example.test/shop/cmd	[no test files]
+FAIL	example.test/shop/d [build failed]
+ok  	example.test/shop/c	0.005s
+FAIL

@@ -1,0 +1,65 @@
+# The image of the operator, the relay, the core and the check of the network, with a digest. Required.
+image: ""
+
+# The image of a keeper pod (aviary-keeper, av-netstack, av-proxy, av-injector), with a digest. Required.
+keeperImage: ""
+
+# How many runs may live at once. One more is refused and does not wait.
+maxRuns: 2
+
+# The most CPU that each pod of the system may use, such as "500m". Empty: no limit. The runs have limits of their own.
+systemCPULimit: ""
+
+network:
+  # The addresses of the cluster itself: pods, services and nodes, all three. No run reaches them. Required, since
+  # nothing in a cluster tells all of them.
+  clusterRanges: []
+  # Where the operator reaches the API server. Required: the operator reaches nothing else.
+  apiServer:
+    ranges: []
+    ports: [443, 6443]
+
+# The rules for all runs of the cluster: the spec of the ClusterPolicy named aviary (go/kinds). Change it here and not on
+# the cluster, since the operator's own network rule is made from it too.
+clusterPolicy:
+  # An address of the internet that answers, as IP and port, such as a server of your own: "203.0.113.7:443". Each run
+  # proves that its machine does not reach it, and the operator first sees that somebody listens there. Required.
+  outsideTarget: ""
+  # The levels a run may have, with the RuntimeClass of each. Required, for example
+  # - {name: vm, runtimeClass: kata-qemu-runtime-rs}
+  levels: []
+  # The machines a run may have, each with a digest. Required, for example
+  # - {name: base, reference: "registry.example.com/aviary/base@sha256:...", for: [command]}
+  images: []
+  # Whether a run may name a Kubernetes Secret, for a key or for the login of a clone: `refuse` or `allow`. Write
+  # `allow` only after Secrets are encrypted at rest (README.md). Aviary cannot check that: the word is yours.
+  secrets: refuse
+
+relay:
+  replicas: 2
+  # From where the proxy of the API server comes: the addresses of the control plane, as a pod sees them.
+  # Required: nobody else reaches the relay.
+  clientRanges: []
+
+core:
+  # The Secret in aviary-system with the three keys of the core: ml-dsa-87, ecdsa-p384 and store-key. You make it before the
+  # install (README.md). Without it the core does not start.
+  keysSecret: aviary-core-keys
+  # How many days the results and saved states of a run stay after its end.
+  resultDays: 30
+  # The volume for the log and the files of all runs. A run may take 10 GiB of it. No storageClass: the default of the cluster.
+  volume: {size: 50Gi, storageClass: ""}
+  # Who may reach the core's port for clients (8443) beside the relay: ranges of addresses. Empty: nobody. The core still asks
+  # each of them for a key of a RunAccess.
+  clientRanges: []
+
+# People, groups and accounts that may use the relay, as subjects of a RoleBinding, for example
+# - {kind: Group, name: team-a, apiGroup: rbac.authorization.k8s.io}
+clients: []
+
+# The secret for a private registry, in aviary-system. It serves the pods of the system only.
+imagePullSecrets: []
+
+# The Secret in aviary-system, of the type kubernetes.io/dockerconfigjson, with the login for the images of a run. The operator puts
+# a copy into the namespace of each run, so give it an account that can only pull. Empty: the nodes pull without a login.
+runPullSecret: ""

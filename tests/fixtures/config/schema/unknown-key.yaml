@@ -1,0 +1,9 @@
+schema: 1
+kind: Global
+run:
+  network:
+    mdoe: open
+  colour: blue
+# A misspelt key gets a suggestion; one with no near key lists the keys allowed.
+# expect: 5:5 run.network.mdoe
+# expect: 6:3 run.colour

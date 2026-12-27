@@ -1,0 +1,18 @@
+schema: 1
+kind: Global
+vm:
+  memoryBudgetPercent: 95
+run:
+  network:
+    allow:
+      - id: big-port
+        host: api.example.com
+        port: 70000
+  changes:
+    limits:
+      maxDeletionPercent: 101
+      maxFiles: -1
+# expect: 4:24 vm.memoryBudgetPercent
+# expect: 10:15 run.network.allow[0].port
+# expect: 13:27 run.changes.limits.maxDeletionPercent
+# expect: 14:17 run.changes.limits.maxFiles

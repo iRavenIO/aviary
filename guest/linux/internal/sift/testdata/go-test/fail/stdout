@@ -1,0 +1,28 @@
+ok  	example.test/shop/a	0.019s
+--- FAIL: TestTotal (0.00s)
+    fail_test.go:3: total = 5, want 6
+--- FAIL: TestTable (0.00s)
+    --- FAIL: TestTable/two (0.00s)
+        fail_test.go:4: case two: not equal
+FAIL
+FAIL	example.test/shop/b	0.023s
+--- FAIL: TestPanics (0.00s)
+panic: assignment to entry in nil map [recovered]
+	panic: assignment to entry in nil map
+
+goroutine 6 [running]:
+testing.tRunner.func1.2({0x125600, 0x179240})
+	/usr/lib/go-1.22/src/testing/testing.go:1631 +0x1c4
+testing.tRunner.func1()
+	/usr/lib/go-1.22/src/testing/testing.go:1634 +0x33c
+panic({0x125600?, 0x179240?})
+	/usr/lib/go-1.22/src/runtime/panic.go:770 +0x124
+example.test/shop/c.TestPanics(0x4000012820?)
+	/tmp/fx/gof/c/panic_test.go:3 +0x34
+testing.tRunner(0x4000012820, 0x152510)
+	/usr/lib/go-1.22/src/testing/testing.go:1689 +0xec
+created by testing.(*T).Run in goroutine 1
+	/usr/lib/go-1.22/src/testing/testing.go:1742 +0x318
+FAIL	example.test/shop/c	0.015s
+ok  	example.test/shop/d	0.006s
+FAIL

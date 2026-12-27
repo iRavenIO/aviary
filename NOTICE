@@ -1,0 +1,14 @@
+Aviary
+Copyright 2026 the Aviary authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Mac app contains the font Schibsted Grotesk,
+Copyright 2023 The Schibsted-Grotesk Project Authors
+(https://github.com/schibsted/schibsted-grotesk), licensed under the SIL Open Font License,
+Version 1.1. The licence stands beside the font, in apps/Aviary/DesignSystem/Fonts and in the
+app's bundle.
+
+The app contains data of DB-IP: IP Geolocation by DB-IP (https://db-ip.com), licensed under the
+Creative Commons Attribution 4.0 International License. Its map is made from Natural Earth data
+(https://www.naturalearthdata.com), which is in the public domain.

@@ -1,0 +1,58 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.230
+    Checking utf8parse v0.2.2
+    Checking memchr v2.8.4
+    Checking anstyle-parse v1.0.1
+    Checking anstyle-query v1.1.6
+    Checking colorchoice v1.0.6
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstyle v1.0.15
+   Compiling zmij v1.0.23
+    Checking aho-corasick v1.1.5
+    Checking anstream v1.0.1
+   Compiling serde v1.0.230
+    Checking regex-syntax v0.8.12
+    Checking clap_lex v1.1.2
+    Checking strsim v0.11.1
+   Compiling syn v3.0.10
+   Compiling serde_json v1.0.157
+    Checking clap_builder v4.6.10
+    Checking regex-automata v0.4.19
+    Checking itoa v1.0.19
+    Checking clap v4.6.10
+   Compiling serde_derive v1.0.230
+    Checking regex v1.13.2
+    Checking crp v0.1.0 (/tmp/fx/crd)
+warning: unused dependency `clap`
+  --> Cargo.toml:10:1
+   |
+10 | clap = "4"
+   | ^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `clap`
+warning: unused dependency `regex`
+ --> Cargo.toml:8:1
+  |
+8 | regex = "1"
+  | ^^^^^^^^^^^
+  |
+help: consider removing the dependency on `regex`
+warning: unused dependency `serde`
+ --> Cargo.toml:7:1
+  |
+7 | serde = { version = "1", features = ["derive"] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde`
+warning: unused dependency `serde_json`
+ --> Cargo.toml:9:1
+  |
+9 | serde_json = "1"
+  | ^^^^^^^^^^^^^^^^
+  |
+help: consider removing the dependency on `serde_json`
+warning: `crp` (manifest) generated 4 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.17s

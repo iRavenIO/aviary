@@ -1,0 +1,8 @@
+{
+ "cases": [
+  {"faults":[],"file":"records/daemon.jsonl","losses":{"row":1},"name":"daemon","policy":"hybrid","records":30,"sealed_through":30,"warnings":[],"what":"Every kind the daemon writes, and every record that did not fit"},
+  {"faults":[],"file":"records/no-store.jsonl","losses":{},"name":"no-store","policy":"hybrid","records":3,"sealed_through":3,"warnings":[],"what":"A record too large with no blob store open"},
+  {"faults":[],"file":"records/blob-forms.jsonl","losses":{},"name":"blob-forms","policy":"hybrid","records":3,"sealed_through":3,"warnings":[],"what":"Each form of an entry of blobs"},
+  {"faults":[],"file":"records/command-run.jsonl","losses":{},"name":"command-run","policy":"hybrid","records":26,"sealed_through":26,"warnings":[],"what":"A run of a program that is no coding agent, with one record of each row of section 7"}
+ ]
+}

@@ -1,0 +1,6 @@
+//go:build tools
+
+// Package tools pins modules that later tasks import.
+// The build tag keeps this file out of every build; go mod tidy still reads it, so the
+// pins stay in go.mod and go.sum. Remove a line once real code imports that module.
+package tools

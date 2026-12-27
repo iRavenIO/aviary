@@ -1,0 +1,8 @@
+{
+  "name": "rg",
+  "family": "files",
+  "match": [{ "program": "rg" }],
+  "shortClusters": true,
+  "off": ["-0", "-p", "-h", "--json", "--vimgrep", "--null", "--null-data", "--heading", "--pretty", "--passthru", "--field-match-separator", "--path-separator", "--help"],
+  "group": "file"
+}

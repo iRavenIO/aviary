@@ -1,0 +1,1 @@
+{"version":1,"type":"start","body":{"mode":"allowlist","names":["api.bank.example","pinned.example"],"policy":{"rules":[],"deny":["evil.example"],"allowPrivate":[],"bypass":["*.bank.example","pinned.example"]}}}

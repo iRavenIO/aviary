@@ -1,0 +1,11 @@
+schema: 1
+kind: Global
+run:
+  network:
+    mode: allowlist
+    tlsPassthrough:
+      - "*.bank.example"
+    quic: true
+# run.network.quic beside run.network.mode: allowlist. tlsPassthrough applies in allowlist
+# mode too, so it is not reported.
+# expect: 8:5 run.network.quic related 5

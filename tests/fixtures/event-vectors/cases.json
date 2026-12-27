@@ -1,0 +1,210 @@
+[
+ {
+  "name": "connections",
+  "keepBodies": true,
+  "records": [
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":1,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"dns\",\"visibility\":\"metadata-only\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":53,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"completed\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":2,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"dns\",\"visibility\":\"metadata-only\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":53,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"timed-out\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":3,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"https\",\"visibility\":\"blocked\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":443,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"blocked\",\"reason\":\"no rule matches\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":4,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"udp\",\"visibility\":\"dropped\",\"address\":\"198.18.0.5\",\"port\":0,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"refused\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":5,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"https\",\"visibility\":\"inspected\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":443,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"timed-out\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":6,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"https\",\"visibility\":\"inspected\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":443,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":0,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"timed-out\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":7,\"startTs\":1700000000000000,\"endTs\":0,\"protocol\":\"tcp\",\"visibility\":\"metadata-only\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":443,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":1000,\"bytesDown\":1600000,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"completed\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":8,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"https\",\"visibility\":\"inspected\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":443,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"completed\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":9,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"ssh\",\"visibility\":\"metadata-only\",\"name\":\"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh.iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii.jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj.kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.example\",\"address\":\"198.18.0.5\",\"port\":22,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":1023,\"bytesDown\":0,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"completed\",\"ruleId\":\"rule-1\"}}"
+   },
+   {
+    "helper": "netstack",
+    "frame": "{\"version\":1,\"type\":\"connection\",\"body\":{\"id\":1,\"startTs\":1700000000000000,\"endTs\":1700000000500000,\"protocol\":\"dns\",\"visibility\":\"metadata-only\",\"name\":\"example.com\",\"address\":\"198.18.0.5\",\"port\":53,\"sni\":\"example.com\",\"alpn\":\"h2\",\"bytesUp\":10,\"bytesDown\":20,\"packetsUp\":3,\"packetsDown\":4,\"status\":\"completed\",\"ruleId\":\"rule-1\"}}"
+   }
+  ]
+ },
+ {
+  "name": "exchanges",
+  "keepBodies": true,
+  "records": [
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":1,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":2,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":404,\"bytesUp\":100,\"bytesDown\":1536,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":3,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":0,\"bytesUp\":100,\"bytesDown\":5368709120,\"durationMs\":0,\"ruleId\":\"rule-2\",\"decision\":\"allowed\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":4,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":0,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"\",\"decision\":\"blocked\",\"reason\":\"no rule matches\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":5,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"reason\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":1,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\"}}"
+   },
+   {
+    "helper": "injector",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":1,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\"}}"
+   }
+  ]
+ },
+ {
+  "name": "alerts",
+  "keepBodies": true,
+  "records": [
+   {
+    "helper": "injector",
+    "frame": "{\"version\":1,\"type\":\"alert\",\"body\":{\"ts\":1700000000000000,\"kind\":\"placeholder-misuse\",\"host\":\"evil.example.net\",\"slot\":\"anthropic\",\"connectionId\":3,\"exchangeId\":4,\"detail\":\"placeholder sent elsewhere\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"alert\",\"body\":{\"ts\":1700000000000000,\"kind\":\"placeholder-misuse\",\"host\":\"evil.example.net\",\"detail\":\"x\"}}"
+   }
+  ]
+ },
+ {
+  "name": "model-steps",
+  "keepBodies": true,
+  "records": [
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"event\",\"body\":{\"ts\":1700000000200000,\"kind\":\"user\",\"origin\":\"request\",\"status\":\"ok\",\"summary\":\"Fix the bug\",\"text\":\"Fix the bug in ü.go\",\"attrs\":{\"model\":\"m-1\",\"turn\":1}}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"event\",\"body\":{\"ts\":1700000000200000,\"kind\":\"tool\",\"origin\":\"response\",\"status\":\"error\",\"summary\":\"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\",\"toolUseId\":\"toolu_1\",\"text\":\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\",\"textCut\":true,\"attrs\":{\"origin\":\"sender\",\"textCut\":7,\"bytes\":9007199254740991}}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"event\",\"body\":{\"ts\":1700000000200000,\"kind\":\"context\",\"origin\":\"request\",\"status\":\"ok\",\"summary\":\"Context\",\"attrs\":{\"mcpToolDefsBytes\":1200},\"mcpServers\":[{\"server\":\"files\",\"tools\":3,\"bytes\":1200}]}}"
+   }
+  ]
+ },
+ {
+  "name": "bodies",
+  "keepBodies": true,
+  "records": [
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"request-headers\",\"seq\":0,\"data\":\"Y29udGVudC10eXBlOiBhcHBsaWNhdGlvbi9qc29uCg==\",\"last\":true,\"cut\":false,\"size\":31,\"sha384\":\"3cdbdb5406cda3d85c034285625d0b30ba0526a135fe434edaa8bedf1c20d2a857257dc2927e68b0459dd4a3583db8fd\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"request-body\",\"seq\":0,\"data\":\"eyJhIjo=\",\"last\":false,\"cut\":false}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"request-body\",\"seq\":1,\"data\":\"MX0=\",\"last\":true,\"cut\":false,\"size\":7,\"sha384\":\"e3b2506b8e00695d28cdb60b75a444331c4a33296b3d3c338d3c02f18821d2ce211e29feb62f94489300e43b866c1e7e\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"response-headers\",\"seq\":0,\"data\":\"eDogeQo=\",\"last\":true,\"cut\":false,\"size\":5,\"sha384\":\"4d973feffdb2e28207591613a43cd4dbf93b9c0f44272f444892e06b6435742dc017d656cbc129b833cd5409e6809bc9\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"response-body\",\"seq\":0,\"data\":\"b2s=\",\"last\":true,\"cut\":true,\"size\":2,\"sha384\":\"c46639fb648bcbbb15cd6a5146d218b539a52bc7de16ad3b5528b58b102d4688b91ee15e4762f3fb9ae8c520a08ba9b5\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":1,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":1}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":2,\"part\":\"response-body\",\"seq\":0,\"data\":\"YWJj\",\"last\":true,\"cut\":false,\"size\":3,\"sha384\":\"5d15bcebb965fa77926c23471c96e3a326b363f5f105c3ef17cfd033b9734fa46556f81a26bb3044d2dda50481325ef7\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":2,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":2}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":2,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":2}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":3,\"part\":\"request-body\",\"seq\":0,\"data\":\"YQ==\",\"last\":false,\"cut\":false}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":3,\"part\":\"request-body\",\"seq\":2,\"data\":\"Yg==\",\"last\":true,\"cut\":false,\"size\":1,\"sha384\":\"98a906182cdcfb1eb4eb47117600f68958e2ddd140248b47984f4bde6587b89c8215c3da895a336e94ad1aca39015c40\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":3,\"part\":\"response-body\",\"seq\":0,\"data\":\"b3Blbg==\",\"last\":false,\"cut\":false}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":3,\"part\":\"request-headers\",\"seq\":0,\"data\":\"aDogMQo=\",\"last\":true,\"cut\":false,\"size\":5,\"sha384\":\"4223c79ea591ed47931930d1bce2a8da1e8e1390e6f524bed8c9bd520ef298aa374eaeab312a186dce69afdabb990dde\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":3,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":3}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":4,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":4}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":5,\"part\":\"request-body\",\"seq\":4,\"data\":\"eg==\",\"last\":false,\"cut\":false}}"
+   }
+  ]
+ },
+ {
+  "name": "bodies-not-kept",
+  "keepBodies": false,
+  "records": [
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"request-headers\",\"seq\":0,\"data\":\"aDogMQo=\",\"last\":true,\"cut\":false,\"size\":5,\"sha384\":\"4223c79ea591ed47931930d1bce2a8da1e8e1390e6f524bed8c9bd520ef298aa374eaeab312a186dce69afdabb990dde\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":1,\"part\":\"request-body\",\"seq\":0,\"data\":\"c2VjcmV0\",\"last\":true,\"cut\":false,\"size\":6,\"sha384\":\"58a775ba4112be3005ae4407ce757d88fda71d40497bb8026ecac54d4e3ffc7232ce8de3ab5acb30ae39760fee7c53ed\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":1,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":1}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"capture\",\"body\":{\"version\":2,\"exchange\":2,\"part\":\"request-body\",\"seq\":0,\"data\":\"c2VjcmV0\",\"last\":true,\"cut\":false,\"size\":6,\"sha384\":\"58a775ba4112be3005ae4407ce757d88fda71d40497bb8026ecac54d4e3ffc7232ce8de3ab5acb30ae39760fee7c53ed\"}}"
+   },
+   {
+    "helper": "proxy",
+    "frame": "{\"version\":1,\"type\":\"exchange\",\"body\":{\"id\":2,\"connectionId\":1,\"ts\":1700000000100000,\"method\":\"POST\",\"host\":\"api.example.com\",\"path\":\"/v1/messages\",\"status\":200,\"bytesUp\":100,\"bytesDown\":50,\"durationMs\":12,\"ruleId\":\"rule-2\",\"decision\":\"allowed\",\"captureKey\":2}}"
+   }
+  ]
+ }
+]

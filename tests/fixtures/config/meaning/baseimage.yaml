@@ -1,0 +1,17 @@
+schema: 1
+kind: BaseImage
+name: company-base
+os: macos
+from: ubuntu-24.04
+tools:
+  - name: x
+    url: https://example.com/x
+    sha256: "0123"
+    install: cp $DOWNLOAD /usr/local/bin/x
+files:
+  - from: /Users/test/Projects/api/secrets.env
+    to: /etc/x
+# A BaseImage file is held to the same image checks through its top-level keys.
+# expect: 5:7 from related 4
+# expect: 9:13 tools[0].sha256
+# expect: 12:11 files[0].from

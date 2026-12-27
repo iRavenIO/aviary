@@ -1,0 +1,509 @@
+{
+ "model": "no-such-model",
+ "stream": true,
+ "input": [
+  {
+   "type": "message",
+   "id": "msg_00000000-0000-7000-8000-000000000001",
+   "role": "developer",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "You are a coding agent running in the Codex CLI, a terminal- [shortened]"
+    }
+   ],
+   "internal_chat_message_metadata_passthrough": {
+    "content_item_kinds": ["model.base_instructions"]
+   }
+  },
+  {
+   "type": "message",
+   "id": "msg_00000000-0000-7000-8000-000000000002",
+   "role": "developer",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "<skills_instructions>\n## Skills\nA skill is a set of local in [shortened]"
+    },
+    {
+     "type": "input_text",
+     "text": "<permissions instructions>\nFilesystem sandboxing defines whi [shortened]"
+    }
+   ],
+   "internal_chat_message_metadata_passthrough": {
+    "turn_id": "00000000-0000-7000-8000-000000000003",
+    "create_time": 1798084106.208683,
+    "content_item_kinds": ["host_skills.instructions", "permissions.instructions"]
+   }
+  },
+  {
+   "type": "message",
+   "id": "msg_00000000-0000-7000-8000-000000000004",
+   "role": "user",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "<environment_context>\n  <cwd>/tmp/cx/work</cwd>\n  <shell>bas [shortened]"
+    }
+   ],
+   "internal_chat_message_metadata_passthrough": {
+    "turn_id": "00000000-0000-7000-8000-000000000003",
+    "create_time": 1798084106.2086935,
+    "content_item_kinds": ["environments.environment_context"]
+   }
+  },
+  {
+   "type": "message",
+   "id": "msg_00000000-0000-7000-8000-000000000005",
+   "role": "user",
+   "content": [
+    {
+     "type": "input_text",
+     "text": "Work. SPIKE-TOOL"
+    }
+   ],
+   "internal_chat_message_metadata_passthrough": {
+    "turn_id": "00000000-0000-7000-8000-000000000003",
+    "create_time": 1798084106.2170436,
+    "content_item_kinds": ["user.text"]
+   }
+  },
+  {
+   "type": "function_call",
+   "id": "fc_1",
+   "name": "exec_command",
+   "arguments": "{\"cmd\": \"echo made\"}",
+   "call_id": "call_1",
+   "internal_chat_message_metadata_passthrough": {
+    "turn_id": "00000000-0000-7000-8000-000000000003"
+   }
+  },
+  {
+   "type": "function_call_output",
+   "id": "fco_00000000-0000-7000-8000-000000000006",
+   "call_id": "call_1",
+   "output": "Chunk ID: f5f025\nWall time: 0.0000 seconds\nProcess exited wi [shortened]",
+   "internal_chat_message_metadata_passthrough": {
+    "turn_id": "00000000-0000-7000-8000-000000000003",
+    "create_time": 1798084106.2568104
+   }
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "name": "exec_command",
+   "description": "Runs a command in a PTY, returning output or a session ID for ongoing interaction.",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "cmd": {
+      "type": "string",
+      "description": "Shell command to execute."
+     },
+     "justification": {
+      "type": "string",
+      "description": "User-facing approval question for `require_escalated`; omit otherwise."
+     },
+     "login": {
+      "type": "boolean",
+      "description": "Request login-shell startup. Omit to inherit."
+     },
+     "max_output_tokens": {
+      "type": "number",
+      "description": "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
+     },
+     "prefix_rule": {
+      "type": "array",
+      "description": "Reusable approval prefix for `cmd`, only with `sandbox_permi [shortened]",
+      "items": {
+       "type": "string"
+      }
+     },
+     "sandbox_permissions": {
+      "type": "string",
+      "description": "Per-command sandbox override. Defaults to `use_default`; use [shortened]",
+      "enum": ["use_default", "require_escalated"]
+     },
+     "shell": {
+      "type": "string",
+      "description": "Shell binary to launch. Defaults to the user's default shell."
+     },
+     "tty": {
+      "type": "boolean",
+      "description": "True allocates a PTY for the command; false or omitted uses plain pipes."
+     },
+     "workdir": {
+      "type": "string",
+      "description": "Working directory for the command. Defaults to the turn cwd."
+     },
+     "yield_time_ms": {
+      "type": "number",
+      "description": "Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."
+     }
+    },
+    "required": ["cmd"],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "write_stdin",
+   "description": "Writes characters to an existing unified exec session and returns recent output.",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "chars": {
+      "type": "string",
+      "description": "Bytes to write to stdin. Defaults to empty, which polls without writing."
+     },
+     "max_output_tokens": {
+      "type": "number",
+      "description": "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
+     },
+     "session_id": {
+      "type": "number",
+      "description": "Identifier of the running unified exec session."
+     },
+     "yield_time_ms": {
+      "type": "number",
+      "description": "Wait before yielding output. Non-empty writes default to 250 [shortened]"
+     }
+    },
+    "required": ["session_id"],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "request_user_input",
+   "description": "Request user input for one to three short questions and wait [shortened]",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "questions": {
+      "type": "array",
+      "description": "Questions to show the user. Prefer 1 and do not exceed 3",
+      "items": {
+       "type": "object",
+       "properties": {
+        "header": {
+         "type": "string",
+         "description": "Short header label shown in the UI (12 or fewer chars)."
+        },
+        "id": {
+         "type": "string",
+         "description": "Stable identifier for mapping answers (snake_case)."
+        },
+        "options": {
+         "type": "array",
+         "description": "Provide 2-3 mutually exclusive choices. Put the recommended [shortened]",
+         "items": {
+          "type": "object",
+          "properties": {
+           "description": {
+            "type": "string",
+            "description": "One short sentence explaining impact/tradeoff if selected."
+           },
+           "label": {
+            "type": "string",
+            "description": "User-facing label (1-5 words)."
+           }
+          },
+          "required": ["label", "description"],
+          "additionalProperties": false
+         }
+        },
+        "question": {
+         "type": "string",
+         "description": "Single-sentence prompt shown to the user."
+        }
+       },
+       "required": ["id", "header", "question", "options"],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": ["questions"],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "view_image",
+   "description": "View a local image file from the filesystem when visual insp [shortened]",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Local filesystem path to an image file."
+     }
+    },
+    "required": ["path"],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "namespace",
+   "name": "multi_agent_v1",
+   "description": "Tools for spawning and managing sub-agents.",
+   "tools": [
+    {
+     "type": "function",
+     "name": "close_agent",
+     "description": "Close an agent and any open descendants when they are no lon [shortened]",
+     "strict": false,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "target": {
+        "type": "string",
+        "description": "Agent id to close (from spawn_agent)."
+       }
+      },
+      "required": ["target"],
+      "additionalProperties": false
+     }
+    },
+    {
+     "type": "function",
+     "name": "resume_agent",
+     "description": "Resume a previously closed agent by id so it can receive send_input and wait_agent calls.",
+     "strict": false,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "description": "Agent id to resume."
+       }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+     }
+    },
+    {
+     "type": "function",
+     "name": "send_input",
+     "description": "Send a message to an existing agent. Use interrupt=true to r [shortened]",
+     "strict": false,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "interrupt": {
+        "type": "boolean",
+        "description": "True interrupts the current task and handles this message im [shortened]"
+       },
+       "items": {
+        "type": "array",
+        "description": "Structured input items. Use this to pass explicit mentions ( [shortened]",
+        "items": {
+         "type": "object",
+         "properties": {
+          "audio_url": {
+           "type": "string",
+           "description": "Audio data URL when type is audio."
+          },
+          "image_url": {
+           "type": "string",
+           "description": "Image URL when type is image."
+          },
+          "name": {
+           "type": "string",
+           "description": "Display name when type is skill or mention."
+          },
+          "path": {
+           "type": "string",
+           "description": "Path when type is local_image/local_audio/skill, or structur [shortened]"
+          },
+          "text": {
+           "type": "string",
+           "description": "Text content when type is text."
+          },
+          "type": {
+           "type": "string",
+           "description": "Input item type: text, image, local_image, audio, local_audio, skill, or mention."
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "message": {
+        "type": "string",
+        "description": "Legacy plain-text message to send to the agent. Use either message or items."
+       },
+       "target": {
+        "type": "string",
+        "description": "Agent id to message (from spawn_agent)."
+       }
+      },
+      "required": ["target"],
+      "additionalProperties": false
+     }
+    },
+    {
+     "type": "function",
+     "name": "spawn_agent",
+     "description": "\n        \n        Available model overrides (optional; inher [shortened]",
+     "strict": false,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "fork_context": {
+        "type": "boolean",
+        "description": "True forks the current thread history into the new agent; fa [shortened]"
+       },
+       "items": {
+        "type": "array",
+        "description": "Structured input items. Use this to pass explicit mentions ( [shortened]",
+        "items": {
+         "type": "object",
+         "properties": {
+          "audio_url": {
+           "type": "string",
+           "description": "Audio data URL when type is audio."
+          },
+          "image_url": {
+           "type": "string",
+           "description": "Image URL when type is image."
+          },
+          "name": {
+           "type": "string",
+           "description": "Display name when type is skill or mention."
+          },
+          "path": {
+           "type": "string",
+           "description": "Path when type is local_image/local_audio/skill, or structur [shortened]"
+          },
+          "text": {
+           "type": "string",
+           "description": "Text content when type is text."
+          },
+          "type": {
+           "type": "string",
+           "description": "Input item type: text, image, local_image, audio, local_audio, skill, or mention."
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "message": {
+        "type": "string",
+        "description": "Initial plain-text task for the new agent. Use either message or items."
+       },
+       "model": {
+        "type": "string",
+        "description": "Model override for the new agent. Omit unless an explicit override is needed."
+       },
+       "reasoning_effort": {
+        "type": "string",
+        "description": "Reasoning effort override for the new agent. Omit to inherit the parent effort."
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    {
+     "type": "function",
+     "name": "wait_agent",
+     "description": "Wait for agents to reach a final status. Completed statuses [shortened]",
+     "strict": false,
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "targets": {
+        "type": "array",
+        "description": "Agent ids to wait on. Pass multiple ids to wait for whichever finishes first.",
+        "items": {
+         "type": "string"
+        }
+       },
+       "timeout_ms": {
+        "type": "number",
+        "description": "Timeout in milliseconds. Defaults to 30000, min 10000, max 3 [shortened]"
+       }
+      },
+      "required": ["targets"],
+      "additionalProperties": false
+     }
+    }
+   ]
+  },
+  {
+   "type": "function",
+   "name": "get_goal",
+   "description": "Get the current goal for this thread, including status, budg [shortened]",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "create_goal",
+   "description": "Create a goal only when explicitly requested by the user or [shortened]",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "objective": {
+      "type": "string",
+      "description": "Required. The concrete objective to start pursuing. This sta [shortened]"
+     },
+     "token_budget": {
+      "type": "integer",
+      "description": "Positive token budget for the new goal. Omit unless explicitly requested."
+     }
+    },
+    "required": ["objective"],
+    "additionalProperties": false
+   }
+  },
+  {
+   "type": "function",
+   "name": "update_goal",
+   "description": "Update the existing goal.\nSet status to `paused` only at the [shortened]",
+   "strict": false,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "type": "string",
+      "description": "Required. `paused` requires an explicit user request. Set to [shortened]",
+      "enum": ["complete", "blocked", "paused"]
+     }
+    },
+    "required": ["status"],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "tool_choice": "auto",
+ "parallel_tool_calls": true,
+ "reasoning": {
+  "summary": "auto"
+ },
+ "store": false,
+ "stream_options": {
+  "reasoning_summary_delivery": "sequential_cutoff"
+ },
+ "include": ["reasoning.encrypted_content"],
+ "prompt_cache_key": "00000000-0000-7000-8000-000000000007",
+ "client_metadata": {
+  "thread_id": "00000000-0000-7000-8000-000000000007",
+  "x-codex-window-id": "00000000-0000-7000-8000-000000000007:0",
+  "turn_id": "00000000-0000-7000-8000-000000000003",
+  "x-codex-installation-id": "00000000-0000-7000-8000-000000000008",
+  "session_id": "00000000-0000-7000-8000-000000000007",
+  "root_turn_id": "00000000-0000-7000-8000-000000000003",
+  "x-codex-turn-metadata": "{\"installation_id\":\"00000000-0000-7000-8000-000000000008\",\"session_id\":\"00000000-0000-7000-8000-000000000007\",\"thread_id\":\"00000000-0000-7000-8000-000000000007\",\"agent_name\":\"/root\"}"
+ }
+}

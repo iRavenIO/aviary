@@ -1,0 +1,8 @@
+{
+  "name": "grep",
+  "family": "files",
+  "match": [{ "program": "grep" }],
+  "shortClusters": true,
+  "off": ["-z", "-Z", "-h", "--null", "--null-data", "--no-filename", "--help"],
+  "group": "file"
+}

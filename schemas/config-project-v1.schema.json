@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-project-v1.schema.json",
+  "x-aviary-note": "A Project file, ~/.aviary/projects/<project-id>/config.yaml. Its run section and every agents.<agent-id>.run section are the Project level (P); image keys are build settings.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Project"
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[^/]+-[0-9a-f]{6}$",
+          "x-aviary-note": "The folder name plus 6 hex characters of a hash of its path at creation, such as payments-api-3f9a2c. The hex digits are in lower case.",
+          "x-aviary-hint": "write the project id, such as payments-api-3f9a2c"
+        },
+        "name": {
+          "$ref": "defs-v1.schema.json#/$defs/nonEmptyString"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/.*$",
+          "x-aviary-note": "The project's folder on the Mac; the project is found by this path. Whether it exists and is a folder that Aviary allows is checked in the meaning pass.",
+          "x-aviary-hint": "write the project folder's absolute path"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "path"
+      ],
+      "x-aviary-note": "All three keys are required: the project is found by its path."
+    },
+    "failClosed": {
+      "type": "boolean",
+      "default": true,
+      "x-aviary-note": "Local log. On: when the log cannot be written, the project's runs are paused until the person resumes them. Off: the person is told and the log writes what it can, but nothing is paused; the run's first lifecycle event says failClosed false.",
+      "x-aviary-policy": "policy",
+      "x-aviary-applies": "both",
+      "x-aviary-part": "run",
+      "x-aviary-order": [
+        [
+          true,
+          false
+        ]
+      ],
+      "x-aviary-order-why": "On: a run is paused until a person resumes it when its log fails.",
+      "x-aviary-title": "Fail closed",
+      "x-aviary-group": "Log",
+      "x-aviary-help": "Pauses a run when Aviary cannot write its log. Off lets the run go on."
+    },
+    "image": {
+      "$ref": "defs-v1.schema.json#/$defs/image"
+    },
+    "run": {
+      "$ref": "defs-v1.schema.json#/$defs/run"
+    },
+    "mcp": {
+      "$ref": "defs-v1.schema.json#/$defs/mcp"
+    },
+    "agents": {
+      "type": "object",
+      "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "defs-v1.schema.json#/$defs/run"
+          }
+        },
+        "additionalProperties": false
+      },
+      "x-aviary-note": "One entry per agent id: the Project level for that agent only, with the run keys the Project level may set. Version 1 refuses this section."
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "project"
+  ],
+  "additionalProperties": false
+}

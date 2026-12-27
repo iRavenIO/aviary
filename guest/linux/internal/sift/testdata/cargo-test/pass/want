@@ -1,0 +1,15 @@
+
+running 80 tests
+[... 80 lines left out]
+
+test result: ok. 80 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- stderr ---
+[... 1 line left out]
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/build/crp/1fa5c0a9a2c5abd5/out/crp-1fa5c0a9a2c5abd5)
+   Doc-tests crp

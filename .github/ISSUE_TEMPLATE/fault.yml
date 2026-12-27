@@ -1,0 +1,27 @@
+name: Fault
+description: Something does not work as it says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: A security fault does not belong here. See SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Aviary and macOS version
+      description: The output of `aviary --version` and your macOS version.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what you expected
+      description: Take keys, tokens and private paths out of any log.
+    validations:
+      required: true

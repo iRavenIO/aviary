@@ -1,0 +1,9 @@
+{
+  "name": "git-commit",
+  "family": "git",
+  "match": [{ "program": "git", "sub": "commit" }],
+  "shortClusters": true,
+  "off": ["-v", "-z", "-p", "--verbose", "--patch", "--porcelain", "--short", "--long", "--dry-run"],
+  "dropLines": ["^ (create|delete) mode [0-7]{6} ", "^ mode change [0-7]{6} ", "^ (rename|copy) .+ \\([0-9]+%\\)$"],
+  "always": ["^\\[.+ [0-9a-f]{7,}\\] "]
+}

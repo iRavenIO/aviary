@@ -1,0 +1,4095 @@
+{
+  "bundledAgents" : [
+    "claude-code",
+    "codex"
+  ],
+  "excludes" : [
+    [
+      ".env",
+      [
+
+      ],
+      false
+    ],
+    [
+      ".env.*",
+      [
+        ".env.example",
+        ".env.sample",
+        ".env.template"
+      ],
+      false
+    ],
+    [
+      "*.pem",
+      [
+
+      ],
+      false
+    ],
+    [
+      "*.key",
+      [
+
+      ],
+      false
+    ],
+    [
+      "*.p12",
+      [
+
+      ],
+      false
+    ],
+    [
+      "*.pfx",
+      [
+
+      ],
+      false
+    ],
+    [
+      "*.jks",
+      [
+
+      ],
+      false
+    ],
+    [
+      "*.keystore",
+      [
+
+      ],
+      false
+    ],
+    [
+      "id_rsa*",
+      [
+
+      ],
+      false
+    ],
+    [
+      "id_ecdsa*",
+      [
+
+      ],
+      false
+    ],
+    [
+      "id_ed25519*",
+      [
+
+      ],
+      false
+    ],
+    [
+      ".netrc",
+      [
+
+      ],
+      false
+    ],
+    [
+      ".git-credentials",
+      [
+
+      ],
+      false
+    ],
+    [
+      ".npmrc",
+      [
+
+      ],
+      true
+    ],
+    [
+      ".pypirc",
+      [
+
+      ],
+      true
+    ],
+    [
+      ".yarnrc.yml",
+      [
+
+      ],
+      true
+    ]
+  ],
+  "geo" : {
+    "blockedRanges" : [
+      [
+        "57.73.214.0",
+        "57.73.215.255",
+        "KP"
+      ],
+      [
+        "95.141.91.192",
+        "95.141.91.255",
+        "KP"
+      ],
+      [
+        "103.228.98.0",
+        "103.228.98.255",
+        "KP"
+      ],
+      [
+        "175.45.177.0",
+        "175.45.177.255",
+        "KP"
+      ],
+      [
+        "175.45.179.0",
+        "175.45.179.255",
+        "KP"
+      ],
+      [
+        "196.48.114.0",
+        "196.48.114.255",
+        "KP"
+      ],
+      [
+        "196.56.114.0",
+        "196.56.114.255",
+        "KP"
+      ],
+      [
+        "196.196.114.0",
+        "196.196.114.255",
+        "KP"
+      ],
+      [
+        "196.197.114.0",
+        "196.197.114.255",
+        "KP"
+      ],
+      [
+        "196.199.114.0",
+        "196.199.114.255",
+        "KP"
+      ],
+      [
+        "209.28.38.0",
+        "209.28.38.255",
+        "KP"
+      ],
+      [
+        "2001:470:18d7::",
+        "2001:470:18d7:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:19ab::",
+        "2001:470:19ab:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:22bf::",
+        "2001:470:22bf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:2805::",
+        "2001:470:2805:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:280f::",
+        "2001:470:280f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:2823::",
+        "2001:470:2823:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:286c::",
+        "2001:470:286c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:292f::",
+        "2001:470:292f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:2976::",
+        "2001:470:2976:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:2980::",
+        "2001:470:2980:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:2998::",
+        "2001:470:2998:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:29a5::",
+        "2001:470:29a5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:3030::",
+        "2001:470:3030:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:305c::",
+        "2001:470:305c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:382d::",
+        "2001:470:382d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:481c::",
+        "2001:470:481c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:486d::",
+        "2001:470:486d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:48a1::",
+        "2001:470:48a1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:48db::",
+        "2001:470:48db:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:495a::",
+        "2001:470:495a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:497f::",
+        "2001:470:497f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:4999::",
+        "2001:470:4999:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:49ac::",
+        "2001:470:49ac:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:49bb::",
+        "2001:470:49bb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:49c2::",
+        "2001:470:49c2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:49c5::",
+        "2001:470:49c5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:5092::",
+        "2001:470:5092:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:50e2::",
+        "2001:470:50e2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:5150::",
+        "2001:470:5150:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:5166::",
+        "2001:470:5166:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:51b5::",
+        "2001:470:51b5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:51e6::",
+        "2001:470:51e6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:549c::",
+        "2001:470:549c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:6837::",
+        "2001:470:6837:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:689d::",
+        "2001:470:689d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:68d3::",
+        "2001:470:68d3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:68e1::",
+        "2001:470:68e1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:68e4::",
+        "2001:470:68e4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:6a02::",
+        "2001:470:6a02:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:6b31::",
+        "2001:470:6b31:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:6b6b::",
+        "2001:470:6b6b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:707c::",
+        "2001:470:707c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7350::",
+        "2001:470:7350:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:73de::",
+        "2001:470:73de:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:74f5::",
+        "2001:470:74f5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7537::",
+        "2001:470:7537:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7545::",
+        "2001:470:7545:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7598::",
+        "2001:470:7598:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:75b6::",
+        "2001:470:75b6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:75c4::",
+        "2001:470:75c4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7648::",
+        "2001:470:7648:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7a5e::",
+        "2001:470:7a5e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:7bbe::",
+        "2001:470:7bbe:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:804b::",
+        "2001:470:804b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8091::",
+        "2001:470:8091:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8131::",
+        "2001:470:8131:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8134::",
+        "2001:470:8134:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:813b::",
+        "2001:470:813b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8207::",
+        "2001:470:8207:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:827d::",
+        "2001:470:827d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:829f::",
+        "2001:470:829f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:82ab::",
+        "2001:470:82ab:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:831c::",
+        "2001:470:831c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8476::",
+        "2001:470:8476:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:848b::",
+        "2001:470:848b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:849b::",
+        "2001:470:849b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:84a6::",
+        "2001:470:84a6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:84aa::",
+        "2001:470:84aa:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:883a::",
+        "2001:470:883a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:88f9::",
+        "2001:470:88f9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:891e::",
+        "2001:470:891e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8921::",
+        "2001:470:8921:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8928::",
+        "2001:470:8928:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:894f::",
+        "2001:470:894f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8c8b::",
+        "2001:470:8c8b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8cc3::",
+        "2001:470:8cc3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8cc9::",
+        "2001:470:8cc9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8ce7::",
+        "2001:470:8ce7:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:8cf2::",
+        "2001:470:8cf2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:b045::",
+        "2001:470:b045:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:b081::",
+        "2001:470:b081:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:b86b::",
+        "2001:470:b86b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ba0a::",
+        "2001:470:ba0a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:bbcc::",
+        "2001:470:bbcc:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:bbcf::",
+        "2001:470:bbcf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:bbea::",
+        "2001:470:bbea:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:c88a::",
+        "2001:470:c88a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:c985::",
+        "2001:470:c985:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:d88b::",
+        "2001:470:d88b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:dde5::",
+        "2001:470:dde5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:dee5::",
+        "2001:470:dee5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e090::",
+        "2001:470:e090:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e0dd::",
+        "2001:470:e0dd:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e2b9::",
+        "2001:470:e2b9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e2db::",
+        "2001:470:e2db:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e347::",
+        "2001:470:e347:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e881::",
+        "2001:470:e881:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e8a8::",
+        "2001:470:e8a8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e92e::",
+        "2001:470:e92e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e950::",
+        "2001:470:e950:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:e9ad::",
+        "2001:470:e9ad:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ea77::",
+        "2001:470:ea77:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ead8::",
+        "2001:470:ead8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eafb::",
+        "2001:470:eafb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eb02::",
+        "2001:470:eb02:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eb36::",
+        "2001:470:eb36:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eb5d::",
+        "2001:470:eb5d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eb65::",
+        "2001:470:eb65:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ec18::",
+        "2001:470:ec18:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ec59::",
+        "2001:470:ec59:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ec72::",
+        "2001:470:ec72:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ec8d::",
+        "2001:470:ec8d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ecac::",
+        "2001:470:ecac:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ecb6::",
+        "2001:470:ecb6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ecbd::",
+        "2001:470:ecbd:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ed3c::",
+        "2001:470:ed3c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ed63::",
+        "2001:470:ed63:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ed66::",
+        "2001:470:ed66:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ed98::",
+        "2001:470:ed98:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:edbb::",
+        "2001:470:edbb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:edea::",
+        "2001:470:edea:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eeb3::",
+        "2001:470:eeb3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:eefb::",
+        "2001:470:eefb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ef26::",
+        "2001:470:ef26:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ef2d::",
+        "2001:470:ef2d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ef36::",
+        "2001:470:ef36:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ef93::",
+        "2001:470:ef93:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:efa6::",
+        "2001:470:efa6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:efc2::",
+        "2001:470:efc2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:efcd::",
+        "2001:470:efce:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:efe2::",
+        "2001:470:efe2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f045::",
+        "2001:470:f045:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f07b::",
+        "2001:470:f07b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f090::",
+        "2001:470:f090:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f0c6::",
+        "2001:470:f0c6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f0d3::",
+        "2001:470:f0d3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f0d8::",
+        "2001:470:f0d8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f1aa::",
+        "2001:470:f1aa:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f1b2::",
+        "2001:470:f1b2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f1be::",
+        "2001:470:f1be:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f1eb::",
+        "2001:470:f1eb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f203::",
+        "2001:470:f203:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f24d::",
+        "2001:470:f24d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f26f::",
+        "2001:470:f26f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f292::",
+        "2001:470:f292:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f2bf::",
+        "2001:470:f2bf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f2d8::",
+        "2001:470:f2d8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f2da::",
+        "2001:470:f2da:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f35d::",
+        "2001:470:f35d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f38d::",
+        "2001:470:f38d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f390::",
+        "2001:470:f390:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f3f5::",
+        "2001:470:f3f5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f421::",
+        "2001:470:f421:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f433::",
+        "2001:470:f433:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f443::",
+        "2001:470:f444:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f44e::",
+        "2001:470:f44e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f497::",
+        "2001:470:f497:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f4cc::",
+        "2001:470:f4cc:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f51e::",
+        "2001:470:f51e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f528::",
+        "2001:470:f528:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f536::",
+        "2001:470:f536:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f53b::",
+        "2001:470:f53b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f54a::",
+        "2001:470:f54a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f550::",
+        "2001:470:f550:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f566::",
+        "2001:470:f566:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f579::",
+        "2001:470:f579:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f57f::",
+        "2001:470:f57f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f5ae::",
+        "2001:470:f5ae:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f5c5::",
+        "2001:470:f5c5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f5d9::",
+        "2001:470:f5d9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f61a::",
+        "2001:470:f61a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f646::",
+        "2001:470:f646:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f66d::",
+        "2001:470:f66d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f68a::",
+        "2001:470:f68b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f690::",
+        "2001:470:f690:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6b3::",
+        "2001:470:f6b3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6c0::",
+        "2001:470:f6c1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6c7::",
+        "2001:470:f6c7:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6cf::",
+        "2001:470:f6cf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6df::",
+        "2001:470:f6df:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6e4::",
+        "2001:470:f6e4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6ef::",
+        "2001:470:f6ef:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f6fe::",
+        "2001:470:f6fe:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f709::",
+        "2001:470:f709:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f753::",
+        "2001:470:f753:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f801::",
+        "2001:470:f801:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f822::",
+        "2001:470:f822:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f834::",
+        "2001:470:f834:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f836::",
+        "2001:470:f836:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f83c::",
+        "2001:470:f83c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f844::",
+        "2001:470:f844:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f85c::",
+        "2001:470:f85c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f85f::",
+        "2001:470:f85f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f878::",
+        "2001:470:f878:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f87f::",
+        "2001:470:f87f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f885::",
+        "2001:470:f885:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f88c::",
+        "2001:470:f88c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f88e::",
+        "2001:470:f88e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f891::",
+        "2001:470:f891:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8a0::",
+        "2001:470:f8a0:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8b0::",
+        "2001:470:f8b0:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8c1::",
+        "2001:470:f8c1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8c6::",
+        "2001:470:f8c6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8c9::",
+        "2001:470:f8c9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8e1::",
+        "2001:470:f8e1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f8f0::",
+        "2001:470:f8f0:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f91a::",
+        "2001:470:f91a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f94d::",
+        "2001:470:f94d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f94f::",
+        "2001:470:f94f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f955::",
+        "2001:470:f955:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f95c::",
+        "2001:470:f95c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f95f::",
+        "2001:470:f95f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f99c::",
+        "2001:470:f99c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f9c1::",
+        "2001:470:f9c1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:f9e1::",
+        "2001:470:f9e1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa04::",
+        "2001:470:fa04:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa1f::",
+        "2001:470:fa20:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa28::",
+        "2001:470:fa28:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa72::",
+        "2001:470:fa72:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa7a::",
+        "2001:470:fa7a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa84::",
+        "2001:470:fa84:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fa9b::",
+        "2001:470:fa9b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:faa2::",
+        "2001:470:faa2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:faaf::",
+        "2001:470:faaf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fabc::",
+        "2001:470:fabc:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fac1::",
+        "2001:470:fac1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fac4::",
+        "2001:470:fac4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fac8::",
+        "2001:470:fac8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:facf::",
+        "2001:470:facf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fad1::",
+        "2001:470:fad1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fae2::",
+        "2001:470:fae2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:faff::",
+        "2001:470:faff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb0c::",
+        "2001:470:fb0c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb2d::",
+        "2001:470:fb2d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb31::",
+        "2001:470:fb31:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb34::",
+        "2001:470:fb34:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb38::",
+        "2001:470:fb38:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb3c::",
+        "2001:470:fb3c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb7a::",
+        "2001:470:fb7a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb88::",
+        "2001:470:fb88:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb8b::",
+        "2001:470:fb8b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fb8e::",
+        "2001:470:fb8e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fba5::",
+        "2001:470:fba5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fba9::",
+        "2001:470:fba9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fbc2::",
+        "2001:470:fbc2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fbdf::",
+        "2001:470:fbdf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fc33::",
+        "2001:470:fc33:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fc43::",
+        "2001:470:fc43:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fc4d::",
+        "2001:470:fc4d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fc85::",
+        "2001:470:fc85:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fcba::",
+        "2001:470:fcba:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fcc3::",
+        "2001:470:fcc3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fd12::",
+        "2001:470:fd12:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fd5a::",
+        "2001:470:fd5a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fd82::",
+        "2001:470:fd82:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fd8f::",
+        "2001:470:fd8f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fdc8::",
+        "2001:470:fdc8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fdfb::",
+        "2001:470:fdfb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fe03::",
+        "2001:470:fe03:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fe27::",
+        "2001:470:fe27:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fe3f::",
+        "2001:470:fe3f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fe87::",
+        "2001:470:fe87:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fe98::",
+        "2001:470:fe98:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fea9::",
+        "2001:470:fea9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:feac::",
+        "2001:470:fead:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:febd::",
+        "2001:470:febd:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fec0::",
+        "2001:470:fec0:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fed9::",
+        "2001:470:fed9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff21::",
+        "2001:470:ff21:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff23::",
+        "2001:470:ff23:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff33::",
+        "2001:470:ff33:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff4b::",
+        "2001:470:ff4b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff53::",
+        "2001:470:ff53:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff64::",
+        "2001:470:ff64:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff67::",
+        "2001:470:ff67:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff7d::",
+        "2001:470:ff7d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff95::",
+        "2001:470:ff95:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff97::",
+        "2001:470:ff97:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ff9d::",
+        "2001:470:ff9d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ffc6::",
+        "2001:470:ffc6:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ffc9::",
+        "2001:470:ffc9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:ffd5::",
+        "2001:470:ffd5:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:470:fff0::",
+        "2001:470:fff1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2001:4b28:6d00::",
+        "2001:4b28:6dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2401:b60:12d0::",
+        "2401:b60:12df:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2401:b60:1780::",
+        "2401:b60:178f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2401:af20:1b94::",
+        "2401:af20:1b94:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2406:840:996f::",
+        "2406:840:996f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2406:840:e2cb::",
+        "2406:840:e2cb:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2406:840:ee45::",
+        "2406:840:ee45:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a41d::",
+        "2600:70ff:a41d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a42f::",
+        "2600:70ff:a42f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a450::",
+        "2600:70ff:a450:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a700::",
+        "2600:70ff:a700:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a7ce::",
+        "2600:70ff:a7ce:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a7df::",
+        "2600:70ff:a7df:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a7e3::",
+        "2600:70ff:a7e3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a806::",
+        "2600:70ff:a806:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a83d::",
+        "2600:70ff:a83d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a879::",
+        "2600:70ff:a879:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a915::",
+        "2600:70ff:a915:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a917::",
+        "2600:70ff:a917:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a92f::",
+        "2600:70ff:a92f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a947::",
+        "2600:70ff:a947:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a976::",
+        "2600:70ff:a977:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a97f::",
+        "2600:70ff:a97f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9be::",
+        "2600:70ff:a9be:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9d9::",
+        "2600:70ff:a9d9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9dd::",
+        "2600:70ff:a9dd:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9ea::",
+        "2600:70ff:a9ea:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9f9::",
+        "2600:70ff:a9f9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:a9fe::",
+        "2600:70ff:a9fe:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aa2b::",
+        "2600:70ff:aa2b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aa90::",
+        "2600:70ff:aa90:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aac1::",
+        "2600:70ff:aac1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aac4::",
+        "2600:70ff:aac4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aaed::",
+        "2600:70ff:aaed:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:aaef::",
+        "2600:70ff:aaef:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ab42::",
+        "2600:70ff:ab42:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ab7a::",
+        "2600:70ff:ab7a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ab8e::",
+        "2600:70ff:ab8e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:abd7::",
+        "2600:70ff:abd7:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ac05::",
+        "2600:70ff:ac05:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ac0c::",
+        "2600:70ff:ac0c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ac60::",
+        "2600:70ff:ac60:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:ac69::",
+        "2600:70ff:ac69:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:b818::",
+        "2600:70ff:b818:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:c01b::",
+        "2600:70ff:c01b:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:c057::",
+        "2600:70ff:c057:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:d070::",
+        "2600:70ff:d070:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:d086::",
+        "2600:70ff:d086:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:d08a::",
+        "2600:70ff:d08a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2600:70ff:d0b4::",
+        "2600:70ff:d0b4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2602:814:fde0::",
+        "2602:814:fde3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2602:f7c1:2::",
+        "2602:f7c1:2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2602:faa8:445::",
+        "2602:faa8:445:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a01:528:6d00::",
+        "2a01:528:6dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5740:114::",
+        "2a02:5740:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5741:114::",
+        "2a02:5741:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5742:114::",
+        "2a02:5742:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5743:114::",
+        "2a02:5743:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5744:114::",
+        "2a02:5744:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5745:114::",
+        "2a02:5745:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5746:114::",
+        "2a02:5746:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a02:5747:114::",
+        "2a02:5747:114:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a04:1d46:6d00::",
+        "2a04:1d46:6dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a05:4140:62::",
+        "2a05:4140:62:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a05:dfc1:6604::",
+        "2a05:dfc1:6604:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a05:dfc1:8c00::",
+        "2a05:dfc1:8c00:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a06:1281:5c::",
+        "2a06:1281:5c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a06:9801:267::",
+        "2a06:9801:267:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a06:9f81:5110::",
+        "2a06:9f81:5110:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a06:9f81:6107::",
+        "2a06:9f81:6107:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a06:de06:387::",
+        "2a06:de06:387:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a07:54c1:8906::",
+        "2a07:54c1:8906:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a07:d887:7800::",
+        "2a07:d887:78ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a09:4c0:8200::",
+        "2a09:4c0:82ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a09:3f00:390c::",
+        "2a09:3f00:390c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a09:3f00:3c0d::",
+        "2a09:3f00:3c0d:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:280:2730::",
+        "2a0a:280:2731:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:6040:fcf::",
+        "2a0a:6040:fcf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:6040:ff1::",
+        "2a0a:6040:ff1:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:6040:d730::",
+        "2a0a:6040:d73f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:6040:ea00::",
+        "2a0a:6040:ea00:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:6044:7779::",
+        "2a0a:6044:7779:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0a:d685:202::",
+        "2a0a:d685:2ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0b:4e07:1404::",
+        "2a0b:4e07:1404:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0b:4e07:14ea::",
+        "2a0b:4e07:14ea:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0b:4e07:14ff::",
+        "2a0b:4e07:14ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0b:4e07:5ba3::",
+        "2a0b:4e07:5ba3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0b:4e07:63f0::",
+        "2a0b:4e07:63f0:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0c:9a46:379::",
+        "2a0c:9a46:379:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0c:b641:211::",
+        "2a0c:b641:211:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0c:b641:21f::",
+        "2a0c:b641:21f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0c:b641:a7f::",
+        "2a0c:b641:a7f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0d:2684:79::",
+        "2a0d:2684:79:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0d:d940:d8::",
+        "2a0d:d940:df:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0d:d940:b100::",
+        "2a0d:d940:b1ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:4003:8770::",
+        "2a0e:4003:877f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:4007:3::",
+        "2a0e:4007:3:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:4007:18::",
+        "2a0e:4007:18:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:4007:29::",
+        "2a0e:4007:29:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:97c0:4b7a::",
+        "2a0e:97c0:4b7a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:aa07:e191::",
+        "2a0e:aa07:e191:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:aa07:e222::",
+        "2a0e:aa07:e222:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:b107:ac2::",
+        "2a0e:b107:ac2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:b107:d40::",
+        "2a0e:b107:d40:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:b107:d4f::",
+        "2a0e:b107:d4f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0e:b107:1a64::",
+        "2a0e:b107:1a64:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc5:670::",
+        "2a0f:1cc5:67f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc5:c10::",
+        "2a0f:1cc5:c10:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc5:1fcf::",
+        "2a0f:1cc5:1fcf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc5:2060::",
+        "2a0f:1cc5:206f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc5:3103::",
+        "2a0f:1cc5:3103:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:1cc6:bab9::",
+        "2a0f:1cc6:bab9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:5707:ffa4::",
+        "2a0f:5707:ffa4:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:6280:1005::",
+        "2a0f:6280:1005:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:6284:e::",
+        "2a0f:6284:e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:9400:6169::",
+        "2a0f:9400:6169:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:9400:7e15::",
+        "2a0f:9400:7e15:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:9403:810::",
+        "2a0f:9403:81f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:e401:110::",
+        "2a0f:e401:110:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a0f:e401:113::",
+        "2a0f:e401:113:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:500:5000::",
+        "2a10:500:50ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:24c0:8b14::",
+        "2a10:24c0:8b16:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:24c0:ac18::",
+        "2a10:24c0:ac1a:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:24c4:38c0::",
+        "2a10:24c4:38ef:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:24c4:78c0::",
+        "2a10:24c4:78ef:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a10:fa81:1878::",
+        "2a10:fa81:1878:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a11:f145::",
+        "2a11:f145:fff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:bec0:160::",
+        "2a12:bec0:160:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:bec0:1a7::",
+        "2a12:bec0:1a7:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:bec4:1110::",
+        "2a12:bec4:111f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:bec4:13f2::",
+        "2a12:bec4:13f2:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:bec4:1441::",
+        "2a12:bec4:1441:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:f381:6d00::",
+        "2a12:f381:6dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a12:f382:6d00::",
+        "2a12:f382:6dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:a5c3:d454::",
+        "2a13:a5c3:d457:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:a5c3:d640::",
+        "2a13:a5c3:d643:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:a5c7:15ee::",
+        "2a13:a5c7:15ee:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:a5c7:2105::",
+        "2a13:a5c7:2105:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:a5c7:24ff::",
+        "2a13:a5c7:24ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:b487:5003::",
+        "2a13:b487:5003:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a13:df85:befe::",
+        "2a13:df85:befe:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7c0:4d00::",
+        "2a14:7c0:4dff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:2d45:7800::",
+        "2a14:2d45:78ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:40::",
+        "2a14:67c1:4f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:7f::",
+        "2a14:67c1:7f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:a02f::",
+        "2a14:67c1:a02f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:a064::",
+        "2a14:67c1:a064:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:a101::",
+        "2a14:67c1:a101:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:b203::",
+        "2a14:67c1:b203:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:b5e0::",
+        "2a14:67c1:b5ef:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:c702::",
+        "2a14:67c1:c702:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:d3f8::",
+        "2a14:67c1:d3f8:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:d3fa::",
+        "2a14:67c1:d3fa:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:d3fc::",
+        "2a14:67c1:d3fc:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c1:d3fe::",
+        "2a14:67c1:d3fe:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:67c2:4400::",
+        "2a14:67c2:44ff:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7580:cf78::",
+        "2a14:7580:cf78:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7580:ff68::",
+        "2a14:7580:ff68:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7580:ff8c::",
+        "2a14:7580:ff8c:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7581:3002::",
+        "2a14:7581:3002:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7583:e0d9::",
+        "2a14:7583:e0d9:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7583:ef4f::",
+        "2a14:7583:ef4f:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7583:f701::",
+        "2a14:7583:f701:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:7dc0:52e::",
+        "2a14:7dc0:52e:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:c380:2c0::",
+        "2a14:c380:2cf:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ],
+      [
+        "2a14:c380:326::",
+        "2a14:c380:326:ffff:ffff:ffff:ffff:ffff",
+        "KP"
+      ]
+    ],
+    "codes" : [
+      "ZZ",
+      "AD",
+      "AE",
+      "AF",
+      "AG",
+      "AI",
+      "AL",
+      "AM",
+      "AO",
+      "AQ",
+      "AR",
+      "AS",
+      "AT",
+      "AU",
+      "AW",
+      "AX",
+      "AZ",
+      "BA",
+      "BB",
+      "BD",
+      "BE",
+      "BF",
+      "BG",
+      "BH",
+      "BI",
+      "BJ",
+      "BL",
+      "BM",
+      "BN",
+      "BO",
+      "BQ",
+      "BR",
+      "BS",
+      "BT",
+      "BV",
+      "BW",
+      "BY",
+      "BZ",
+      "CA",
+      "CC",
+      "CD",
+      "CF",
+      "CG",
+      "CH",
+      "CI",
+      "CK",
+      "CL",
+      "CM",
+      "CN",
+      "CO",
+      "CR",
+      "CU",
+      "CV",
+      "CW",
+      "CX",
+      "CY",
+      "CZ",
+      "DE",
+      "DJ",
+      "DK",
+      "DM",
+      "DO",
+      "DZ",
+      "EC",
+      "EE",
+      "EG",
+      "EH",
+      "ER",
+      "ES",
+      "ET",
+      "FI",
+      "FJ",
+      "FK",
+      "FM",
+      "FO",
+      "FR",
+      "GA",
+      "GB",
+      "GD",
+      "GE",
+      "GF",
+      "GG",
+      "GH",
+      "GI",
+      "GL",
+      "GM",
+      "GN",
+      "GP",
+      "GQ",
+      "GR",
+      "GS",
+      "GT",
+      "GU",
+      "GW",
+      "GY",
+      "HK",
+      "HM",
+      "HN",
+      "HR",
+      "HT",
+      "HU",
+      "ID",
+      "IE",
+      "IL",
+      "IM",
+      "IN",
+      "IO",
+      "IQ",
+      "IR",
+      "IS",
+      "IT",
+      "JE",
+      "JM",
+      "JO",
+      "JP",
+      "KE",
+      "KG",
+      "KH",
+      "KI",
+      "KM",
+      "KN",
+      "KP",
+      "KR",
+      "KW",
+      "KY",
+      "KZ",
+      "LA",
+      "LB",
+      "LC",
+      "LI",
+      "LK",
+      "LR",
+      "LS",
+      "LT",
+      "LU",
+      "LV",
+      "LY",
+      "MA",
+      "MC",
+      "MD",
+      "ME",
+      "MF",
+      "MG",
+      "MH",
+      "MK",
+      "ML",
+      "MM",
+      "MN",
+      "MO",
+      "MP",
+      "MQ",
+      "MR",
+      "MS",
+      "MT",
+      "MU",
+      "MV",
+      "MW",
+      "MX",
+      "MY",
+      "MZ",
+      "NA",
+      "NC",
+      "NE",
+      "NF",
+      "NG",
+      "NI",
+      "NL",
+      "NO",
+      "NP",
+      "NR",
+      "NU",
+      "NZ",
+      "OM",
+      "PA",
+      "PE",
+      "PF",
+      "PG",
+      "PH",
+      "PK",
+      "PL",
+      "PM",
+      "PN",
+      "PR",
+      "PS",
+      "PT",
+      "PW",
+      "PY",
+      "QA",
+      "RE",
+      "RO",
+      "RS",
+      "RU",
+      "RW",
+      "SA",
+      "SB",
+      "SC",
+      "SD",
+      "SE",
+      "SG",
+      "SH",
+      "SI",
+      "SJ",
+      "SK",
+      "SL",
+      "SM",
+      "SN",
+      "SO",
+      "SR",
+      "SS",
+      "ST",
+      "SV",
+      "SX",
+      "SY",
+      "SZ",
+      "TC",
+      "TD",
+      "TF",
+      "TG",
+      "TH",
+      "TJ",
+      "TK",
+      "TL",
+      "TM",
+      "TN",
+      "TO",
+      "TR",
+      "TT",
+      "TV",
+      "TW",
+      "TZ",
+      "UA",
+      "UG",
+      "UM",
+      "US",
+      "UY",
+      "UZ",
+      "VA",
+      "VC",
+      "VE",
+      "VG",
+      "VI",
+      "VN",
+      "VU",
+      "WF",
+      "WS",
+      "XK",
+      "YE",
+      "YT",
+      "ZA",
+      "ZM",
+      "ZW"
+    ],
+    "label" : "2026-12",
+    "lookups" : [
+      [
+        "1.1.1.1",
+        "AU"
+      ],
+      [
+        "8.8.8.8",
+        "US"
+      ],
+      [
+        "10.0.0.1",
+        ""
+      ],
+      [
+        "2001:4860:4860::8888",
+        "CA"
+      ],
+      [
+        "::ffff:8.8.4.4",
+        "US"
+      ]
+    ]
+  },
+  "profiles" : {
+    "direct" : {
+      "run.filesystem.mode" : "direct",
+      "run.guest.user" : "agent",
+      "run.network.mode" : "open"
+    },
+    "full-access" : {
+      "run.filesystem.mode" : "direct",
+      "run.guest.user" : "root",
+      "run.network.mode" : "open"
+    },
+    "open-network" : {
+      "run.changes.apply" : "manual",
+      "run.filesystem.mode" : "isolated",
+      "run.guest.user" : "agent",
+      "run.network.mode" : "open"
+    },
+    "strict" : {
+      "run.changes.apply" : "manual",
+      "run.filesystem.mode" : "isolated",
+      "run.guest.user" : "agent",
+      "run.network.mode" : "allowlist"
+    }
+  },
+  "protected" : [
+    [
+      "CLAUDE.md",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      "AGENTS.md",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".claude/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".codex/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".factory/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".mcp.json",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".cursor/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".vscode/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".idea/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".zed/**",
+      "agent and editor configuration",
+      false
+    ],
+    [
+      ".gitattributes",
+      "git and CI",
+      false
+    ],
+    [
+      ".gitmodules",
+      "git and CI",
+      false
+    ],
+    [
+      ".github/workflows/**",
+      "git and CI",
+      false
+    ],
+    [
+      ".gitlab-ci.yml",
+      "git and CI",
+      false
+    ],
+    [
+      ".circleci/**",
+      "git and CI",
+      false
+    ],
+    [
+      "Jenkinsfile",
+      "git and CI",
+      false
+    ],
+    [
+      ".buildkite/**",
+      "git and CI",
+      false
+    ],
+    [
+      ".husky/**",
+      "git and CI",
+      false
+    ],
+    [
+      ".pre-commit-config.yaml",
+      "git and CI",
+      false
+    ],
+    [
+      "lefthook.yml",
+      "git and CI",
+      false
+    ],
+    [
+      ".git/hooks/**",
+      "git and CI",
+      true
+    ],
+    [
+      ".git/config",
+      "git and CI",
+      true
+    ],
+    [
+      "package.json",
+      "build and run",
+      false
+    ],
+    [
+      "Makefile",
+      "build and run",
+      false
+    ],
+    [
+      "*.mk",
+      "build and run",
+      false
+    ],
+    [
+      "justfile",
+      "build and run",
+      false
+    ],
+    [
+      "Taskfile.yml",
+      "build and run",
+      false
+    ],
+    [
+      ".envrc",
+      "build and run",
+      false
+    ],
+    [
+      "setup.py",
+      "build and run",
+      false
+    ],
+    [
+      "pyproject.toml",
+      "build and run",
+      false
+    ],
+    [
+      "build.gradle*",
+      "build and run",
+      false
+    ],
+    [
+      "settings.gradle*",
+      "build and run",
+      false
+    ],
+    [
+      "Podfile",
+      "build and run",
+      false
+    ],
+    [
+      "Package.swift",
+      "build and run",
+      false
+    ],
+    [
+      "*.pbxproj",
+      "build and run",
+      false
+    ],
+    [
+      "*.xcscheme",
+      "build and run",
+      false
+    ],
+    [
+      "Dockerfile*",
+      "build and run",
+      false
+    ],
+    [
+      "docker-compose*.yml",
+      "build and run",
+      false
+    ],
+    [
+      "compose*.yml",
+      "build and run",
+      false
+    ],
+    [
+      "package-lock.json",
+      "dependency locks",
+      false
+    ],
+    [
+      "pnpm-lock.yaml",
+      "dependency locks",
+      false
+    ],
+    [
+      "yarn.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "bun.lock*",
+      "dependency locks",
+      false
+    ],
+    [
+      "Cargo.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "uv.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "poetry.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "Pipfile.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "Gemfile.lock",
+      "dependency locks",
+      false
+    ],
+    [
+      "go.sum",
+      "dependency locks",
+      false
+    ],
+    [
+      "Package.resolved",
+      "dependency locks",
+      false
+    ],
+    [
+      "Podfile.lock",
+      "dependency locks",
+      false
+    ]
+  ],
+  "trees" : [
+    {
+      "builtIn" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : true
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+              "maxBytes" : "20 MB",
+              "maxDeletionPercent" : 20,
+              "maxDeletions" : 50,
+              "maxFiles" : 200
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 7,
+              "installScripts" : false
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : true,
+          "pauseOnCanary" : true,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "3GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 1,
+            "macos" : 0
+          }
+        }
+      },
+      "physicalMemory" : 8589934592,
+      "v1" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : false
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 0,
+              "installScripts" : true
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : false,
+          "pauseOnCanary" : false,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "3GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 0,
+            "macos" : 0
+          }
+        }
+      }
+    },
+    {
+      "builtIn" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : true
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+              "maxBytes" : "20 MB",
+              "maxDeletionPercent" : 20,
+              "maxDeletions" : 50,
+              "maxFiles" : 200
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 7,
+              "installScripts" : false
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : true,
+          "pauseOnCanary" : true,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "6GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 1,
+            "macos" : 0
+          }
+        }
+      },
+      "physicalMemory" : 17179869184,
+      "v1" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : false
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 0,
+              "installScripts" : true
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : false,
+          "pauseOnCanary" : false,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "6GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 0,
+            "macos" : 0
+          }
+        }
+      }
+    },
+    {
+      "builtIn" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : true
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+              "maxBytes" : "20 MB",
+              "maxDeletionPercent" : 20,
+              "maxDeletions" : 50,
+              "maxFiles" : 200
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 7,
+              "installScripts" : false
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : true,
+          "pauseOnCanary" : true,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "12GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 1,
+            "macos" : 0
+          }
+        }
+      },
+      "physicalMemory" : 68719476736,
+      "v1" : {
+        "access" : {
+          "answers" : [
+            "once",
+            "session",
+            "project"
+          ],
+          "answerTimeoutSeconds" : 120,
+          "kinds" : [
+            "host",
+            "port",
+            "folder",
+            "root",
+            "ssh",
+            "path"
+          ]
+        },
+        "advanced" : {
+          "keepVM" : false,
+          "logLevel" : "info"
+        },
+        "agents" : {
+          "claude-code" : {
+            "enabled" : true
+          },
+          "codex" : {
+            "enabled" : true
+          },
+          "droid" : {
+            "enabled" : false
+          }
+        },
+        "app" : {
+          "banner" : true,
+          "launchAtLogin" : true,
+          "menuBarIcon" : true,
+          "terminalApp" : "terminal"
+        },
+        "desktop" : {
+          "idleMinutes" : 30
+        },
+        "features" : {
+          "browser" : true,
+          "containers" : true,
+          "contextFiles" : true,
+          "customImages" : true,
+          "desktopSSH" : true,
+          "memory" : true
+        },
+        "image" : {
+          "build" : {
+            "network" : {
+              "mode" : "allowlist"
+            }
+          },
+          "disk" : "100GB",
+          "os" : "linux",
+          "rosetta" : false
+        },
+        "images" : {
+          "autoRebuild" : true,
+          "concurrentBuilds" : 1,
+          "containerCacheLimitGiB" : 20,
+          "keepVersions" : 2,
+          "maxAgeDays" : 14,
+          "sessionIdleMinutes" : 120
+        },
+        "log" : {
+          "heartbeatSeconds" : 60,
+          "sealPolicy" : "hybrid"
+        },
+        "run" : {
+          "agent" : {
+            "importSettings" : false,
+            "skipPermissions" : true
+          },
+          "changes" : {
+            "apply" : "manual",
+            "limits" : {
+
+            },
+            "openReviewWindow" : true,
+            "protectedDefaults" : true,
+            "review" : "run-end"
+          },
+          "context" : {
+            "sift" : "off"
+          },
+          "filesystem" : {
+            "direct" : {
+              "snapshot" : true
+            },
+            "mode" : "isolated",
+            "syncFromMac" : true,
+            "vmLocal" : [
+              "node_modules",
+              ".venv",
+              "venv",
+              "target",
+              ".gradle",
+              "DerivedData",
+              "__pycache__",
+              ".pytest_cache"
+            ],
+            "volumes" : [
+
+            ]
+          },
+          "guest" : {
+            "user" : "agent"
+          },
+          "keepRunning" : false,
+          "network" : {
+            "allowPrivate" : [
+
+            ],
+            "blockAddresses" : [
+
+            ],
+            "blockCountries" : [
+              "KP"
+            ],
+            "deny" : [
+
+            ],
+            "mode" : "open",
+            "quic" : false,
+            "recordBodies" : true,
+            "registry" : {
+              "cooldownDays" : 0,
+              "installScripts" : true
+            },
+            "tlsPassthrough" : [
+
+            ]
+          },
+          "ports" : [
+
+          ],
+          "profile" : "open-network",
+          "restart" : "after-restart",
+          "vm" : {
+            "profile" : "standard"
+          }
+        },
+        "security" : {
+          "canaries" : false,
+          "pauseOnCanary" : false,
+          "terminalFilter" : true
+        },
+        "storage" : {
+          "bodyRetentionDays" : 30,
+          "keepRunsDays" : 0,
+          "root" : "~/Library/Application Support/Aviary",
+          "undoRetentionDays" : 30,
+          "workspaceRetentionDays" : 7
+        },
+        "vm" : {
+          "freeSpacePauseGB" : 2,
+          "freeSpaceStartGB" : 5,
+          "memoryBudgetPercent" : 75,
+          "profiles" : {
+            "large" : {
+              "cpus" : 8,
+              "memory" : "24GB"
+            },
+            "small" : {
+              "cpus" : 2,
+              "memory" : "4GB"
+            },
+            "standard" : {
+              "cpus" : 4,
+              "memory" : "12GB"
+            }
+          },
+          "standbyIdleSeconds" : 60,
+          "warm" : {
+            "linux" : 0,
+            "macos" : 0
+          }
+        }
+      }
+    }
+  ]
+}

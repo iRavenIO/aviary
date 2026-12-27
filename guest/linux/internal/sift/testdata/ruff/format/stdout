@@ -1,0 +1,253 @@
+unformatted: File would be reformatted
+  --> shop/m1.py:5:1
+   |
+4  |
+5  +
+6  | def price1(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket1:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m10.py:5:1
+   |
+4  |
+5  +
+6  | def price10(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket10:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m11.py:5:1
+   |
+4  |
+5  +
+6  | def price11(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket11:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m12.py:5:1
+   |
+4  |
+5  +
+6  | def price12(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket12:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m13.py:5:1
+   |
+4  |
+5  +
+6  | def price13(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket13:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m14.py:5:1
+   |
+4  |
+5  +
+6  | def price14(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket14:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m2.py:5:1
+   |
+4  |
+5  +
+6  | def price2(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket2:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m3.py:5:1
+   |
+4  |
+5  +
+6  | def price3(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket3:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m4.py:5:1
+   |
+4  |
+5  +
+6  | def price4(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket4:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m5.py:5:1
+   |
+4  |
+5  +
+6  | def price5(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket5:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m6.py:5:1
+   |
+4  |
+5  +
+6  | def price6(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket6:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m7.py:5:1
+   |
+4  |
+5  +
+6  | def price7(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket7:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m8.py:5:1
+   |
+4  |
+5  +
+6  | def price8(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket8:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+unformatted: File would be reformatted
+  --> shop/m9.py:5:1
+   |
+4  |
+5  +
+6  | def price9(items: List[int], tax) -> int:
+--------------------------------------------------------------------------------
+14 |
+15 +
+16 | class Basket9:
+17 |     def add(self, item: str) -> None:
+   -         self.items.append(item); print("a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default")
+18 +         self.items.append(item)
+19 +         print(
+20 +             "a very long line that goes on and on and on and on and on, far beyond every limit that a linter has by default"
+21 +         )
+   |
+
+14 files would be reformatted, 1 file already formatted

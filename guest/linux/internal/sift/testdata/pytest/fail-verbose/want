@@ -1,0 +1,65 @@
+[... 4 lines left out]
+collecting ... collected 206 items
+
+tests/test_broken.py::test_total_wrong FAILED                            [  0%]
+tests/test_broken.py::test_key_missing FAILED                            [  0%]
+tests/test_broken.py::test_needs_db ERROR                                [  1%]
+tests/test_broken.py::test_skipped SKIPPED (not on this platform)        [  1%]
+tests/test_broken.py::test_expected XFAIL                                [  2%]
+[... 201 lines left out]
+
+==================================== ERRORS ====================================
+_______________________ ERROR at setup of test_needs_db ________________________
+
+    @pytest.fixture
+    def db():
+>       raise RuntimeError("no database")
+E       RuntimeError: no database
+
+tests/test_broken.py:12: RuntimeError
+=================================== FAILURES ===================================
+_______________________________ test_total_wrong _______________________________
+
+    def test_total_wrong():
+        print("captured line from the test")
+        logging.getLogger("shop").warning("low stock")
+>       assert total([{"price": 2}, {"price": 3}]) == 6, "the total must be six"
+E       AssertionError: the total must be six
+E       assert 5 == 6
+E        +  where 5 = total([{'price': 2}, {'price': 3}])
+
+tests/test_broken.py:7: AssertionError
+----------------------------- Captured stdout call -----------------------------
+captured line from the test
+------------------------------ Captured log call -------------------------------
+WARNING  shop:test_broken.py:6 low stock
+_______________________________ test_key_missing _______________________________
+
+    def test_key_missing():
+>       total([{"cost": 1}])
+
+tests/test_broken.py:9: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_broken.py:3: in total
+    return sum(i["price"] for i in items)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0xe77d27d93d90>
+
+>   return sum(i["price"] for i in items)
+               ^^^^^^^^^^
+E   KeyError: 'price'
+
+tests/test_broken.py:3: KeyError
+=============================== warnings summary ===============================
+tests/test_broken.py::test_warns
+  /tmp/fx/pyf/tests/test_broken.py:18: DeprecationWarning: old call
+    def test_warns(): warnings.warn("old call", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_broken.py::test_total_wrong - AssertionError: the total mus...
+FAILED tests/test_broken.py::test_key_missing - KeyError: 'price'
+ERROR tests/test_broken.py::test_needs_db - RuntimeError: no database
+=== 2 failed, 201 passed, 1 skipped, 1 xfailed, 1 warning, 1 error in 0.10s ====

@@ -1,0 +1,47 @@
+{
+  "agent": {
+    "bare": false,
+    "env": {
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+      "DISABLE_AUTOUPDATER": "1",
+      "IS_SANDBOX": "1"
+    },
+    "name": "claude-code",
+    "permissionMode": "bypassPermissions",
+    "version": "2.1.332"
+  },
+  "benchmark": {
+    "dataset": "terminal-bench/terminal-bench-cpu",
+    "version": "4.1.0"
+  },
+  "harbor": "0.31.0",
+  "network": "public",
+  "place": {
+    "certificate": "the run's, mounted read-only",
+    "certificateVariables": [
+      "CURL_CA_BUNDLE",
+      "GIT_SSL_CAINFO",
+      "NODE_EXTRA_CA_CERTS",
+      "REQUESTS_CA_BUNDLE",
+      "SSL_CERT_FILE"
+    ],
+    "context": {
+      "sift": "smart"
+    },
+    "gateway": "open",
+    "kind": "aviary-run"
+  },
+  "repeats": {
+    "byHarbor": 0
+  },
+  "telemetry": "off",
+  "timeouts": {
+    "multiplier": 1.0
+  },
+  "vm": {
+    "containerRuntime": "the distribution's podman of the run image; its version is read at each start and must be equal on all sides",
+    "cpus": 8,
+    "memoryMiB": 12288,
+    "rosetta": true
+  }
+}

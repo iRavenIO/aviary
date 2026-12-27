@@ -1,0 +1,476 @@
+#cloud-config
+# Aviary base image base-fixture-1.
+# Codex 0.0.3, its linux arm64 musl binary.
+# Node.js 22.0.1 for linux-arm64.
+
+# No default user. uid 1000 belongs to agent. No sudo rights: root comes
+# only on request, through the sudo front below.
+users:
+  - name: agent
+    uid: 1000
+    shell: /bin/bash
+    lock_passwd: true
+
+bootcmd:
+  # A login prompt on hvc0 hangs up every other writer on the console.
+  - systemctl mask serial-getty@hvc0.service
+
+write_files:
+  # The kernel logs to hvc0, so a panic leaves a trace in the console log.
+  - path: /etc/default/grub.d/99-aviary-console.cfg
+    owner: root:root
+    permissions: '0644'
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="console=tty1 console=hvc0"
+  # The image id the guest sends in hello.
+  - path: /etc/aviary/image.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {"imageId": "base-fixture-1"}
+  # Git over SSH: a run has no known_hosts, and an agent cannot answer the question for a
+  # new host key. A changed key is still refused.
+  - path: /etc/ssh/ssh_config.d/50-aviary.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      StrictHostKeyChecking accept-new
+  - path: /etc/systemd/system/aviary-guest.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Fixture guest unit
+
+      [Service]
+      ExecStart=/usr/local/libexec/aviary-guest
+  - path: /usr/local/libexec/aviary-install-node
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs Node.js 22.0.1 from the official linux-arm64 tarball and checks its
+      # SHA-256 before anything is unpacked.
+      set -euo pipefail
+      url='https://node-fixture.example/node-fixture-linux-arm64.tar.xz'
+      want='abababababababababababababababababababababababababababababababab'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      # download <address> <file> fetches one pinned file. A broken transfer is tried again from the
+      # start, up to 4 times in all, and no try goes past 25 minutes after this script began (the host
+      # ends the step at 30). A transfer under 1 KB a second for a minute counts as broken. An HTTP
+      # error that is final, a refused certificate and a full disk are not tried again. The caller
+      # checks the SHA-256, and a wrong one is never tried again.
+      download() {
+        local limit=1500 try=1 left code status
+        while :; do
+          left=$((limit - SECONDS))
+          if [ "$left" -lt 1 ]; then
+            echo "${0##*/}: no time is left to download $1" >&2
+            return 28
+          fi
+          status=0
+          code=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+            --connect-timeout 30 --speed-limit 1024 --speed-time 60 --max-time "$left" \
+            --write-out '%{http_code}' --location --output "$2" "$1") || status=$?
+          if [ "$status" -eq 0 ]; then return 0; fi
+          rm -f "$2"
+          case "$status:$code" in
+            # Name lookup, connection, cut transfer, timeout, TLS handshake, empty answer, send,
+            # receive, HTTP/2 stream.
+            5:*|6:*|7:*|16:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*) ;;
+            22:408|22:429|22:500|22:502|22:503|22:504) ;;
+            *) return "$status" ;;
+          esac
+          if [ "$try" -ge 4 ] || [ $((SECONDS + try * 5)) -ge "$limit" ]; then return "$status"; fi
+          echo "${0##*/}: download try $try of 4 broke (curl exit $status); trying again" >&2
+          sleep $((try * 5))
+          try=$((try + 1))
+        done
+      }
+      download "$url" "$stage/node.tar"
+      got=$(sha256sum "$stage/node.tar" | cut -d ' ' -f 1)
+      if [ "$got" != "$want" ]; then
+        echo "aviary-install-node: the tarball's SHA-256 is $got, expected $want" >&2
+        exit 1
+      fi
+      install -d -o root -g root -m 0755 /opt/nodejs
+      tar -xf "$stage/node.tar" -C /opt/nodejs --strip-components=1 --no-same-owner
+      for bin in /opt/nodejs/bin/*; do
+        ln -sf "$bin" /usr/local/bin/
+      done
+      version=$(node --version)
+      if [ "$version" != 'v22.0.1' ]; then
+        echo "aviary-install-node: node reports $version, expected v22.0.1" >&2
+        exit 1
+      fi
+  # The agent browser (agent browser tasks). The host runs this script after the guest
+  # has the build CA, like the Node.js script.
+  - path: /usr/local/libexec/aviary-install-browser
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs Chrome for Testing 161.0.0.1 and chrome-devtools-mcp
+      # 1.0.0. Each download is checked against its SHA-256 before it is
+      # unpacked or installed. Makes user browser and its empty NSS database, which must exist
+      # before the browser first starts.
+      set -euo pipefail
+      zipurl='https://chromium-fixture.example/161.0.0.1/linux-arm64/chrome-linux-arm64.zip'
+      zipwant='efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef'
+      mcpurl='https://mcp-fixture.example/chrome-devtools-mcp-1.0.0.tgz'
+      mcpwant='1212121212121212121212121212121212121212121212121212121212121212'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      # download <address> <file> fetches one pinned file. A broken transfer is tried again from the
+      # start, up to 4 times in all, and no try goes past 25 minutes after this script began (the host
+      # ends the step at 30). A transfer under 1 KB a second for a minute counts as broken. An HTTP
+      # error that is final, a refused certificate and a full disk are not tried again. The caller
+      # checks the SHA-256, and a wrong one is never tried again.
+      download() {
+        local limit=1500 try=1 left code status
+        while :; do
+          left=$((limit - SECONDS))
+          if [ "$left" -lt 1 ]; then
+            echo "${0##*/}: no time is left to download $1" >&2
+            return 28
+          fi
+          status=0
+          code=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+            --connect-timeout 30 --speed-limit 1024 --speed-time 60 --max-time "$left" \
+            --write-out '%{http_code}' --location --output "$2" "$1") || status=$?
+          if [ "$status" -eq 0 ]; then return 0; fi
+          rm -f "$2"
+          case "$status:$code" in
+            # Name lookup, connection, cut transfer, timeout, TLS handshake, empty answer, send,
+            # receive, HTTP/2 stream.
+            5:*|6:*|7:*|16:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*) ;;
+            22:408|22:429|22:500|22:502|22:503|22:504) ;;
+            *) return "$status" ;;
+          esac
+          if [ "$try" -ge 4 ] || [ $((SECONDS + try * 5)) -ge "$limit" ]; then return "$status"; fi
+          echo "${0##*/}: download try $try of 4 broke (curl exit $status); trying again" >&2
+          sleep $((try * 5))
+          try=$((try + 1))
+        done
+      }
+      check() {
+        local got
+        got=$(sha256sum "$1" | cut -d ' ' -f 1)
+        if [ "$got" != "$2" ]; then
+          echo "aviary-install-browser: the SHA-256 of $1 is $got, expected $2" >&2
+          exit 1
+        fi
+      }
+      download "$zipurl" "$stage/chromium.zip"
+      check "$stage/chromium.zip" "$zipwant"
+      install -d -o root -g root -m 0755 /opt/aviary-browser
+      unzip -q "$stage/chromium.zip" -d /opt/aviary-browser
+      rm -rf /opt/aviary-browser/chromium
+      mv /opt/aviary-browser/chrome-linux-arm64 /opt/aviary-browser/chromium
+      chown -R root:root /opt/aviary-browser
+      test -x /opt/aviary-browser/chromium/chrome
+      download "$mcpurl" "$stage/chrome-devtools-mcp.tgz"
+      check "$stage/chrome-devtools-mcp.tgz" "$mcpwant"
+      npm install -g --ignore-scripts "$stage/chrome-devtools-mcp.tgz"
+      # The agent's MCP config names chrome-devtools-mcp bare, so it goes on PATH like node.
+      ln -sf /opt/nodejs/bin/chrome-devtools-mcp /usr/local/bin/chrome-devtools-mcp
+      test -x /usr/local/bin/chrome-devtools-mcp
+      if ! getent group browser >/dev/null; then groupadd --gid 1001 browser; fi
+      if ! id browser >/dev/null 2>&1; then
+        useradd --uid 1001 --gid browser --groups agent --home-dir /var/lib/aviary-browser \
+          --no-create-home --shell /usr/sbin/nologin browser
+      fi
+      install -d -o browser -g browser -m 0700 /var/lib/aviary-browser
+      install -d -o browser -g browser -m 0700 /var/lib/aviary-browser/.pki /var/lib/aviary-browser/.pki/nssdb
+      runuser -u browser -- env HOME=/var/lib/aviary-browser \
+        certutil -d sql:/var/lib/aviary-browser/.pki/nssdb -N --empty-password
+  # Ubuntu restricts user namespaces. This profile lets the browser's own sandbox work.
+  - path: /etc/apparmor.d/aviary-chrome
+    owner: root:root
+    permissions: '0644'
+    content: |
+      abi <abi/4.0>,
+      include <tunables/global>
+      profile aviary-chrome /opt/aviary-browser/chromium/chrome flags=(unconfined) {
+        userns,
+      }
+  # Managed policy: the gateway refuses encrypted client hellos.
+  - path: /etc/opt/chrome_for_testing/policies/managed/aviary.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {"EncryptedClientHelloEnabled": false}
+  - path: /usr/local/libexec/aviary-install-codex
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs two linux arm64 musl binaries of the pinned Codex release: codex and codex-code-mode-host, which codex starts for the scripts of its
+      # exec tool. Each tarball's SHA-256 is checked before tar reads it. A tarball must hold exactly
+      # one entry, a regular file with the pinned member name: a second entry, a folder or a link is
+      # refused. Only that member is extracted. Both are checked before either is installed, to
+      # /usr/local/bin, owned by root, so agent cannot change them. Only the pinned version installs.
+      set -euo pipefail
+      pinned='0.0.3'
+      if [ "$#" -ne 1 ] || [ "$1" != "$pinned" ]; then
+        echo "aviary-install-codex: expected version $pinned, got ${1:-none}" >&2
+        exit 2
+      fi
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      mkdir "$stage/out"
+      # download <address> <file> fetches one pinned file. A broken transfer is tried again from the
+      # start, up to 4 times in all, and no try goes past 25 minutes after this script began (the host
+      # ends the step at 30). A transfer under 1 KB a second for a minute counts as broken. An HTTP
+      # error that is final, a refused certificate and a full disk are not tried again. The caller
+      # checks the SHA-256, and a wrong one is never tried again.
+      download() {
+        local limit=1500 try=1 left code status
+        while :; do
+          left=$((limit - SECONDS))
+          if [ "$left" -lt 1 ]; then
+            echo "${0##*/}: no time is left to download $1" >&2
+            return 28
+          fi
+          status=0
+          code=$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+            --connect-timeout 30 --speed-limit 1024 --speed-time 60 --max-time "$left" \
+            --write-out '%{http_code}' --location --output "$2" "$1") || status=$?
+          if [ "$status" -eq 0 ]; then return 0; fi
+          rm -f "$2"
+          case "$status:$code" in
+            # Name lookup, connection, cut transfer, timeout, TLS handshake, empty answer, send,
+            # receive, HTTP/2 stream.
+            5:*|6:*|7:*|16:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*) ;;
+            22:408|22:429|22:500|22:502|22:503|22:504) ;;
+            *) return "$status" ;;
+          esac
+          if [ "$try" -ge 4 ] || [ $((SECONDS + try * 5)) -ge "$limit" ]; then return "$status"; fi
+          echo "${0##*/}: download try $try of 4 broke (curl exit $status); trying again" >&2
+          sleep $((try * 5))
+          try=$((try + 1))
+        done
+      }
+
+      # fetch <address> <SHA-256> <member> leaves the checked member in $stage/out.
+      fetch() {
+        url=$1
+        want=$2
+        member=$3
+        download "$url" "$stage/$member.tar.gz"
+        got=$(sha256sum "$stage/$member.tar.gz" | cut -d ' ' -f 1)
+        if [ "$got" != "$want" ]; then
+          echo "aviary-install-codex: the SHA-256 of $member.tar.gz is $got, expected $want" >&2
+          exit 1
+        fi
+        names=$(tar -tzf "$stage/$member.tar.gz")
+        if [ "$names" != "$member" ]; then
+          echo "aviary-install-codex: the tarball must hold only $member" >&2
+          exit 1
+        fi
+        entry=$(tar -tvzf "$stage/$member.tar.gz")
+        case "$entry" in
+          -*) ;;
+          *)
+            echo "aviary-install-codex: $member in the tarball is not a regular file" >&2
+            exit 1
+            ;;
+        esac
+        tar -xzf "$stage/$member.tar.gz" -C "$stage/out" --no-same-owner "$member"
+        if [ -L "$stage/out/$member" ] || [ ! -f "$stage/out/$member" ]; then
+          echo "aviary-install-codex: $member was not unpacked as a regular file" >&2
+          exit 1
+        fi
+      }
+
+      fetch 'https://codex-fixture.example/rust-v0.0.3/codex-fixture-member.tar.gz' 'efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef' 'codex-fixture-member'
+      fetch 'https://codex-fixture.example/rust-v0.0.3/codex-fixture-host.tar.gz' 'abababababababababababababababababababababababababababababababab' 'codex-fixture-host'
+      install -o root -g root -m 0755 "$stage/out/"'codex-fixture-member' '/usr/local/bin/codex'
+      install -o root -g root -m 0755 "$stage/out/"'codex-fixture-host' '/usr/local/bin/codex-code-mode-host'
+  - path: /usr/local/libexec/aviary-base-build
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # The base image build, run once by cloud-init.
+      # Every line goes to the console, which the host keeps as the build log.
+      # On success aviary-guest starts last and the host takes over over vsock.
+      # On a failure the VM powers off, so the build ends without a hello.
+      # How a failed base build is reported.
+      set -euo pipefail
+      step() { echo "aviary-base: $*"; }
+      failed() {
+        echo "aviary-base: failed at line $1 with exit code $2"
+        sync
+        systemctl poweroff --force
+      }
+      trap 'failed "$LINENO" "$?"' ERR
+      exec > /dev/hvc0 2>&1
+      export DEBIAN_FRONTEND=noninteractive
+
+      # No upgrade of the stock packages and no recommended packages.
+      step "packages"
+      apt-get update
+      apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2 openssh-client openssh-server libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libdrm2 libx11-xcb1 libxcb1 libxext6 libdbus-1-3 libexpat1 libglib2.0-0t64 libatspi2.0-0t64 fonts-liberation fonts-noto-color-emoji libnss3-tools
+
+      step "rootless containers"
+      # Rootless Podman for agent. useradd gave agent its subordinate ids; check them.
+      grep -q '^agent:' /etc/subuid
+      grep -q '^agent:' /etc/subgid
+      # Linger keeps agent's user manager running without a login, so its socket is there. The
+      # file is what `loginctl enable-linger agent` writes; logind does not run at this point.
+      install -d -o root -g root -m 0755 /var/lib/systemd/linger
+      install -o root -g root -m 0644 /dev/null /var/lib/systemd/linger/agent
+      test -f /usr/lib/systemd/user/podman.socket
+      install -d -o agent -g agent -m 0755 /home/agent/.config /home/agent/.config/systemd /home/agent/.config/systemd/user /home/agent/.config/systemd/user/sockets.target.wants
+      ln -sfn /usr/lib/systemd/user/podman.socket /home/agent/.config/systemd/user/sockets.target.wants/podman.socket
+      chown -h agent:agent /home/agent/.config/systemd/user/sockets.target.wants/podman.socket
+
+      # Node.js and the agent are not installed here. Their downloads are HTTPS, and the build
+      # gateway answers HTTPS with its own CA, which the host sends only once aviary-guest runs.
+      # The host runs the two install scripts as build steps after that.
+
+      step "kernel console"
+      update-grub
+
+      step "aviary-guest"
+      seed=$(mktemp -d)
+      mount -o ro /dev/disk/by-label/cidata "$seed"
+      install -o root -g root -m 0755 "$seed/aviary-guest" /usr/local/libexec/aviary-guest
+      umount "$seed"
+      rmdir "$seed"
+      systemctl daemon-reload
+      systemctl enable aviary-guest.service
+
+      step "removing packages"
+      apt-get purge -y snapd unattended-upgrades pollinate
+      apt-get autoremove -y --purge
+
+      # aviary-guest starts `sshd -i` itself per connection, so openssh-server
+      # stays installed but never runs as a service, and the image carries no host keys.
+      step "ssh gate"
+      systemctl mask ssh.service ssh.socket
+      rm -f /etc/ssh/ssh_host_*
+
+      step "apport"
+      systemctl mask apport.service
+      if [ -f /etc/default/apport ]; then
+        sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
+      fi
+
+      step "network for later boots"
+      # cloud-init wrote a netplan file that matches the MAC address of this build
+      # VM. A VM cloned from this image has another address and would configure no
+      # interface. This file matches the interface by name instead. It takes effect
+      # at the next boot; this boot keeps its network.
+      rm -f /etc/netplan/50-cloud-init.yaml
+      cat > /etc/netplan/60-aviary.yaml <<'NETPLAN'
+      network:
+        version: 2
+        ethernets:
+          aviary:
+            match:
+              name: "en*"
+            dhcp4: true
+            dhcp6: false
+      NETPLAN
+      chmod 0600 /etc/netplan/60-aviary.yaml
+
+      step "cloud-init off for later boots"
+      touch /etc/cloud/cloud-init.disabled
+
+      step "starting aviary-guest"
+      systemctl start --no-block aviary-guest.service
+  # The sudo front. It is ahead of /usr/bin in the agent's PATH. Without a grant it
+  # asks the person for root through aviary-request; the guest agent writes the grant.
+  - path: /usr/local/bin/sudo
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The sudo front of an Aviary run. With a session grant, or as
+      # root, it is the real sudo. Without one it asks the person for root for exactly this
+      # command: it sends the command as a list, the guest shows it shell-quoted and allows only
+      # that command line. When the command ends the front gives the grant back.
+      real=/usr/bin/sudo
+      request=/usr/local/bin/aviary-request
+      if [ "$#" -eq 0 ] || "$real" -n true 2>/dev/null; then
+        exec "$real" "$@"
+      fi
+      case "$1" in
+        -*)
+          echo "aviary: use plain \`sudo <command>\`; options need a session grant" >&2
+          exit 1
+          ;;
+      esac
+      # The program is looked up in PATH as a file, never as a shell word: `command -v true` names a
+      # builtin, which sudo cannot run, and `sudo true` is the command the messages below tell the
+      # person to use. Only absolute PATH entries count.
+      cmd=
+      case "$1" in
+        /*) [ -f "$1" ] && [ -x "$1" ] && cmd=$1 ;;
+        */*) ;;
+        *)
+          oldifs=$IFS
+          IFS=:
+          for dir in $PATH; do
+            case "$dir" in
+              /*) [ -f "$dir/$1" ] && [ -x "$dir/$1" ] && { cmd=$dir/$1; break; } ;;
+            esac
+          done
+          IFS=$oldifs
+          ;;
+      esac
+      if [ -z "$cmd" ]; then
+        echo "aviary: $1: no such program" >&2
+        exit 127
+      fi
+      shift
+      # A rule for one command cannot name these words exactly; the guest refuses them too.
+      for word in "$@"; do
+        case "$word" in
+          '' | *[[:space:]]* | *\\* | *\"* | *\** | *\?* | *\[* | *\]*)
+            echo "aviary: this command can't be allowed once: a word is empty or holds a space, quote, backslash or * ? [ ]." >&2
+            echo "aviary: run \`sudo true\` and choose Allow for this session, then run it again." >&2
+            exit 1
+            ;;
+        esac
+      done
+      if ! "$request" root -- "$cmd" "$@" >/dev/null; then
+        echo "aviary: root was not allowed" >&2
+        exit 1
+      fi
+      status=0
+      "$real" -n "$cmd" "$@" || status=$?
+      "$request" root-release -- "$cmd" "$@" >/dev/null 2>&1 || true
+      exit "$status"
+  # Containers in the run. Pulls from Docker
+  # Hub go to the Mac's registry cache first. Podman falls back to docker.io when the mirror
+  # does not answer, so a run without the cache still pulls.
+  - path: /etc/containers/registries.conf.d/50-aviary-mirror.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      unqualified-search-registries = ["docker.io"]
+      [[registry]]
+      prefix = "docker.io"
+      location = "docker.io"
+      [[registry.mirror]]
+      location = "registry.aviary.internal"
+      insecure = true
+  # The agent's rootless Podman socket, for `docker` and Compose. uid 1000 is agent's
+  # uid, set in users above. Login shells read this file.
+  - path: /etc/profile.d/aviary-containers.sh
+    owner: root:root
+    permissions: '0644'
+    content: |
+      if [ "$(id -u)" = 1000 ]; then
+        export XDG_RUNTIME_DIR=/run/user/1000
+        export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock
+      fi
+
+runcmd:
+  - [/usr/local/libexec/aviary-base-build]
+
+

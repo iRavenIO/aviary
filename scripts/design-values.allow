@@ -1,0 +1,4 @@
+# What scripts/check-design-values.py still allows, one line per file: the count, the list (`raw`: a raw
+# value in a view, `old`: a value of the look before the iRaven design), the path.
+# This file only shrinks: the script checks it, and lowers it with --shrink.
+# packaging/dmg goes

@@ -1,0 +1,227 @@
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Makefile looks for Go where Homebrew puts it.
+  GO: go
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  go-linux:
+    name: Go, build files and chart (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      - name: Test the Go modules that build on Linux
+        env:
+          GOFLAGS: -v
+        run: |
+          make test-go GO_MODULES=guest/linux > "$RUNNER_TEMP/go.log" 2>&1 || { cat "$RUNNER_TEMP/go.log"; exit 1; }
+          grep -E '^(ok|FAIL)' "$RUNNER_TEMP/go.log" || true
+          echo "Skipped by the tests themselves:"
+          grep -B2 -e '--- SKIP' "$RUNNER_TEMP/go.log" || echo "nothing"
+      - name: Lint Go
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+          PATH="$(go env GOPATH)/bin:$PATH" make lint-go GO_MODULES=guest/linux
+      # After the tests: one of these builds with the module proxy off, from the modules fetched above.
+      - name: Test the build files
+        run: make test-build-files
+      - name: Lint the chart
+        run: helm lint chart
+      - name: What this job left out
+        run: |
+          {
+            echo "Left out here:"
+            echo "- gateway, imagebuilder, helpers/av-diff: macOS programs, tested in the job 'Go (macOS)'"
+            echo "- tests against a Kubernetes API server: they run in the job 'Go (macOS)'"
+            echo "- comparisons with the Swift program: they run in the job 'Swift'"
+            echo "- tests that need a real cluster (go/together, variables not set)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  go-macos:
+    name: Go (macOS)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      - name: Test the macOS modules, and those with macOS code
+        env:
+          GOFLAGS: -v
+        run: |
+          make test-go GO_MODULES='gateway imagebuilder helpers/av-diff' GO_ALONE='go/client go/together' \
+            > "$RUNNER_TEMP/go.log" 2>&1 || { cat "$RUNNER_TEMP/go.log"; exit 1; }
+          grep -E '^(ok|FAIL)' "$RUNNER_TEMP/go.log" || true
+          echo "Skipped by the tests themselves:"
+          grep -B2 -e '--- SKIP' "$RUNNER_TEMP/go.log" || echo "nothing"
+      - name: Lint the macOS modules
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+          PATH="$(go env GOPATH)/bin:$PATH" make lint-go GO_MODULES='gateway imagebuilder helpers/av-diff' GO_ALONE=
+      - name: Test against a Kubernetes API server on the runner
+        run: |
+          make envtest
+          make test-api
+      - name: What this job left out
+        run: |
+          {
+            echo "Left out here:"
+            echo "- tests that boot a virtual machine (make test-integration): the runner cannot"
+            echo "- the sandbox checks in tests/security/sandbox-*.sh: run them on a Mac before a release"
+            echo "- fuzzing (make m1-fuzz)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  swift:
+    name: Swift build and package tests
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      # Some package tests start these programs, and are skipped without them.
+      - name: Build the Go programs
+        run: make build-go
+      - name: Build
+        run: swift build
+      - name: Test
+        run: |
+          export AV_REMOTE="$PWD/.build/go/av-remote"
+          swift test > "$RUNNER_TEMP/swift.log" 2>&1 || { cat "$RUNNER_TEMP/swift.log"; exit 1; }
+          tail -n 20 "$RUNNER_TEMP/swift.log"
+          echo "Skipped by the tests themselves:"
+          # Swift Testing marks a skipped test with an arrow, XCTest says it of the test case.
+          grep -E '^➜ |^Test Case .* skipped' "$RUNNER_TEMP/swift.log" || echo "nothing"
+      - name: Check the generated files, the vectors and the command reference
+        run: make schemas vectors cli-reference-check
+      - name: Compare the Go record code with the Swift program
+        run: |
+          AVIARY_VERIFY_PROGRAM="$(swift build --show-bin-path)/aviary"
+          export AVIARY_VERIFY_PROGRAM
+          for module in go/record go/recordsqlite; do
+            (cd "$module" && GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 go test -count=1 ./...)
+          done
+      - name: What this job left out
+        run: |
+          {
+            echo "Left out here:"
+            echo "- Keychain round trips (AVIARY_KEYCHAIN_TESTS, AVIARY_KEYCHAIN_ROUND_TRIP not set): they need a person's Keychain"
+            echo "- timing measurements (AVIARY_MEASURE not set)"
+            echo "- Rosetta tests, when the runner has no Rosetta"
+            echo "- tests that boot a virtual machine (make test-integration): the runner cannot"
+            echo "- the check of release builds for network attachments (make check-release-network)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  app:
+    name: App build and view tests
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      - name: Get XcodeGen
+        run: scripts/ci-xcodegen.sh "$RUNNER_TEMP/xcodegen" >> "$GITHUB_PATH"
+      - name: Build the app and run the Xcode tests
+        run: make test-xcode
+      - name: What this job left out
+        run: |
+          {
+            echo "Left out here:"
+            echo "- the map's city file (make geo-data): views show countries"
+            echo "- nobody looks at the pictures that the view tests draw"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    name: Lint (Swift format, READMEs, names, design values)
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      # The same swift-format as the sources are formatted with.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint-swift lint-readmes lint-agent-names lint-design-values
+
+  # The whole way to a disk image without any secret, so that a change that breaks it shows before
+  # a tag. The image is signed ad hoc and not notarised: a Mac refuses to open it as downloaded.
+  disk-image:
+    name: Disk image (unsigned)
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      - name: Get XcodeGen
+        run: scripts/ci-xcodegen.sh "$RUNNER_TEMP/xcodegen" >> "$GITHUB_PATH"
+      - name: Get the city file of the map
+        run: make geo-data
+      - name: Build the app
+        run: make app
+      - name: Make the disk image
+        env:
+          # "-" signs ad hoc.
+          APPLE_SIGNING_IDENTITY: '-'
+        run: |
+          log="$RUNNER_TEMP/dmg.log"
+          if ! scripts/make-dmg.sh > "$log" 2>&1; then cat "$log"; exit 1; fi
+          tail -n 20 "$log"
+          if grep -q "keeps Finder's plain window" "$log"; then
+            echo "::warning::The disk image has Finder's plain window, not the designed one."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Aviary-unsigned-disk-image
+          path: .build/installer/premium/*.dmg
+          if-no-files-found: error
+          retention-days: 5

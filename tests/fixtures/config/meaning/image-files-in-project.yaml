@@ -1,0 +1,19 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  files:
+    - from: ~/Projects/web-app/scripts/setup.sh
+      to: /usr/local/bin/setup.sh
+    - from: /Users/test/Projects/api/../api/cert.pem
+      to: /etc/cert.pem
+    - from: ~/.aviary/projects/web-app-91c2e0/install.sh
+      to: /usr/local/bin/install.sh
+    - from: /Users/test/Projects/api-tools/run.sh
+      to: /usr/local/bin/run.sh
+# image.files.from inside the file's own project and inside another known project.
+# expect: 9:13 image.files[0].from
+# expect: 11:13 image.files[1].from

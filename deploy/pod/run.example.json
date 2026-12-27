@@ -1,0 +1,57 @@
+{
+  "run": {
+    "id": "run_01K7ZC4Q8R2M5T9V3X6Y0B1D2E",
+    "state": "preparing",
+    "state_since": "2026-12-24T09:59:50.000Z",
+    "created_at": "2026-12-24T09:59:50.000Z",
+    "created_by": { "kind": "key", "id": "system:serviceaccount:ci:build", "vouched_by": "cluster" },
+    "program": { "kind": "command", "argv": ["curl", "-sS", "https://example.com"] },
+    "interaction": "none",
+    "life": "task",
+    "level": "vm",
+    "max_minutes": null
+  },
+  "request": {
+    "program": { "kind": "command", "argv": ["curl", "-sS", "https://example.com"] },
+    "interaction": "none",
+    "life": "task",
+    "level": "vm",
+    "settings": { "run.maxMinutes": 10, "run.network.mode": "allowlist", "run.network.allow": ["example.com"] }
+  },
+  "link": {
+    "listen": "pod-ip:7443",
+    "certificate": "/etc/aviary/tls.crt",
+    "key": "/etc/aviary/tls.key",
+    "guest": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "session": { "listen": "pod-ip:8443" },
+  "helpers": { "folder": "/pairs", "users": { "netstack": 10001, "proxy": 10002, "injector": 10003 } },
+  "mac": "02:a7:1c:00:00:01",
+  "walls": {
+    "listen": ["pod-ip:7444"],
+    "canary": "pod-ip:7446",
+    "others": [
+      { "name": "system", "address": "10.42.0.9:7444", "confirmed_at": "2026-12-24T09:59:30Z" },
+      { "name": "api-server", "address": "10.43.0.1:443", "confirmed_at": "2026-12-24T09:59:30Z", "endpoints": ["192.0.2.12:6443"] },
+      { "name": "internet", "address": "1.1.1.1:443", "confirmed_at": "2026-12-24T09:59:30Z" }
+    ],
+    "nodes": [
+      { "name": "node-a", "address": "192.0.2.10:10250", "confirmed_at": "2026-12-24T09:59:30Z" },
+      { "name": "node-b", "address": "192.0.2.11:10250", "confirmed_at": "2026-12-24T09:59:30Z" }
+    ],
+    "reports": "pod-ip:7445",
+    "probe": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "every_seconds": 10
+  },
+  "core": { "address": "10.42.0.8:8445", "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000" },
+  "blocked": ["10.42.0.0/16", "10.43.0.0/16", "192.0.2.0/24"],
+  "isolation": {
+    "runtime_class": "kata-qemu-runtime-rs",
+    "nodes": [{ "name": "node-1", "addresses": ["192.0.2.7"], "kernel": "6.8.0-1000-generic", "boot_id": "00000000-0000-4000-8000-000000000001", "may_run": true }]
+  },
+  "folder": "/var/lib/aviary/run",
+  "log_bytes": 268435456,
+  "output_bytes": 4194304,
+  "volume_bytes": 1073741824,
+  "most_minutes": 1440
+}

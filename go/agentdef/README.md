@@ -1,0 +1,44 @@
+# agentdef
+
+The Go types of an agent definition: the JSON file that tells Aviary how a coding agent is installed,
+started and signed in. The Mac's daemon reads the same files with Swift types from the same schema.
+
+## What is here
+
+| File | Content |
+|---|---|
+| `definition_gen.go` | The types, generated from [`agent-definition-v1.schema.json`](../../schemas/agent-definition-v1.schema.json) |
+| `agentdef.go` | `Read`: one definition |
+| `check.go` | What `Read` refuses: the checks of the schema, on the JSON as it is written |
+| `agentdef_test.go` | The shipped definitions are read and written again without a loss; faults are refused |
+
+## How to use it
+
+```go
+definition, err := agentdef.Read(data)
+if err != nil {
+	return err
+}
+fmt.Println(definition.Name, definition.Launch.Argv)
+```
+
+`Launch` and every other object that a file may leave out is a pointer.
+
+## Depends on / used by
+
+- Standard library only.
+- The definitions are in [`apps/Aviary/Resources/agents/`](../../apps/Aviary/Resources/agents/README.md).
+- No program uses it yet. The start of a run on a cluster will.
+
+## Rules here
+
+- Never edit `definition_gen.go`. Change the schema, then run `make schemas-write`.
+- `Read` refuses what the schema refuses. The rules between keys are checked by the daemon.
+- No error holds a value of the file: a secret may have been put in the wrong place.
+
+## Tests
+
+```sh
+cd go/agentdef && GOWORK=off go test ./...
+make schemas   # fails when the types are not what the schema gives
+```

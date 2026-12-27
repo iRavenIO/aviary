@@ -1,0 +1,16 @@
+{
+  "name": "go-test",
+  "family": "tests",
+  "match": [{ "program": "go", "sub": "test" }],
+  "off": ["-json", "--json", "-list", "-n", "-x", "-c"],
+  "blocksOff": ["-run", "--run", "-test.run"],
+  "dropBlocks": [{
+    "start": "^=== RUN ",
+    "end": "^\\s*--- (PASS|FAIL|SKIP|BENCH): ",
+    "passed": "^\\s*--- PASS: ",
+    "unless": "\\bFAIL\\b|^panic:|DATA RACE",
+    "never": "^=== (PAUSE|CONT|NAME) "
+  }],
+  "dropLines": ["^=== PAUSE ", "^\\s*--- PASS: "],
+  "always": ["^(ok|FAIL)\\b"]
+}

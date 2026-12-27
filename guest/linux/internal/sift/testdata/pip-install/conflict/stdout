@@ -1,0 +1,22 @@
+Collecting flask==2.0.0
+  Downloading Flask-2.0.0-py3-none-any.whl.metadata (3.8 kB)
+Collecting werkzeug==3.0.0
+  Downloading werkzeug-3.0.0-py3-none-any.whl.metadata (4.1 kB)
+Requirement already satisfied: Jinja2>=3.0 in ./v2/lib/python3.12/site-packages (from flask==2.0.0) (3.1.6)
+Requirement already satisfied: itsdangerous>=2.0 in ./v2/lib/python3.12/site-packages (from flask==2.0.0) (2.2.0)
+Requirement already satisfied: click>=7.1.2 in ./v2/lib/python3.12/site-packages (from flask==2.0.0) (8.5.1)
+Requirement already satisfied: MarkupSafe>=2.1.1 in ./v2/lib/python3.12/site-packages (from werkzeug==3.0.0) (3.0.4)
+Downloading Flask-2.0.0-py3-none-any.whl (93 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 93.2/93.2 kB 4.3 MB/s eta 0:00:00
+Downloading werkzeug-3.0.0-py3-none-any.whl (226 kB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 226.6/226.6 kB 6.1 MB/s eta 0:00:00
+Installing collected packages: werkzeug, flask
+  Attempting uninstall: werkzeug
+    Found existing installation: Werkzeug 3.1.9
+    Uninstalling Werkzeug-3.1.9:
+      Successfully uninstalled Werkzeug-3.1.9
+  Attempting uninstall: flask
+    Found existing installation: Flask 3.1.3
+    Uninstalling Flask-3.1.3:
+      Successfully uninstalled Flask-3.1.3
+Successfully installed flask-2.0.0 werkzeug-3.0.0

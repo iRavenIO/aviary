@@ -1,0 +1,9 @@
+{
+  "name": "ls",
+  "family": "files",
+  "match": [{ "program": "ls" }],
+  "shortClusters": true,
+  "need": ["-R", "--recursive"],
+  "off": ["--zero", "--help"],
+  "keepPerBlock": 20
+}

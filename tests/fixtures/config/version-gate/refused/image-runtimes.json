@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "web-app-91c2e0",
+    "name": "web-app",
+    "path": "/Users/example/Projects/web-app"
+  },
+  "image": {
+    "runtimes": {
+      "node": "22.11.0"
+    }
+  }
+}
