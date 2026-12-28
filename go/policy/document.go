@@ -23,6 +23,9 @@ type Policy struct {
 	warnings []Fault
 	// layers has the policies that Merge made this one of.
 	layers []Layer
+	// leftOut has the keys of a merged policy whose presets were all outside a limit. The fold gives
+	// each the first allowed value when no level gave it one.
+	leftOut [][]string
 }
 
 type state uint8
@@ -368,7 +371,7 @@ func (m *meaning) values(limit Limit, path Path, at spot) {
 	}
 	// Each value fits the key. It can still be that this version runs with none of them.
 	for _, v := range asked {
-		if len(unusable(withValue(Value{}, limit.names, v))) == 0 {
+		if len(unusable(withValue(Value{}, limit.names, v, limit))) == 0 {
 			return
 		}
 	}

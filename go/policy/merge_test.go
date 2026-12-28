@@ -17,6 +17,8 @@ type mergeFile struct {
 			Policy *string `json:"policy"`
 			Sent   bool    `json:"sent"`
 		} `json:"layers"`
+		// Tree, where a case has one, is what a fold of the merged policy gives with no level.
+		Tree json.RawMessage `json:"tree"`
 	} `json:"cases"`
 	// Orders has for each key with an order two values, and which one is stricter.
 	Orders []struct {
@@ -64,8 +66,8 @@ func mergeAnswer(t *testing.T, p *Policy, err error) answerMap {
 func TestMergeVectors(t *testing.T) {
 	var file mergeFile
 	readVector(t, "merge/merge.json", &file)
-	if len(file.Cases) != 54 {
-		t.Errorf("%d cases; this test knows 54", len(file.Cases))
+	if len(file.Cases) != 57 {
+		t.Errorf("%d cases; this test knows 57", len(file.Cases))
 	}
 	for _, c := range file.Cases {
 		t.Run(c.Name, func(t *testing.T) {
@@ -75,6 +77,13 @@ func TestMergeVectors(t *testing.T) {
 			}
 			p, err := MergeLayers(layers...)
 			same(t, mergeAnswer(t, p, err), c.Answer)
+			if c.Tree != nil {
+				f, err := Fold(p, Input{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				same(t, f.Tree, c.Tree)
+			}
 			// Whether the policies hold together does not hang on the order of the layers.
 			slices.Reverse(layers)
 			if _, turned := MergeLayers(layers...); (err == nil) != (turned == nil) {

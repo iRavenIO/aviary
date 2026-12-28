@@ -7,11 +7,12 @@ Several policies for one run, with the known outcome. The rules are in
 
 | File | Holds |
 |---|---|
-| `merge.json` | `cases`: 54 merges. `orders`: for each key with an order, two values and which one is stricter |
+| `merge.json` | `cases`: 57 merges. `orders`: for each key with an order, two values and which one is stricter |
 
 | Member of a case | Content |
 |---|---|
 | `layers` | The policies, the strongest first: `source`, `policy` (the text of the file; without it there is none) and `sent` (`true` when the client of the run sent it) |
+| `tree` | In some cases: what a fold of the merged policy gives when no level sets anything |
 | `answer` | The merged `force`, `defaults` and `allow`, and the keys of the `warnings`; or `refused` with each `key` and the two sources |
 
 `refused` is sorted by key. A conflict of two limits has the key below `allow`, such as

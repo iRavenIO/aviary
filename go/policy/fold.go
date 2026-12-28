@@ -123,7 +123,7 @@ func Fold(p *Policy, in Input) (Folded, error) {
 			return out, nil
 		}
 		for _, m := range missing {
-			defaults = withValue(defaults, m.names, m.value)
+			defaults = withValue(defaults, m.names, m.value, m.limit)
 		}
 	}
 }
@@ -131,12 +131,13 @@ func Fold(p *Policy, in Input) (Folded, error) {
 type missing struct {
 	names []string
 	value Value
+	limit Limit
 }
 
-// withValue gives settings with one more value. One that is there stays.
-func withValue(settings Value, names []string, value Value) Value {
+// withValue gives settings with one more value. One that is there stays, unless the limit refuses it.
+func withValue(settings Value, names []string, value Value, limit Limit) Value {
 	if len(names) == 0 {
-		if settings.kind == Absent {
+		if settings.kind == Absent || !limit.Allows(settings) {
 			return value
 		}
 		return settings
@@ -153,7 +154,7 @@ func withValue(settings Value, names []string, value Value) Value {
 		at = len(members)
 		members = append(members, Member{Name: names[0]})
 	}
-	members[at].Value = withValue(members[at].Value, names[1:], value)
+	members[at].Value = withValue(members[at].Value, names[1:], value, limit)
 	return mapOf(members...).at(settings.Line())
 }
 
@@ -192,15 +193,25 @@ func foldOnce(p *Policy, defaults Value, in Input) (Folded, []missing) {
 	out.Refused = f.refused
 	var gone []missing
 	seen := map[string]bool{}
-	for _, l := range f.limited {
+	limited := f.limited
+	if p.state == valid {
+		for _, names := range p.leftOut {
+			if limit, ok := p.limits.find(names); ok {
+				limited = append(limited, limitedKey{names, limit})
+			}
+		}
+	}
+	for _, l := range limited {
 		value, ok := l.limit.first()
 		if key := joined(l.names); ok && !seen[key] && out.Tree.under(l.names...).kind == Absent {
 			seen[key] = true
 			// The key stays empty when a round before gave it the value already, which a lower level then
-			// left no place for, or when the defaults have a value above it that is no map.
-			had := defaults.under(l.names...).kind != Absent
-			if !had && withValue(defaults, l.names, value).under(l.names...).kind != Absent {
-				gone = append(gone, missing{l.names, value})
+			// left no place for, or when the defaults have a value above it that is no map. A preset that
+			// the limit refuses gives way to the value.
+			had := defaults.under(l.names...)
+			replaces := had.kind == Absent || !l.limit.Allows(had) && !had.Equal(value)
+			if replaces && withValue(defaults, l.names, value, l.limit).under(l.names...).Equal(value) {
+				gone = append(gone, missing{l.names, value, l.limit})
 			}
 		}
 	}

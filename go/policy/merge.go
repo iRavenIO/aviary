@@ -91,7 +91,7 @@ func MergeLayers(layers ...Layer) (*Policy, error) {
 	p := &Policy{state: valid, id: strings.Join(ids, ", "), layers: kept}
 	p.force = m.force()
 	m.limit(&p.limits)
-	p.defaults = m.presets()
+	p.defaults, p.leftOut = m.presets()
 	if len(m.conflicts) > 0 {
 		return nil, &ConflictError{Conflicts: m.conflicts}
 	}
@@ -174,7 +174,8 @@ func (m *merger) conflict(at Path, a, b int, reason string) {
 
 // collect gives the keys that the layers set in a section. A profile stands there with the keys it sets
 // too, but for the ones that its document writes beside it. Each variable of run.env is a key.
-func (m *merger) collect(section func(*Policy) Value) []*claims {
+// expands says whether a profile brings its keys; nil means every one does.
+func (m *merger) collect(section func(*Policy) Value, expands func(layer int, profile Value) bool) []*claims {
 	var order []*claims
 	found := map[string]*claims{}
 	for i, l := range m.layers {
@@ -200,8 +201,9 @@ func (m *merger) collect(section func(*Policy) Value) []*claims {
 				add(written{names: names, table: w.table, value: variable.Value})
 			}
 		}
-		name, _ := settings.under("run", "profile").Text()
-		if given, known := profileOf(name); known {
+		profile := settings.under("run", "profile")
+		name, _ := profile.Text()
+		if given, known := profileOf(name); known && (expands == nil || expands(i, profile)) {
 			for _, w := range reader.keys(given.settings(0), "") {
 				if settings.under(w.names...).kind == Absent {
 					add(w)
@@ -285,11 +287,25 @@ func (m *merger) outside(c *claims, v Value) (layer int, limit Limit, broken boo
 	return 0, Limit{}, false
 }
 
+// presetOutside gives the first layer whose limit a preset breaks. A preset is no rule of its
+// document, so the document's own limit holds for it as well, as the fold holds it for one document
+// alone: a set or a range that is written there. The entries of a list are left to the fold.
+func (m *merger) presetOutside(own int, names []string, v Value) (layer int, limit Limit, broken bool) {
+	one := claims{written: written{names: names}, by: []int{own}}
+	if layer, limit, broken = m.outside(&one, v); broken {
+		return layer, limit, true
+	}
+	if limit, ok := m.layers[own].Policy.limits.find(names); ok && limit.form != formPatterns && !limit.Allows(v) {
+		return own, limit, true
+	}
+	return 0, Limit{}, false
+}
+
 // force merges the forced values.
 func (m *merger) force() Value {
 	m.forced = map[string]*claims{}
 	top := &slot{}
-	for _, c := range m.collect((*Policy).Force) {
+	for _, c := range m.collect((*Policy).Force, nil) {
 		v, between, ok := c.strictest()
 		if !ok {
 			m.conflict(c.path(), between[0], between[1], "both force the key, the values differ, and none of them is known to be stricter")
@@ -457,17 +473,23 @@ func common(names []string, a, b Limit) (Limit, bool) {
 	return valueLimit(names, values), true
 }
 
-// presets merges the defaults. A preset is no rule, so a conflict takes it out and is told.
-func (m *merger) presets() Value {
+// presets merges the defaults. A preset is no rule, so a conflict takes it out and is told. It also
+// gives the keys that lost every preset to a limit.
+func (m *merger) presets() (Value, [][]string) {
+	var leftOut [][]string
 	top := &slot{}
 	warn := func(c *claims, reason string) {
 		m.warnings = append(m.warnings, Fault{Path: KeyPath("defaults").join(c.path()), Reason: reason})
 	}
-	for _, c := range m.collect((*Policy).Defaults) {
+	// A profile that is outside a limit sets nothing, in the fold and here.
+	expands := func(layer int, profile Value) bool {
+		_, _, broken := m.presetOutside(layer, []string{"run", "profile"}, profile)
+		return !broken
+	}
+	for _, c := range m.collect((*Policy).Defaults, expands) {
 		left := claims{written: c.written}
 		for i, v := range c.values {
-			one := claims{written: c.written, by: c.by[i : i+1]}
-			if layer, limit, broken := m.outside(&one, v); broken {
+			if layer, limit, broken := m.presetOutside(c.by[i], c.names, v); broken {
 				warn(c, fmt.Sprintf("the preset %s of %s is left out: it is outside the limit of %s; %s",
 					v.shown(), m.layers[c.by[i]].name(), m.layers[layer].name(), limit.String()))
 				continue
@@ -475,6 +497,7 @@ func (m *merger) presets() Value {
 			left.by, left.values = append(left.by, c.by[i]), append(left.values, v)
 		}
 		if len(left.by) == 0 {
+			leftOut = append(leftOut, c.names)
 			continue
 		}
 		v, _, ok := left.strictest()
@@ -485,5 +508,5 @@ func (m *merger) presets() Value {
 		top.put(c.names, v)
 	}
 	defaults, _ := top.finish(Path{}, nil)
-	return defaults
+	return defaults, leftOut
 }

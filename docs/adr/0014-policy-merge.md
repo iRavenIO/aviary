@@ -61,7 +61,8 @@ chosen in silence: a refusal names the key and both sources.
 ### `defaults`
 
 18. A preset is no rule, so it refuses no run. The stricter preset holds. One outside the limit of
-    another document is left out. Of two without an order, the one of the first layer holds. A warning
+    any document, its own too, is left out; with no preset left, the first allowed value of the merged
+    limit stands in. Of two without an order, the one of the first layer holds. A warning
     tells the last two.
 
 The caller gives the layers with the strongest first: the cluster, the user, the Mac. The order counts
