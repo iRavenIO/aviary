@@ -180,6 +180,9 @@ public struct PolicyDocument: Sendable, Equatable {
     var closedReason: String? = nil
     /// The documents a merged policy was made of; empty for one document.
     var parts: [PolicyDocument] = []
+    /// The keys of a merged policy whose presets were all outside a limit. The fold gives each
+    /// the first allowed value when no level gave it one.
+    var leftOut: [[String]] = []
 
     /// A policy document.
     public init(

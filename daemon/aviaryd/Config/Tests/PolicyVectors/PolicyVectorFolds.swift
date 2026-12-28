@@ -180,6 +180,17 @@ enum FoldVectors {
                 sources: "{run.vm.cpus: policyDefault, \(exFrom)}",
                 refused: [("default", "run.vm.cpus", true)]),
             try fold(
+                "limit-profile-key",
+                "A key of a preset profile outside its limit still has the first allowed value",
+                policy: "defaults: {run: {profile: direct}}\n"
+                    + "allow: {run.network.mode: [agent-mcp, blocked]}\n",
+                [],
+                tree: "{run: {profile: direct, filesystem: {mode: direct}, "
+                    + "network: {mode: agent-mcp}, guest: {user: agent}, \(ex)}}",
+                sources: "{run.profile: policyDefault, run.filesystem.mode: policyDefault, "
+                    + "run.network.mode: policyDefault, run.guest.user: policyDefault, \(exFrom)}",
+                refused: [("policyDefault", "run.network.mode", true)]),
+            try fold(
                 "limit-by-number", "4.0 is 4", policy: "allow: {run.vm.cpus: [4.0]}\n",
                 [("run", "{run: {vm: {cpus: 4}}}")], tree: "{run: {vm: {cpus: 4}, \(ex)}}",
                 sources: "{run.vm.cpus: run, \(exFrom)}"),

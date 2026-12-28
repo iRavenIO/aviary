@@ -176,7 +176,8 @@ the value of the next lower level holds. Of a list under patterns only the entri
 out. When a key with values or a range was refused and nothing is left for it, the fold runs once more
 with the first allowed value in `defaults`: the first of the values, `min`, or `max` when there is no
 `min`. A limit nobody ran into sets nothing. A profile outside its limit sets none of its keys. An
-allowed profile does not set a key past that key's own limit.
+allowed profile does not set a key past that key's own limit. After a fold, a key that a limit refused a
+value for has a value, and it lies inside the limit of every document.
 
 **The agent's ways around.** When the policy forces or limits the model, the effort, `skipPermissions`,
 the hook set or the way to sign in, levels 3 to 7 may set no argument in `run.agent.args` but those
