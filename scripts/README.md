@@ -39,7 +39,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `check-vectors.sh` | Runs every vector of the log and the policy in Swift and in Go (`make vectors`); `go` or `swift` runs one of them | `.build/` | Go, the Swift build |
 | `check-injector.sh` | Refuses an `av-injector` that is not the product's build; `make-package.sh` and `make-dmg.sh` run it first | Nothing | None |
 | `lib/sign-app.sh` | Signing functions that `make-dmg.sh` sources ([more](lib/README.md)) | The staging folder | Signs |
-| `update-pins.py` | Brings the downloads of the base image to their newest versions, each checked by signature or digest; `--check` only compares. `release.sh` refuses old ones | `pins.go`, `pins.json`, `source.go`, the agent files, `chromium.go` | Network |
+| `update-pins.py` | Brings the downloads of the base image to their newest versions, each checked by signature or digest; `--check` only compares. `release.sh` refuses old ones, and the release workflow checks in its first job. `GITHUB_TOKEN`, when set, goes to `api.github.com` only; tests: `test_update_pins.py` | `pins.go`, `pins.json`, `source.go`, the agent files, `chromium.go` | Network |
 
 ## How to use it
 
@@ -68,6 +68,8 @@ scripts/clean-reinstall.sh --dry-run          # says what it would remove
 python3 -I scripts/check-agent-names.py --self-test
 python3 -I scripts/check-design-values.py --self-test
 python3 -I scripts/check-readmes.py --self-test
+python3 -I scripts/test_chart_release.py
+python3 -I scripts/test_update_pins.py
 ```
 
 The other scripts have no tests of their own. Use the help or dry run flag where a script has one.

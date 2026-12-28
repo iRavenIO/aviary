@@ -17,7 +17,7 @@ defaults:
 
 jobs:
   tag:
-    name: Check the tag and the secrets
+    name: Check the tag, the secrets and the pins
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -25,6 +25,7 @@ jobs:
       actions: read
     outputs:
       tested: ${{ steps.tested.outputs.tested }}
+      pins: ${{ steps.pins.outputs.pins }}
     steps:
       # Only whether each secret is there, never its value.
       - name: The secrets of the release are set
@@ -54,6 +55,22 @@ jobs:
           declared=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
           [ "$declared" = "$GITHUB_REF_NAME" ] || fail "project.yml says $declared, the tag says $GITHUB_REF_NAME"
           scripts/ci-release-notes.sh "$GITHUB_REF_NAME" > /dev/null
+      # Here, before a Mac is waited for, and with the token of the run: without one, GitHub's allowance for the
+      # address of the runner, which many share, may be used up.
+      - name: The downloads of the base image are the newest
+        id: pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Set the variable of the repository to 1 to release although a download has a newer version, then run all
+          # jobs again. One in the environment `release` is not seen here: this job does not get its secrets.
+          AVIARY_OLD_PINS: ${{ vars.AVIARY_OLD_PINS }}
+        run: |
+          if [ "$AVIARY_OLD_PINS" = 1 ]; then
+            echo "::warning::The downloads of the base image were not checked: AVIARY_OLD_PINS is 1."
+          else
+            make check-pins || { echo "::error::make check-pins failed; the lines above say why"; exit 1; }
+          fi
+          echo "pins=passed" >> "$GITHUB_OUTPUT"
       # The complete test has passed on main for this very commit: it is not run a second time.
       - name: Look for a complete test of this commit
         id: tested
@@ -73,8 +90,8 @@ jobs:
   release:
     needs: [tag, test]
     if: >-
-      !cancelled() && needs.tag.result == 'success' && (needs.test.result == 'success'
-      || (needs.test.result == 'skipped' && needs.tag.outputs.tested == 'true'))
+      !cancelled() && needs.tag.result == 'success' && needs.tag.outputs.pins == 'passed'
+      && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.tag.outputs.tested == 'true'))
     runs-on: xcode-27
     timeout-minutes: 90
     environment: release
@@ -120,8 +137,9 @@ jobs:
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Set to 1 in the environment to release although a download of the base image has a newer version.
-          AVIARY_OLD_PINS: ${{ vars.AVIARY_OLD_PINS }}
+          # release.sh does not ask for newer downloads here: the job `tag` did, before this Mac was asked for, and
+          # this job runs only when that passed. Asked again hours later, without a token, GitHub may refuse.
+          AVIARY_OLD_PINS: '1'
         run: |
           APPLE_SIGNING_IDENTITY=$(cat "$RUNNER_TEMP/signing/identity")
           export APPLE_SIGNING_IDENTITY

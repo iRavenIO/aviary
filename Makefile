@@ -57,6 +57,7 @@ test-build-files:
 	python3 -I images/check.py --dockerfile images/services.Dockerfile
 	python3 -I images/check.py --modules images/base.Dockerfile
 	python3 -I scripts/test_chart_release.py
+	python3 -I scripts/test_update_pins.py
 
 # The kinds, the rules and the rights of the chart against a real API server on this Mac, without a kubelet.
 ENVTEST ?= $(HOME)/Library/Caches/aviary-m1/downloads/envtest/1.37.0-darwin-arm64
