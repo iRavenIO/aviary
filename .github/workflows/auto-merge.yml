@@ -1,0 +1,66 @@
+# A pull request of the owner's two accounts merges by itself as soon as every required check is green.
+# Everybody else's waits for a person: other authors, forks and Dependabot never reach the step that merges.
+# GitHub does not close the linked issue when a workflow's token merges, so the last step does. It runs twice:
+# after the pull request is ready, and after its tests, whichever ends last. No code of a pull request runs here.
+name: Merge when green
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Merge and close the issue
+    if: >-
+      (github.event_name == 'pull_request' &&
+      contains(fromJSON('["koushamad", "iraven-susu"]'), github.event.pull_request.user.login) &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft) ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Turn auto-merge on
+        if: github.event_name == 'pull_request'
+        run: |
+          # Another merge in the same second makes GitHub refuse this one, so try again.
+          for _ in 1 2 3 4; do
+            gh pr merge --auto --rebase "$PR" && exit 0
+            sleep 5
+          done
+          exit 1
+        env:
+          PR: ${{ github.event.pull_request.number }}
+      - name: Close the linked issues once it is merged
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=${PR:-$(gh pr list --state all --head "$BRANCH" --json number,headRefOid --jq "[.[] | select(.headRefOid == \"$SHA\")][0].number // empty")}
+          [ -n "$pr" ] || { echo "No pull request for this commit."; exit 0; }
+          for _ in $(seq 12); do
+            state=$(gh pr view "$pr" --json state,autoMergeRequest --jq 'if .state == "OPEN" and .autoMergeRequest == null then "WAITS" else .state end')
+            [ "$state" = OPEN ] || break
+            sleep 5
+          done
+          echo "Pull request $pr: $state"
+          [ "$state" = MERGED ] || exit 0
+          gh pr view "$pr" --json closingIssuesReferences --jq '.closingIssuesReferences[].url' | while read -r issue; do
+            gh issue close "$issue" --reason completed || echo "Not closed: $issue"
+          done
