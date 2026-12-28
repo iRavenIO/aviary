@@ -18,6 +18,7 @@ var limitedKeys = []struct {
 	{path: "run.network.mode", values: []string{"open", "allowlist", "agent-mcp", "blocked"}},
 	{path: "run.filesystem.mode", values: []string{"isolated", "direct"}},
 	{path: "run.guest.user", values: []string{"agent", "root"}},
+	{path: "run.changes.apply", values: []string{"manual", "auto"}},
 	{path: "run.vm.cpus", number: true, values: []string{"1", "2", "4", "8"}},
 	{path: "run.maxMinutes", number: true, values: []string{"10", "30", "100"}},
 }
@@ -110,9 +111,10 @@ func notLooser(t *testing.T, n int, merged *Policy, layers []Layer, texts []stri
 		for _, key := range limitedKeys[1:] {
 			names := strings.Split(key.path, ".")
 			own, got := alone.Tree.under(names...), all.Tree.under(names...)
+			_, forced := merged.forced(names)
 			// A forced value goes before every preset, and a value that only stands in for a refused one is
 			// no wish of its document.
-			if own.kind == Absent || standsIn(alone, key.path) || merged.force.under(names...).kind != Absent || slices.ContainsFunc(layers, func(x Layer) bool {
+			if own.kind == Absent || standsIn(alone, key.path) || forced || slices.ContainsFunc(layers, func(x Layer) bool {
 				limit, ok := x.Policy.limits.find(names)
 				return ok && !limit.Allows(own)
 			}) {
@@ -137,7 +139,7 @@ func TestALimitedKeyKeepsAValueInside(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 11))
 	empty := policyOf(t, ptr("schema: 1\nkind: Policy\nid: empty\nversion: 1\n"))
 	folded := 0
-	for n := range 3000 {
+	for n := range 20000 {
 		var layers []Layer
 		var texts []string
 		for i := range 1 + r.IntN(3) {
@@ -207,7 +209,7 @@ func TestALimitedKeyKeepsAValueInside(t *testing.T) {
 			}
 		}
 	}
-	if folded < 1000 {
+	if folded < 7000 {
 		t.Errorf("only %d cases were folded", folded)
 	}
 }

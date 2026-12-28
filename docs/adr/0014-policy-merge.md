@@ -62,7 +62,7 @@ chosen in silence: a refusal names the key and both sources.
 
 18. A preset is no rule, so it refuses no run. The stricter preset holds. One outside the limit of
     any document, its own too, is left out; with no preset left, the first allowed value of the merged
-    limit stands in. A preset profile that is left out still brings its keys that are stricter than those
+    limit stands in. A preset profile that is left out still brings its keys that are not looser than those
     of the profile in force and inside every limit. Of two without an order, the one of the first layer holds. A warning
     tells the last two.
 

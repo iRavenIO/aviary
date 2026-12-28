@@ -30,7 +30,7 @@ import Testing
             {
                 for key in ["force", "defaults", "allow"] { out[key] = policy[key] }
             }
-            out["warnings"] = VectorJSON.strings(merged.warnings.map(\.keyPath))
+            out["warnings"] = VectorJSON.strings(merged.warnings.map(\.keyPath).sorted())
             return .object(out)
         } catch let refusal as PolicyMergeRefusal {
             guard case .conflicts(let conflicts) = refusal else { throw refusal }
@@ -60,7 +60,7 @@ import Testing
             Issue.record("merge.json has no cases")
             return
         }
-        #expect(cases.count == 60)
+        #expect(cases.count == 62)
         var passed = 0
         for case .object(let item) in cases {
             let name = item["name"]?.text ?? "?"

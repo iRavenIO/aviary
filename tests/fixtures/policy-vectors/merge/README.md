@@ -7,7 +7,7 @@ Several policies for one run, with the known outcome. The rules are in
 
 | File | Holds |
 |---|---|
-| `merge.json` | `cases`: 60 merges. `orders`: for each key with an order, two values and which one is stricter |
+| `merge.json` | `cases`: 62 merges. `orders`: for each key with an order, two values and which one is stricter |
 
 | Member of a case | Content |
 |---|---|
