@@ -60,7 +60,7 @@ import Testing
             Issue.record("merge.json has no cases")
             return
         }
-        #expect(cases.count == 57)
+        #expect(cases.count == 60)
         var passed = 0
         for case .object(let item) in cases {
             let name = item["name"]?.text ?? "?"

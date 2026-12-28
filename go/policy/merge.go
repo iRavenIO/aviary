@@ -91,7 +91,7 @@ func MergeLayers(layers ...Layer) (*Policy, error) {
 	p := &Policy{state: valid, id: strings.Join(ids, ", "), layers: kept}
 	p.force = m.force()
 	m.limit(&p.limits)
-	p.defaults, p.leftOut = m.presets()
+	p.defaults, p.leftOut = m.presets(&p.limits)
 	if len(m.conflicts) > 0 {
 		return nil, &ConflictError{Conflicts: m.conflicts}
 	}
@@ -162,7 +162,9 @@ type merger struct {
 // claims are the values of one key in a section of the layers.
 type claims struct {
 	written
-	by     []int
+	by []int
+	// named has the layers of by that write the key itself. The others give it with a profile.
+	named  []int
 	values []Value
 	// holder is the layer whose value holds, or the first one of a new list.
 	holder int
@@ -174,12 +176,12 @@ func (m *merger) conflict(at Path, a, b int, reason string) {
 
 // collect gives the keys that the layers set in a section. A profile stands there with the keys it sets
 // too, but for the ones that its document writes beside it. Each variable of run.env is a key.
-// expands says whether a profile brings its keys; nil means every one does.
-func (m *merger) collect(section func(*Policy) Value, expands func(layer int, profile Value) bool) []*claims {
+// brings says whether the profile of a layer brings one of its keys; nil means it brings every one.
+func (m *merger) collect(section func(*Policy) Value, brings func(layer int, profile Value, w written) bool) []*claims {
 	var order []*claims
 	found := map[string]*claims{}
 	for i, l := range m.layers {
-		add := func(w written) {
+		add := func(w written, named bool) {
 			key := joined(w.names)
 			c := found[key]
 			if c == nil {
@@ -188,25 +190,28 @@ func (m *merger) collect(section func(*Policy) Value, expands func(layer int, pr
 				order = append(order, c)
 			}
 			c.by, c.values = append(c.by, i), append(c.values, w.value)
+			if named {
+				c.named = append(c.named, i)
+			}
 		}
 		settings := section(l.Policy)
 		var reader meaning
 		for _, w := range reader.keys(settings, "") {
 			if w.table != "run.env" {
-				add(w)
+				add(w, true)
 				continue
 			}
 			for _, variable := range w.value.members() {
 				names := append(slices.Clip(w.names), variable.Name)
-				add(written{names: names, table: w.table, value: variable.Value})
+				add(written{names: names, table: w.table, value: variable.Value}, true)
 			}
 		}
 		profile := settings.under("run", "profile")
 		name, _ := profile.Text()
-		if given, known := profileOf(name); known && (expands == nil || expands(i, profile)) {
+		if given, known := profileOf(name); known {
 			for _, w := range reader.keys(given.settings(0), "") {
-				if settings.under(w.names...).kind == Absent {
-					add(w)
+				if settings.under(w.names...).kind == Absent && (brings == nil || brings(i, profile, w)) {
+					add(w, false)
 				}
 			}
 		}
@@ -301,6 +306,50 @@ func (m *merger) presetOutside(own int, names []string, v Value) (layer int, lim
 	return 0, Limit{}, false
 }
 
+// outsideItsProfile gives the first layer whose own limit refuses a value that the layer gives only
+// with a profile.
+func (m *merger) outsideItsProfile(c *claims, v Value) (layer int, limit Limit, broken bool) {
+	for _, i := range c.by {
+		if slices.Contains(c.named, i) {
+			continue
+		}
+		if limit, ok := m.layers[i].Policy.limits.find(c.names); ok && limit.form != formPatterns && !limit.Allows(v) {
+			return i, limit, true
+		}
+	}
+	return 0, Limit{}, false
+}
+
+// standingProfile gives the keys of the profile that the merged presets leave in force: the one of the
+// profile presets that holds, or else the one that stands in for them.
+func (m *merger) standingProfile(merged *limits) Value {
+	names := []string{"run", "profile"}
+	left := claims{written: written{names: names, table: "run.profile"}}
+	for i, l := range m.layers {
+		v := l.Policy.defaults.under(names...)
+		if v.kind == Absent {
+			continue
+		}
+		if _, _, broken := m.presetOutside(i, names, v); !broken {
+			left.by, left.values = append(left.by, i), append(left.values, v)
+		}
+	}
+	var v Value
+	if len(left.values) > 0 {
+		var ok bool
+		if v, _, ok = left.strictest(); !ok {
+			v = left.values[0]
+		}
+	} else if limit, ok := merged.find(names); ok {
+		v, _ = limit.first()
+	}
+	name, _ := v.Text()
+	if given, known := profileOf(name); known {
+		return given.settings(0)
+	}
+	return Value{}
+}
+
 // force merges the forced values.
 func (m *merger) force() Value {
 	m.forced = map[string]*claims{}
@@ -313,6 +362,14 @@ func (m *merger) force() Value {
 		}
 		if layer, limit, broken := m.outside(c, v); broken {
 			m.conflict(c.path(), c.holder, layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
+			continue
+		}
+		if layer, limit, broken := m.outsideItsProfile(c, v); broken {
+			// No document names the value, so the fold gives the key the first allowed one.
+			if len(c.named) == 0 {
+				continue
+			}
+			m.conflict(c.path(), c.named[0], layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
 			continue
 		}
 		m.forced[joined(c.names)] = c
@@ -475,18 +532,30 @@ func common(names []string, a, b Limit) (Limit, bool) {
 
 // presets merges the defaults. A preset is no rule, so a conflict takes it out and is told. It also
 // gives the keys that lost every preset to a limit.
-func (m *merger) presets() (Value, [][]string) {
+func (m *merger) presets(merged *limits) (Value, [][]string) {
 	var leftOut [][]string
 	top := &slot{}
 	warn := func(c *claims, reason string) {
 		m.warnings = append(m.warnings, Fault{Path: KeyPath("defaults").join(c.path()), Reason: reason})
 	}
-	// A profile that is outside a limit sets nothing, in the fold and here.
-	expands := func(layer int, profile Value) bool {
-		_, _, broken := m.presetOutside(layer, []string{"run", "profile"}, profile)
-		return !broken
+	standing := m.standingProfile(merged)
+	// A profile that is outside a limit is left out. It still brings the keys that are stricter than
+	// those of the standing profile and inside every limit.
+	brings := func(layer int, profile Value, w written) bool {
+		if _, _, broken := m.presetOutside(layer, []string{"run", "profile"}, profile); !broken {
+			return true
+		}
+		if _, _, broken := m.presetOutside(layer, w.names, w.value); broken {
+			return false
+		}
+		have := standing.under(w.names...)
+		if have.kind == Absent {
+			return true
+		}
+		best, known := spotAt(strings.Split(w.table, ".")).key().Stricter(w.value, have)
+		return known && best.Equal(w.value) && !w.value.Equal(have)
 	}
-	for _, c := range m.collect((*Policy).Defaults, expands) {
+	for _, c := range m.collect((*Policy).Defaults, brings) {
 		left := claims{written: c.written}
 		for i, v := range c.values {
 			if layer, limit, broken := m.presetOutside(c.by[i], c.names, v); broken {

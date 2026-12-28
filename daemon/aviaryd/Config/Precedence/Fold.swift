@@ -745,7 +745,16 @@ private struct Folder {
             profile: profile)
         let keyMark = located.keyMark ?? located.valueMark
         for (key, value) in profile.expansion {
-            let node = ConfigNode(.string(value), mark: located.valueMark)
+            var node = ConfigNode(.string(value), mark: located.valueMark)
+            // A value that only a forced profile gives, and that the limit of its key refuses,
+            // gives way to the first allowed one.
+            if input.level == .policy, input.tree.node(at: key) == nil,
+                let rule = policy?.allowRule(for: key), !rule.allows(node),
+                let first = rule.firstAllowed
+            {
+                refuseByPolicy(input.level, key, located.valueMark, rule)
+                node = first
+            }
             if let rule = allowRule(key, at: input.level), !rule.allows(node) {
                 refuseByPolicy(input.level, key, located.valueMark, rule)
                 continue

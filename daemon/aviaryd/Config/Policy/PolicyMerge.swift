@@ -115,7 +115,7 @@ public enum PolicyMerge {
         var merger = PolicyMerger(layers: kept)
         let force = merger.force()
         let allow = merger.limits()
-        let (defaults, leftOut) = merger.presets()
+        let (defaults, leftOut) = merger.presets(allow)
         if !merger.conflicts.isEmpty { throw .conflicts(merger.conflicts) }
         var document = PolicyDocument(
             id: names.map(\.id).joined(separator: ", "), version: PolicyDocument.mergedVersion,

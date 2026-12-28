@@ -21,25 +21,30 @@ import Testing
         #expect(try PolicyChoice.word(nil, Self.mode, own: "allowlist") == "allowlist")
     }
 
-    @Test func aNumberGoesDownToTheLimitOrTheRunIsRefused() throws {
-        let most = try Self.policy(#""run.vm.cpus": {"max": 2}"#)
-        #expect(try PolicyChoice.number(most, Self.cpus, want: 4) == 2)
-        #expect(try PolicyChoice.number(most, Self.cpus, want: 1) == 1)
-        let listed = try Self.policy(#""run.vm.cpus": [8, 1, 2]"#)
-        #expect(try PolicyChoice.number(listed, Self.cpus, want: 4) == 2)
-        let least = try Self.policy(#""run.vm.cpus": {"min": 6}"#)
+    @Test func aNumberIsTheLargestAllowedUpToItsOwnElseTheSmallest() throws {
+        let cases: [(allow: String, want: Int?, value: Int?)] = [
+            (#"{"max": 2}"#, 4, 2), (#"{"max": 2}"#, 1, 1), ("[8, 1, 2]", 4, 2),
+            (#"{"min": 6}"#, 4, 6), ("[8]", 4, 8), ("[4.0]", 8, 4),
+            ("[180, 240]", 120, 180), (#"{"min": 180}"#, 120, 180), (#"{"min": 180}"#, nil, nil),
+        ]
+        for (allow, want, value) in cases {
+            let policy = try Self.policy(#""run.vm.cpus": \#(allow)"#)
+            #expect(try PolicyChoice.number(policy, Self.cpus, want: want) == value, "\(allow)")
+        }
+        let none = try Self.policy(#""run.vm.cpus": {"max": 0}"#)
         #expect(throws: AviaryError.self) {
-            try PolicyChoice.number(least, Self.cpus, want: 4)
+            try PolicyChoice.number(none, Self.cpus, want: 4)
         }
     }
 
-    @Test func aSizeGoesDownToTheLimitOrTheRunIsRefused() throws {
-        let policy = try Self.policy(#""run.vm.memory": ["16GB", "4GB"]"#)
-        let read: (String) -> UInt64? = { try? LiveRunConfigResolver.bytes(of: $0, limit: .max) }
+    @Test func aSizeIsTheLargestAllowedUpToItsOwnElseTheSmallest() throws {
+        let policy = try Self.policy(#""run.vm.memory": ["24GB", "16GB"]"#)
+        let most: UInt64 = 20 << 30
+        let read: (String) -> UInt64? = { try? LiveRunConfigResolver.bytes(of: $0, limit: most) }
         #expect(
-            try PolicyChoice.size(policy, Self.memory, own: 8 << 30, bytes: read) == 4 << 30)
+            try PolicyChoice.size(policy, Self.memory, own: 8 << 30, bytes: read) == 16 << 30)
         #expect(throws: AviaryError.self) {
-            try PolicyChoice.size(policy, Self.memory, own: 2 << 30, bytes: read)
+            try PolicyChoice.size(policy, Self.memory, own: 8 << 30) { _ in nil }
         }
     }
 }

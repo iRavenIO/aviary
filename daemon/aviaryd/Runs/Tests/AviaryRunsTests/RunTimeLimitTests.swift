@@ -221,9 +221,33 @@ private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
         }
     }
 
+    /// Security negative test, through `resolve`: under a limit a run gets no more processors,
+    /// memory or network than it allows, and a task no other time.
+    @Test func aRunGetsValuesInsideTheLimits() async throws {
+        let policy =
+            "allow:\n  run.vm.cpus: {max: 2}\n  run.vm.memory: [4GB]\n"
+            + "  run.network.mode: [agent-mcp]\n  run.maxMinutes: {min: 180}\n"
+        let task = try await resolved(nil, policy, .task)
+        #expect(task.cpus == 2)
+        #expect(task.memoryBytes == 4 << 30)
+        #expect(task.networkMode == .agentMcp)
+        #expect(task.network.mode?.rawValue == "agent-mcp")
+        #expect(task.maxMinutes == 180)
+        let more = "allow:\n  run.vm.cpus: [8]\n  run.vm.memory: [12GB, 16GB]\n"
+        let session = try await resolved(nil, more, .session)
+        #expect(session.cpus == 8)
+        #expect(session.memoryBytes == 12 << 30)
+    }
+
     private func configured(
         _ project: Int?, _ policy: String?, _ life: RunLife
     ) async throws -> Int? {
+        try await resolved(project, policy, life).maxMinutes
+    }
+
+    private func resolved(
+        _ project: Int?, _ policy: String?, _ life: RunLife
+    ) async throws -> FrozenRunConfig {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-limit-\(UUID().uuidString)", isDirectory: true)
             .resolvingSymlinksInPath()
@@ -260,7 +284,7 @@ private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
             agentId: "claude-code", projectRoot: work.path, workingFolder: work.path,
             environment: [:], arguments: [])
         request.life = life
-        return try await resolver.resolve(request, projectFolder: work.path).maxMinutes
+        return try await resolver.resolve(request, projectFolder: work.path)
     }
 
     @Test func aStopBeforeTheLimitIsAStop() async throws {

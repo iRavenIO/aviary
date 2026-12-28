@@ -10,7 +10,7 @@ policy must give the same answers, in any language. The rules are in
 |---|---|---|
 | `documents.json` | 139 files: valid ones with what they say and the keys to warn at, others with the step that refuses them and the keys. Hostile ones too: repeated names, wrong types, unknown keys, sizes, depth, text that is not UTF-8 | 2 |
 | `patterns.json` | 28 patterns with an entry, and whether it matches | 3 |
-| `fold.json` | 42 folds, with every level, limits, lists and values of the wrong type | 4 |
+| `fold.json` | 43 folds, with every level, limits, lists and values of the wrong type | 4 |
 | `locks.json` | 12 keys, and what a policy says about them | 5 |
 | `gate.json` | 61 questions to the gate, allowed and refused | 6 |
 | `places.json` | 4 policies, and the forced keys that mean nothing in a place | 7 |

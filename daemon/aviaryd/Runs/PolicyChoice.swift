@@ -26,8 +26,9 @@ enum PolicyChoice {
         throw refusal(policy, path, rule)
     }
 
-    /// The largest allowed whole number, at least 1, that is not above `want`. A nil `want`
-    /// is "no end": the largest allowed number then, or nil when the policy names none.
+    /// The largest allowed whole number, at least 1, that is not above `want`, else the
+    /// smallest allowed one. A nil `want` is "no end": the largest allowed number then, or nil
+    /// when the policy names none. Refuses only when no whole number is allowed.
     static func number(_ policy: PolicyDocument?, _ path: KeyPath, want: Int?)
         throws(AviaryError) -> Int?
     {
@@ -35,11 +36,14 @@ enum PolicyChoice {
         switch rule.form {
         case .range(let min, let max):
             let top = max.flatMap { Int(exactly: $0.rounded(.down)) }
+            let bottom = Swift.max(min.flatMap { Int(exactly: $0.rounded(.up)) } ?? 1, 1)
             guard let value = [want, top].compactMap({ $0 }).min() else { return nil }
-            if value >= 1, Double(value) >= min ?? 1 { return value }
+            if value >= bottom { return value }
+            if bottom <= top ?? .max { return bottom }
         case .values(let values):
-            let fitting = values.compactMap(\.int).filter { $0 >= 1 && $0 <= want ?? .max }
-            if let value = fitting.max() { return value }
+            let usable = values.compactMap(\.wholeNumber).filter { $0 >= 1 }
+            let below = usable.filter { $0 <= want ?? .max }.max()
+            if let value = below ?? usable.min() { return value }
         case .patterns:
             return want
         }
@@ -47,14 +51,14 @@ enum PolicyChoice {
     }
 
     /// `own` bytes when the policy allows a size of that many, else the largest allowed size
-    /// below it. `bytes` reads a size; nil for one this Mac cannot use.
+    /// below it, else the smallest one. `bytes` reads a size; nil for one this Mac cannot use.
     static func size(
         _ policy: PolicyDocument?, _ path: KeyPath, own: UInt64, bytes: (String) -> UInt64?
     ) throws(AviaryError) -> UInt64 {
         guard let policy, let rule = limit(policy, path) else { return own }
         if case .values(let values) = rule.form {
-            let fitting = values.compactMap(\.string).compactMap(bytes).filter { $0 <= own }
-            if let value = fitting.max() { return value }
+            let usable = values.compactMap(\.string).compactMap(bytes)
+            if let value = usable.filter({ $0 <= own }).max() ?? usable.min() { return value }
         }
         throw refusal(policy, path, rule)
     }
