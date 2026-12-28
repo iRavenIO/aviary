@@ -364,7 +364,28 @@ func (f *folder) profile(s Settings) {
 	if limit, ok := f.limitAt(s.Level, []string{"run", "profile"}, path); ok && !limit.Allows(v) {
 		return
 	}
-	f.merge(f.top, given.settings(v.Line()), root, Path{}, s.Level)
+	settings := given.settings(v.Line())
+	if s.Level == LevelPolicy {
+		settings = f.held(settings, s.Tree)
+	}
+	f.merge(f.top, settings, root, Path{}, s.Level)
+}
+
+// held gives the keys of a forced profile inside their limits. A value that only the profile gives,
+// and that the limit of its key refuses, gives way to the first allowed one.
+func (f *folder) held(settings, force Value) Value {
+	var reader meaning
+	for _, w := range reader.keys(settings, "") {
+		limit, ok := f.policy.limits.find(w.names)
+		if !ok || limit.form == formPatterns || limit.Allows(w.value) || force.under(w.names...).kind != Absent {
+			continue
+		}
+		if first, ok := limit.first(); ok {
+			f.refuse(LevelPolicy, KeyPath(w.names...), true, w.value.shown()+" is outside the limit of the policy; "+limit.String())
+			settings = withValue(settings, w.names, first, limit)
+		}
+	}
+	return settings
 }
 
 // limitAt gives the limit that a value of the level has to keep.

@@ -17,7 +17,7 @@ const vectorRoot = "../../tests/fixtures/policy-vectors"
 // The files of cases with the number of cases each. A number that changes means that the vectors
 // changed, so somebody has to look.
 var vectorGroups = map[string]int{
-	"documents": 139, "patterns": 28, "fold": 41, "locks": 12, "gate": 61, "places": 4,
+	"documents": 139, "patterns": 28, "fold": 43, "locks": 12, "gate": 61, "places": 4,
 }
 
 func readVector(t testing.TB, name string, into any) {

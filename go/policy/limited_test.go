@@ -60,10 +60,18 @@ func section(values map[string]string) string {
 	return write(top)
 }
 
-// document makes a policy that limits and presets some of the keys. It is nil when the reading refuses it.
+// document makes a policy that limits and presets some of the keys, and may force a profile. It is nil when the reading refuses it.
 func document(r *rand.Rand, id string) (*Policy, string) {
-	allow, defaults := []string{}, map[string]string{}
+	allow, defaults, force := []string{}, map[string]string{}, "{}"
+	if r.IntN(5) == 0 {
+		profiles := limitedKeys[0].values
+		force = "{run: {profile: " + profiles[r.IntN(len(profiles))] + "}}"
+	}
 	for _, key := range limitedKeys {
+		// A document cannot force a key and limit or preset it.
+		if force != "{}" && key.path == "run.profile" {
+			continue
+		}
 		if r.IntN(3) == 0 {
 			if key.number {
 				allow = append(allow, fmt.Sprintf("%s: {max: %s}", key.path, key.values[r.IntN(len(key.values))]))
@@ -77,13 +85,49 @@ func document(r *rand.Rand, id string) (*Policy, string) {
 			defaults[key.path] = key.values[r.IntN(len(key.values))]
 		}
 	}
-	text := fmt.Sprintf("schema: 1\nkind: Policy\nid: %s\nversion: 1\ndefaults: %s\nallow: {%s}\n",
-		id, section(defaults), strings.Join(allow, ", "))
+	text := fmt.Sprintf("schema: 1\nkind: Policy\nid: %s\nversion: 1\nforce: %s\ndefaults: %s\nallow: {%s}\n",
+		id, force, section(defaults), strings.Join(allow, ", "))
 	p, err := Read([]byte(text))
 	if err != nil {
 		return nil, text
 	}
 	return p, text
+}
+
+// notLooser holds a merged answer against the one of each document alone, with no level: a value of a
+// document that is inside every limit is not given up for a looser one.
+func notLooser(t *testing.T, n int, merged *Policy, layers []Layer, texts []string) {
+	t.Helper()
+	all, err := Fold(merged, Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range layers {
+		alone, err := Fold(l.Policy, Input{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range limitedKeys[1:] {
+			names := strings.Split(key.path, ".")
+			own, got := alone.Tree.under(names...), all.Tree.under(names...)
+			// A forced value goes before every preset, and a value that only stands in for a refused one is
+			// no wish of its document.
+			if own.kind == Absent || standsIn(alone, key.path) || merged.force.under(names...).kind != Absent || slices.ContainsFunc(layers, func(x Layer) bool {
+				limit, ok := x.Policy.limits.find(names)
+				return ok && !limit.Allows(own)
+			}) {
+				continue
+			}
+			best, known := spotAt(names).key().Stricter(own, got)
+			if got.kind == Absent || known && !best.Equal(got) {
+				t.Fatalf("case %d: %s of %s is %s, merged %s\n%q", n, key.path, l.Source, own.shown(), got.shown(), texts)
+			}
+		}
+	}
+}
+
+func standsIn(f Folded, path string) bool {
+	return slices.ContainsFunc(f.Refused, func(x Refused) bool { return x.ByPolicy && x.Path.String() == path })
 }
 
 // TestALimitedKeyKeepsAValueInside folds generated documents, one or merged. A key that a limit refused
@@ -143,6 +187,7 @@ func TestALimitedKeyKeepsAValueInside(t *testing.T) {
 				t.Fatalf("case %d: %s has no value\n%q %v", n, key.path, texts, in)
 			}
 		}
+		notLooser(t, n, merged, layers, texts)
 		alone, err := Fold(layers[0].Policy, in)
 		if err != nil {
 			t.Fatal(err)

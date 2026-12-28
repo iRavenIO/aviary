@@ -66,8 +66,8 @@ func mergeAnswer(t *testing.T, p *Policy, err error) answerMap {
 func TestMergeVectors(t *testing.T) {
 	var file mergeFile
 	readVector(t, "merge/merge.json", &file)
-	if len(file.Cases) != 57 {
-		t.Errorf("%d cases; this test knows 57", len(file.Cases))
+	if len(file.Cases) != 60 {
+		t.Errorf("%d cases; this test knows 60", len(file.Cases))
 	}
 	for _, c := range file.Cases {
 		t.Run(c.Name, func(t *testing.T) {

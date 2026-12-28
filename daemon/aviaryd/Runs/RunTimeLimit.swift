@@ -41,15 +41,17 @@ final class RunTimeLimit: Sendable {
     }
 
     /// The limit of a run for which no file sets one, under a policy that allows only some values.
-    /// No limit at all, or a task's 120 minutes, could pass the policy, so the longest value it
-    /// allows that is not above them holds. Nil when the policy names no longest value. Refuses
-    /// the run when the policy allows no such value.
+    /// The longest value the policy allows holds, for a task the longest one up to 120 minutes,
+    /// else the shortest one above. Nil when the policy names no longest value. Refuses the run
+    /// when the policy allows no whole number of minutes.
     static func policyMinutes(_ policy: PolicyDocument?, isTask: Bool)
         throws(AviaryError) -> Int?
     {
-        guard policy?.allowRule(for: KeyPath(keys: "run", "maxMinutes")) != nil else {
+        guard let rule = policy?.allowRule(for: KeyPath(keys: "run", "maxMinutes")) else {
             return nil
         }
+        // With no longest value, a task's own 120 minutes hold when they are not too short.
+        if case .range(let min, nil) = rule.form, min ?? 0 <= Double(taskMinutes) { return nil }
         return try PolicyChoice.number(
             policy, KeyPath(keys: "run", "maxMinutes"), want: isTask ? taskMinutes : nil)
     }
