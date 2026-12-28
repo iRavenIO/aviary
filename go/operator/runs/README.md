@@ -38,6 +38,10 @@ After the end the other pods go, then the namespace, and the `Run` after 24 hour
 
 - Level, image and RuntimeClass are chosen once and kept in the status. A later change of the `ClusterPolicy` does not
   touch the run.
+- The id of a run is made from the creation time of the `Run` and a hash of its uid. So a `Run` that lost its status gets its
+  old id, the core refuses it, no program starts, and its end says that the work may have run before. A `Run` made anew has
+  another uid and starts. Still open: a run that began before this change, a copy that gives the `Run` a new uid, and a core
+  that was put back too.
 - A keeper is over when its container `keeper` ended, also when a helper still runs. When it told no end and the machine
   did not run yet, the run ends as `not_started`.
 - **Later keepers.** Otherwise the next keeper starts, with the next number, a new key for the core and the same key for the
