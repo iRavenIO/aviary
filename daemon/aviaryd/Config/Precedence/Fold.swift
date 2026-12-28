@@ -234,19 +234,26 @@ public enum PrecedenceFold {
         let first = foldOnce(
             levels, agentRuleIDs: agentRuleIDs, builtInExcludes: builtInExcludes, policy: policy,
             policyDefaults: policy?.defaults)
-        guard let policy, !first.unfilled.isEmpty else { return first.result }
+        guard let policy else { return first.result }
         // When every value of an allowed key was refused and the policy gives no
-        // default, the first allowed value applies. It joins the policy's defaults and the
-        // fold runs again, so it sits where a policy default would (a profile expands there,
-        // and a later level's explicit dimension key still wins).
+        // default, or one that its own limit refuses, the first allowed value applies. It
+        // joins the policy's defaults and the fold runs again, so it sits where a policy
+        // default would (a profile expands there, and a later level's explicit dimension key
+        // still wins). A profile can bring a further refused key, so this repeats until the
+        // defaults stay as they are.
         var defaults = policy.defaults
-        for (keys, node) in first.unfilled {
-            defaults = Self.setting(node, at: keys[...], in: defaults)
+        var pass = first
+        while true {
+            var next = defaults
+            for (keys, node, rule) in pass.unfilled {
+                next = Self.setting(node, at: keys[...], in: next, rule: rule)
+            }
+            if next.isEqualIgnoringMarks(to: defaults) { return pass.result }
+            defaults = next
+            pass = foldOnce(
+                levels, agentRuleIDs: agentRuleIDs, builtInExcludes: builtInExcludes,
+                policy: policy, policyDefaults: defaults)
         }
-        return foldOnce(
-            levels, agentRuleIDs: agentRuleIDs, builtInExcludes: builtInExcludes, policy: policy,
-            policyDefaults: defaults
-        ).result
     }
 
     /// One pass of the fold, with `policyDefaults` as the tree of the `policyDefault` level.
@@ -255,7 +262,7 @@ public enum PrecedenceFold {
     private static func foldOnce(
         _ levels: [LevelInput], agentRuleIDs: Set<String>, builtInExcludes: [String],
         policy: PolicyDocument?, policyDefaults: ConfigNode?
-    ) -> (result: FoldResult, unfilled: [([String], ConfigNode)]) {
+    ) -> (result: FoldResult, unfilled: [([String], ConfigNode, PolicyAllowRule)]) {
         // Only a policy document feeds the two policy levels: an input that claims one is
         // refused, so no file can pass itself off as the policy.
         let isPolicyLevel = { (input: LevelInput) in
@@ -292,7 +299,7 @@ public enum PrecedenceFold {
         let tree = folder.root.node(keyMark: nil)
         var records: [(KeyPath, KeyOrigin)] = []
         folder.root.collect(path: KeyPath(), tree: tree, into: &records)
-        var unfilled: [([String], ConfigNode)] = []
+        var unfilled: [([String], ConfigNode, PolicyAllowRule)] = []
         if let policy {
             // A key under allow carries the allowed set in its origin.
             records = records.map { path, record in
@@ -319,8 +326,16 @@ public enum PrecedenceFold {
                 }.sorted { $0.lexicographicallyPrecedes($1) }
                 for keys in refusedKeys
                 where tree.node(at: KeyPath(keys.map { .key($0) })) == nil {
-                    unfilled.append((keys, value))
+                    unfilled.append((keys, value, rule))
                 }
+            }
+            // A merged policy whose presets for a key were all outside a limit.
+            for keys in policy.leftOut {
+                let path = KeyPath(keys.map { .key($0) })
+                guard tree.node(at: path) == nil, let rule = policy.allowRule(for: path),
+                    let value = rule.firstAllowed
+                else { continue }
+                unfilled.append((keys, value, rule))
             }
         }
         let result = FoldResult(
@@ -329,16 +344,24 @@ public enum PrecedenceFold {
         return (result, unfilled)
     }
 
-    /// `tree` with `node` at `keys`, mappings made on the way; a value already there stays.
+    /// `tree` with `node` at `keys`, mappings made on the way; a value already there stays,
+    /// unless `rule` refuses it.
     private static func setting(
-        _ node: ConfigNode, at keys: ArraySlice<String>, in tree: ConfigNode
+        _ node: ConfigNode, at keys: ArraySlice<String>, in tree: ConfigNode,
+        rule: PolicyAllowRule
     )
         -> ConfigNode
     {
         guard let key = keys.first, var entries = tree.entries else { return tree }
         let index = entries.firstIndex { $0.key == key }
         if keys.count == 1 {
-            if index == nil {
+            if let index {
+                let old = entries[index]
+                if !rule.allows(old.value) {
+                    entries[index] = ConfigNode.Entry(
+                        key: key, keyMark: old.keyMark, value: node)
+                }
+            } else {
                 entries.append(ConfigNode.Entry(key: key, keyMark: node.mark, value: node))
             }
             return ConfigNode(.mapping(entries), mark: tree.mark)
@@ -347,13 +370,13 @@ public enum PrecedenceFold {
             let child = entries[index]
             entries[index] = ConfigNode.Entry(
                 key: key, keyMark: child.keyMark,
-                value: setting(node, at: keys.dropFirst(), in: child.value))
+                value: setting(node, at: keys.dropFirst(), in: child.value, rule: rule))
         } else {
             let empty = ConfigNode(.mapping([]), mark: node.mark)
             entries.append(
                 ConfigNode.Entry(
                     key: key, keyMark: node.mark,
-                    value: setting(node, at: keys.dropFirst(), in: empty)))
+                    value: setting(node, at: keys.dropFirst(), in: empty, rule: rule)))
         }
         return ConfigNode(.mapping(entries), mark: tree.mark)
     }
@@ -722,7 +745,16 @@ private struct Folder {
             profile: profile)
         let keyMark = located.keyMark ?? located.valueMark
         for (key, value) in profile.expansion {
-            let node = ConfigNode(.string(value), mark: located.valueMark)
+            var node = ConfigNode(.string(value), mark: located.valueMark)
+            // A value that only a forced profile gives, and that the limit of its key refuses,
+            // gives way to the first allowed one.
+            if input.level == .policy, input.tree.node(at: key) == nil,
+                let rule = policy?.allowRule(for: key), !rule.allows(node),
+                let first = rule.firstAllowed
+            {
+                refuseByPolicy(input.level, key, located.valueMark, rule)
+                node = first
+            }
             if let rule = allowRule(key, at: input.level), !rule.allows(node) {
                 refuseByPolicy(input.level, key, located.valueMark, rule)
                 continue

@@ -8,6 +8,8 @@ struct PolicyMerger {
         let keys: [String]
         let order: ConfigKeyInfo.Order?
         var by: [Int]
+        /// The layers of `by` that write the key itself. The others give it with a profile.
+        var named: [Int] = []
         var values: [ConfigNode]
 
         var path: String { KeyPath(keys.map { .key($0) }).description }
@@ -61,11 +63,15 @@ struct PolicyMerger {
     /// The keys that the layers set in a section. A profile stands there with the keys it sets
     /// too, but for the ones its document writes beside it (rule 10). Each variable of
     /// `run.env` is a key (rule 9).
-    private func collect(_ section: (PolicyDocument) -> ConfigNode) -> [Claims] {
+    /// `brings` says whether the profile of a layer brings one of its keys.
+    private func collect(
+        _ section: (PolicyDocument) -> ConfigNode,
+        brings: (Int, ConfigNode, [String], ConfigNode) -> Bool = { _, _, _, _ in true }
+    ) -> [Claims] {
         var found: [Claims] = []
         var at: [[String]: Int] = [:]
         for (i, layer) in layers.enumerated() {
-            func add(_ keys: [String], _ value: ConfigNode, _ table: [String]) {
+            func add(_ keys: [String], _ value: ConfigNode, _ table: [String], named: Bool) {
                 if let index = at[keys] {
                     found[index].by.append(i)
                     found[index].values.append(value)
@@ -76,23 +82,27 @@ struct PolicyMerger {
                             keys: keys, order: PolicyDocument.keyInfo(for: table)?.order, by: [i],
                             values: [value]))
                 }
+                if named, let index = at[keys] { found[index].named.append(i) }
             }
             let settings = section(layer.document)
             for written in Self.keys(of: settings, at: []) {
                 if written.keys == ["run", "env"] {
                     for variable in written.value.entries ?? [] {
-                        add(written.keys + [variable.key], variable.value, written.keys)
+                        let keys = written.keys + [variable.key]
+                        add(keys, variable.value, written.keys, named: true)
                     }
                 } else {
-                    add(written.keys, written.value, written.keys)
+                    add(written.keys, written.value, written.keys, named: true)
                 }
             }
-            guard let name = settings.node(at: PrecedenceFold.profileKey)?.string,
+            guard let written = settings.node(at: PrecedenceFold.profileKey),
+                let name = written.string,
                 let profile = SecurityProfile(rawValue: name)
             else { continue }
             for (key, value) in profile.expansion where settings.node(at: key) == nil {
                 let keys = Self.steps(key)
-                add(keys, ConfigNode(.string(value), mark: Self.mark), keys)
+                let node = ConfigNode(.string(value), mark: Self.mark)
+                if brings(i, written, keys, node) { add(keys, node, keys, named: false) }
             }
         }
         return found
@@ -165,6 +175,51 @@ struct PolicyMerger {
         return nil
     }
 
+    /// The first layer whose limit a preset breaks. A preset is no rule of its document, so the
+    /// document's own limit holds for it as well, as the fold holds it for one document alone:
+    /// a set or a range that is written there. The entries of a list are left to the fold.
+    private func presetOutside(_ own: Int, _ keys: [String], _ value: ConfigNode)
+        -> (Int, PolicyAllowRule)?
+    {
+        let one = Claims(keys: keys, order: nil, by: [own], values: [value])
+        if let found = outside(one, value) { return found }
+        guard let rule = Self.rule(keys, in: layers[own].document.allow) else { return nil }
+        if case .patterns = rule.form { return nil }
+        return rule.allows(value) ? nil : (own, rule)
+    }
+
+    /// The first layer whose own limit refuses a value that the layer gives only with a profile.
+    private func outsideItsProfile(_ claims: Claims, _ value: ConfigNode)
+        -> (Int, PolicyAllowRule)?
+    {
+        for i in claims.by where !claims.named.contains(i) {
+            guard let rule = Self.rule(claims.keys, in: layers[i].document.allow) else { continue }
+            if case .patterns = rule.form { continue }
+            if !rule.allows(value) { return (i, rule) }
+        }
+        return nil
+    }
+
+    /// The profile that the merged presets leave in force: the one of the profile presets that
+    /// holds, or else the one that stands in for them.
+    private func standingProfile(_ merged: [PolicyAllowRule]) -> SecurityProfile? {
+        let keys = ["run", "profile"]
+        var left = Claims(
+            keys: keys, order: PolicyDocument.keyInfo(for: keys)?.order, by: [], values: [])
+        for (i, layer) in layers.enumerated() {
+            guard let value = layer.document.defaults.node(at: PrecedenceFold.profileKey),
+                presetOutside(i, keys, value) == nil
+            else { continue }
+            left.by.append(i)
+            left.values.append(value)
+        }
+        let value =
+            left.values.isEmpty
+            ? Self.rule(keys, in: merged)?.firstAllowed
+            : Self.strictest(left).value ?? left.values[0]
+        return value?.string.flatMap(SecurityProfile.init(rawValue:))
+    }
+
     // MARK: force
 
     mutating func force() -> ConfigNode {
@@ -183,6 +238,16 @@ struct PolicyMerger {
                     claims.path, found.holder, layer,
                     "one forces \(PolicyAllowRule.text(value)), which is outside the limit of "
                         + "the other; \(rule.summary)")
+                continue
+            }
+            if let (layer, rule) = outsideItsProfile(claims, value) {
+                // No document names the value, so the fold gives the key the first allowed one.
+                if let named = claims.named.first {
+                    conflict(
+                        claims.path, named, layer,
+                        "one forces \(PolicyAllowRule.text(value)), which is outside the limit "
+                            + "of the other; \(rule.summary)")
+                }
                 continue
             }
             forced[claims.keys] = claims
@@ -368,16 +433,28 @@ struct PolicyMerger {
     // MARK: defaults
 
     /// A preset is no rule, so a conflict takes it out and is told (rule 18).
-    mutating func presets() -> ConfigNode {
+    mutating func presets(_ merged: [PolicyAllowRule]) -> (ConfigNode, leftOut: [[String]]) {
+        var leftOut: [[String]] = []
         var top: [ConfigNode.Entry] = []
-        for claims in collect(\.defaults) {
+        var standing: [[String]: ConfigNode] = [:]
+        for (key, value) in standingProfile(merged)?.expansion ?? [] {
+            standing[Self.steps(key)] = ConfigNode(.string(value), mark: Self.mark)
+        }
+        // A profile that is outside a limit is left out. It still brings the keys that are not
+        // looser than those of the standing profile and inside every limit.
+        let brings = { (i: Int, profile: ConfigNode, keys: [String], value: ConfigNode) in
+            if presetOutside(i, ["run", "profile"], profile) == nil { return true }
+            if presetOutside(i, keys, value) != nil { return false }
+            guard let have = standing[keys] else { return true }
+            let best = PolicyOrder.stricter(value, have, PolicyDocument.keyInfo(for: keys)?.order)
+            return best.map { PolicyValueIdentity($0) == .init(value) } == true
+        }
+        for claims in collect(\.defaults, brings: brings) {
             var left = claims
             left.by = []
             left.values = []
             for (i, value) in zip(claims.by, claims.values) {
-                var one = claims
-                one.by = [i]
-                if let (layer, rule) = outside(one, value) {
+                if let (layer, rule) = presetOutside(i, claims.keys, value) {
                     warn(
                         claims,
                         "the preset \(PolicyAllowRule.text(value)) of \(layers[i].name.text) is "
@@ -388,7 +465,10 @@ struct PolicyMerger {
                 left.by.append(i)
                 left.values.append(value)
             }
-            if left.by.isEmpty { continue }
+            if left.by.isEmpty {
+                leftOut.append(claims.keys)
+                continue
+            }
             var value = Self.strictest(left).value
             if value == nil {
                 value = left.values[0]
@@ -399,7 +479,7 @@ struct PolicyMerger {
             }
             if let value { Self.put(Self.marked(value), at: claims.keys[...], into: &top) }
         }
-        return ConfigNode(.mapping(top), mark: Self.mark)
+        return (ConfigNode(.mapping(top), mark: Self.mark), leftOut)
     }
 
     private mutating func warn(_ claims: Claims, _ problem: String) {

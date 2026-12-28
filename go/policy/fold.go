@@ -123,7 +123,7 @@ func Fold(p *Policy, in Input) (Folded, error) {
 			return out, nil
 		}
 		for _, m := range missing {
-			defaults = withValue(defaults, m.names, m.value)
+			defaults = withValue(defaults, m.names, m.value, m.limit)
 		}
 	}
 }
@@ -131,12 +131,13 @@ func Fold(p *Policy, in Input) (Folded, error) {
 type missing struct {
 	names []string
 	value Value
+	limit Limit
 }
 
-// withValue gives settings with one more value. One that is there stays.
-func withValue(settings Value, names []string, value Value) Value {
+// withValue gives settings with one more value. One that is there stays, unless the limit refuses it.
+func withValue(settings Value, names []string, value Value, limit Limit) Value {
 	if len(names) == 0 {
-		if settings.kind == Absent {
+		if settings.kind == Absent || !limit.Allows(settings) {
 			return value
 		}
 		return settings
@@ -153,7 +154,7 @@ func withValue(settings Value, names []string, value Value) Value {
 		at = len(members)
 		members = append(members, Member{Name: names[0]})
 	}
-	members[at].Value = withValue(members[at].Value, names[1:], value)
+	members[at].Value = withValue(members[at].Value, names[1:], value, limit)
 	return mapOf(members...).at(settings.Line())
 }
 
@@ -192,15 +193,25 @@ func foldOnce(p *Policy, defaults Value, in Input) (Folded, []missing) {
 	out.Refused = f.refused
 	var gone []missing
 	seen := map[string]bool{}
-	for _, l := range f.limited {
+	limited := f.limited
+	if p.state == valid {
+		for _, names := range p.leftOut {
+			if limit, ok := p.limits.find(names); ok {
+				limited = append(limited, limitedKey{names, limit})
+			}
+		}
+	}
+	for _, l := range limited {
 		value, ok := l.limit.first()
 		if key := joined(l.names); ok && !seen[key] && out.Tree.under(l.names...).kind == Absent {
 			seen[key] = true
 			// The key stays empty when a round before gave it the value already, which a lower level then
-			// left no place for, or when the defaults have a value above it that is no map.
-			had := defaults.under(l.names...).kind != Absent
-			if !had && withValue(defaults, l.names, value).under(l.names...).kind != Absent {
-				gone = append(gone, missing{l.names, value})
+			// left no place for, or when the defaults have a value above it that is no map. A preset that
+			// the limit refuses gives way to the value.
+			had := defaults.under(l.names...)
+			replaces := had.kind == Absent || !l.limit.Allows(had) && !had.Equal(value)
+			if replaces && withValue(defaults, l.names, value, l.limit).under(l.names...).Equal(value) {
+				gone = append(gone, missing{l.names, value, l.limit})
 			}
 		}
 	}
@@ -353,7 +364,28 @@ func (f *folder) profile(s Settings) {
 	if limit, ok := f.limitAt(s.Level, []string{"run", "profile"}, path); ok && !limit.Allows(v) {
 		return
 	}
-	f.merge(f.top, given.settings(v.Line()), root, Path{}, s.Level)
+	settings := given.settings(v.Line())
+	if s.Level == LevelPolicy {
+		settings = f.held(settings, s.Tree)
+	}
+	f.merge(f.top, settings, root, Path{}, s.Level)
+}
+
+// held gives the keys of a forced profile inside their limits. A value that only the profile gives,
+// and that the limit of its key refuses, gives way to the first allowed one.
+func (f *folder) held(settings, force Value) Value {
+	var reader meaning
+	for _, w := range reader.keys(settings, "") {
+		limit, ok := f.policy.limits.find(w.names)
+		if !ok || limit.form == formPatterns || limit.Allows(w.value) || force.under(w.names...).kind != Absent {
+			continue
+		}
+		if first, ok := limit.first(); ok {
+			f.refuse(LevelPolicy, KeyPath(w.names...), true, w.value.shown()+" is outside the limit of the policy; "+limit.String())
+			settings = withValue(settings, w.names, first, limit)
+		}
+	}
+	return settings
 }
 
 // limitAt gives the limit that a value of the level has to keep.

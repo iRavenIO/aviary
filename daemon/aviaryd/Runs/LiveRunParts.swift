@@ -1634,29 +1634,69 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         let profileName = run.vm?.profile ?? "standard"
         let profile = config.tree["vm"]?["profiles"]?[profileName]
         let memory = run.vm?.memory ?? profile?["memory"]?.string
-        let memoryBytes = try Self.bytes(of: memory, limit: memoryLimit) ?? (8 << 30)
+        // What the Mac puts in for a key without a value keeps inside the policy's limit.
+        let policy = resolved.policy?.document
+        func key(_ names: String...) -> KeyPath { KeyPath(names.map { .key($0) }) }
+        func word(_ value: String?, _ path: KeyPath, _ own: String) throws(AviaryError) -> String {
+            if let value { return value }
+            return try PolicyChoice.word(policy, path, own: own)
+        }
+        func flag(_ value: Bool?, _ path: KeyPath, _ own: Bool) throws(AviaryError) -> Bool {
+            if let value { return value }
+            return try PolicyChoice.flag(policy, path, own: own)
+        }
+        let memoryBytes: UInt64
+        if let set = run.vm?.memory {
+            memoryBytes = try Self.bytes(of: set, limit: memoryLimit) ?? (8 << 30)
+        } else {
+            memoryBytes = try PolicyChoice.size(
+                policy, key("run", "vm", "memory"),
+                own: try Self.bytes(of: memory, limit: memoryLimit) ?? (8 << 30),
+                bytes: { [memoryLimit] in (try? Self.bytes(of: $0, limit: memoryLimit)) ?? nil })
+        }
+        let ownCPUs = profile?["cpus"]?.int ?? 4
+        let cpus: Int
+        if let set = run.vm?.cpus {
+            cpus = set
+        } else {
+            cpus =
+                try PolicyChoice.number(policy, key("run", "vm", "cpus"), want: ownCPUs) ?? ownCPUs
+        }
+        let networkMode =
+            NetworkMode(
+                rawValue: try word(
+                    run.network?.mode?.rawValue, key("run", "network", "mode"), "allowlist"))
+            ?? .allowlist
+        var network = run.network ?? ConfigRun.Network()
+        if network.mode == nil { network.mode = .init(rawValue: networkMode.rawValue) }
+        let hookSet = try word(run.agent?.hookSet, key("run", "agent", "hookSet"), "none")
         var image = try await imageSettings(projectFolder)
         image.pinnedVersion = request.imageVersion ?? image.pinnedVersion
         image.imageTag = request.imageTag?.rawValue ?? image.imageTag
         var frozen = FrozenRunConfig(
-            profile: run.profile?.rawValue ?? "strict",
-            filesystemMode: run.filesystem?.mode.flatMap { FilesystemMode(rawValue: $0.rawValue) }
+            profile: try word(run.profile?.rawValue, key("run", "profile"), "strict"),
+            filesystemMode: FilesystemMode(
+                rawValue: try word(
+                    run.filesystem?.mode?.rawValue, key("run", "filesystem", "mode"), "isolated"))
                 ?? .isolated,
-            guestUser: GuestUser(run.guest?.user ?? "agent"),
-            networkMode: run.network?.mode.flatMap { NetworkMode(rawValue: $0.rawValue) }
-                ?? .allowlist,
+            guestUser: GuestUser(
+                try word(run.guest?.user, key("run", "guest", "user"), "agent")),
+            networkMode: networkMode,
             allowRuleCount: run.network?.allow?.count ?? 0,
-            changeApply: run.changes?.apply.flatMap { ChangeApplyMode(rawValue: $0.rawValue) }
+            changeApply: ChangeApplyMode(
+                rawValue: try word(
+                    run.changes?.apply?.rawValue, key("run", "changes", "apply"), "manual"))
                 ?? .manual,
-            cpus: run.vm?.cpus ?? profile?["cpus"]?.int ?? 4,
+            cpus: cpus,
             memoryBytes: memoryBytes,
             environment: run.env ?? [:], agentArguments: run.agent?.args ?? [],
-            skipPermissions: run.agent?.skipPermissions ?? false,
+            skipPermissions: try flag(
+                run.agent?.skipPermissions, key("run", "agent", "skipPermissions"), false),
             vmLocalNames: run.filesystem?.vmLocal ?? CloneWalk.defaultVMLocalNames,
             exclude: run.security?.exclude ?? [], image: image,
             effectiveConfig: try Self.record(config.canonicalJSON),
             configOrigins: try Self.record(config.originsJSON), configHash: config.configHash,
-            network: run.network ?? ConfigRun.Network(),
+            network: network,
             agentModel: run.agent?.model, agentEffort: run.agent?.effort,
             volumes: run.filesystem?.volumes ?? [],
             // The meaning pass refused every entry that does not parse; none is left to drop.
@@ -1665,19 +1705,23 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             },
             mcpAllow: run.agent?.mcp?.allow,
             agentSignIn: run.agent?.signIn,
-            agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 },
+            agentHookSet: hookSet == "none" ? nil : hookSet,
             agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId),
             mcpWays: Self.mcpWays(config.tree),
             notices: loaded.global.notices + (resolved.project?.notices ?? []))
-        frozen.syncFromMac = run.filesystem?.syncFromMac ?? true
+        frozen.syncFromMac = try flag(
+            run.filesystem?.syncFromMac, key("run", "filesystem", "syncFromMac"), true)
         // T.7: of the effective tree, so it holds whichever image the run boots.
         frozen.rosetta = config.tree["image"]?["rosetta"]?.bool ?? false
-        frozen.keepRunning = run.keepRunning ?? false
-        frozen.restartRule = run.restart?.rawValue ?? RestartRule.afterRestart.rawValue
-        frozen.maxMinutes =
-            run.maxMinutes
-            ?? RunTimeLimit.policyMinutes(
-                resolved.policy?.document, isTask: request.life == .task)
+        frozen.keepRunning = try flag(run.keepRunning, key("run", "keepRunning"), false)
+        frozen.restartRule = try word(
+            run.restart?.rawValue, key("run", "restart"), RestartRule.afterRestart.rawValue)
+        if let set = run.maxMinutes {
+            frozen.maxMinutes = set
+        } else {
+            let isTask = request.life == .task
+            frozen.maxMinutes = try RunTimeLimit.policyMinutes(policy, isTask: isTask)
+        }
         if let level = config.origins["run.context.sift"]?.origin.level, level != .default {
             frozen.contextSift = run.context?.sift
         }
@@ -1686,8 +1730,9 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         frozen.failClosed = Self.failClosed(
             project: resolved.project?.document?.root["failClosed"],
             policy: resolved.policy?.document)
-        frozen.agentSubagents = run.agent?.subagents ?? true
-        frozen.agentFold = run.agent?.fold?.rawValue ?? "off"
+        frozen.agentSubagents = try flag(
+            run.agent?.subagents, key("run", "agent", "subagents"), true)
+        frozen.agentFold = try word(run.agent?.fold?.rawValue, key("run", "agent", "fold"), "off")
         return frozen
     }
 
@@ -1715,7 +1760,13 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         if let project, let rule = policy?.allowRule(for: path), !rule.allows(project) {
             return policyDefault ?? rule.firstAllowed?.bool ?? true
         }
-        guard let project else { return policyDefault ?? true }
+        guard let project else {
+            let own = policyDefault ?? true
+            guard let rule = policy?.allowRule(for: path),
+                !rule.allows(ConfigNode(.bool(own), mark: rule.mark))
+            else { return own }
+            return rule.firstAllowed?.bool ?? own
+        }
         return project.bool != false
     }
 

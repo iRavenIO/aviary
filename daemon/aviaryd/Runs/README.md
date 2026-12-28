@@ -10,6 +10,7 @@ the other libraries. It is the library `AviaryRuns`.
 |---|---|
 | `RunRestarts.swift`, `KeptRunLimits.swift`, `KeptRunAccess.swift` | Bring runs marked to keep running back after a restart, an agent's exit or a VM crash, never more open than they were |
 | `RunCoordinator.swift`, `RunSession.swift`, `RunParts.swift`, `LiveRunParts.swift` | Start, drive and end runs; the outside parts, real or fake |
+| `PolicyChoice.swift` | The value a run gets for a key without one; a limited key gets one inside the policy's limit, or the run is refused |
 | `AgentFileFormat.swift` | The formats of those files: JSON, a TOML table, a marked block of a Markdown file. It knows no agent |
 | `RunStartPlan.swift` | What a guest is configured with, as one function of values; its vectors are `tests/fixtures/start-plan/` |
 | `ManagedRunSettings.swift`, `AgentGuide.swift`, `SubagentFiles.swift`, `BuiltInRules.swift`, `PromptFile.swift` | Files and settings the agent gets |

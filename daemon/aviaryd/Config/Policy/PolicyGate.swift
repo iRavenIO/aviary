@@ -419,15 +419,21 @@ public enum PolicyGate {
     }
 
     /// The policy's forced value at `path`: the value written under `force`, else, for one of
-    /// the four dimension keys, the value a forced `run.profile` expands to, as the
-    /// fold locks it.
+    /// the four dimension keys, the value a forced `run.profile` expands to, held to the
+    /// limit of the key, as the fold locks it.
     public static func forcedValue(at path: KeyPath, _ policy: PolicyDocument) -> ConfigNode? {
         if let literal = policy.force.node(at: path) { return literal }
         guard let name = policy.force.node(at: PrecedenceFold.profileKey)?.string,
             let profile = SecurityProfile(rawValue: name)
         else { return nil }
         guard let found = profile.expansion.first(where: { $0.key == path }) else { return nil }
-        return ConfigNode(.string(found.value), mark: requestMark)
+        let value = ConfigNode(.string(found.value), mark: requestMark)
+        if let rule = policy.allowRule(for: path), !rule.allows(value),
+            let first = rule.firstAllowed
+        {
+            return first
+        }
+        return value
     }
 
     /// True when the policy's forced list at `path` adds to the lower levels' list (rule `add`,

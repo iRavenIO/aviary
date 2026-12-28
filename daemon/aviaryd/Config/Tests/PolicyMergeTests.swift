@@ -30,7 +30,7 @@ import Testing
             {
                 for key in ["force", "defaults", "allow"] { out[key] = policy[key] }
             }
-            out["warnings"] = VectorJSON.strings(merged.warnings.map(\.keyPath))
+            out["warnings"] = VectorJSON.strings(merged.warnings.map(\.keyPath).sorted())
             return .object(out)
         } catch let refusal as PolicyMergeRefusal {
             guard case .conflicts(let conflicts) = refusal else { throw refusal }
@@ -60,7 +60,7 @@ import Testing
             Issue.record("merge.json has no cases")
             return
         }
-        #expect(cases.count == 54)
+        #expect(cases.count == 62)
         var passed = 0
         for case .object(let item) in cases {
             let name = item["name"]?.text ?? "?"
@@ -79,6 +79,13 @@ import Testing
             let found = try Self.answer(layers)
             #expect(found == expected, "\(name)")
             if found == expected { passed += 1 }
+            // Where a case has a tree, it is what a fold of the merged policy gives with no level.
+            if let tree = item["tree"] {
+                let document = try PolicyMerge.merge(layers).document
+                let folded = PrecedenceFold.fold([], builtInExcludes: [], policy: document)
+                let json = try EffectiveConfig.canonicalJSON(of: folded.tree)
+                #expect(try VectorJSON.read(json) == tree, "\(name)")
+            }
             // Whether the policies hold together does not hang on the order of the layers.
             let turned = try Self.answer(layers.reversed())
             #expect(Self.refused(turned) == Self.refused(found), "\(name), the other way round")
