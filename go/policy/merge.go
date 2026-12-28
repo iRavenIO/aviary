@@ -539,7 +539,7 @@ func (m *merger) presets(merged *limits) (Value, [][]string) {
 		m.warnings = append(m.warnings, Fault{Path: KeyPath("defaults").join(c.path()), Reason: reason})
 	}
 	standing := m.standingProfile(merged)
-	// A profile that is outside a limit is left out. It still brings the keys that are stricter than
+	// A profile that is outside a limit is left out. It still brings the keys that are not looser than
 	// those of the standing profile and inside every limit.
 	brings := func(layer int, profile Value, w written) bool {
 		if _, _, broken := m.presetOutside(layer, []string{"run", "profile"}, profile); !broken {
@@ -553,7 +553,7 @@ func (m *merger) presets(merged *limits) (Value, [][]string) {
 			return true
 		}
 		best, known := spotAt(strings.Split(w.table, ".")).key().Stricter(w.value, have)
-		return known && best.Equal(w.value) && !w.value.Equal(have)
+		return known && best.Equal(w.value)
 	}
 	for _, c := range m.collect((*Policy).Defaults, brings) {
 		left := claims{written: c.written}

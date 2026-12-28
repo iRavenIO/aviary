@@ -49,7 +49,7 @@ func wholeEnd(end *float64, round func(float64) float64) *int64 {
 }
 
 // forced gives the value that the policy forces for a key: the one it writes, else the one that a
-// forced profile sets.
+// forced profile sets, held to the limit of the key as the fold holds it.
 func (p *Policy) forced(names []string) (Value, bool) {
 	if v := p.force.under(names...); v.kind != Absent {
 		return v, true
@@ -60,5 +60,13 @@ func (p *Policy) forced(names []string) (Value, bool) {
 		return Value{}, false
 	}
 	v := given.settings(0).under(names...)
-	return v, v.kind != Absent && v.kind != Map
+	if v.kind == Absent || v.kind == Map {
+		return v, false
+	}
+	if limit, ok := p.limits.find(names); ok && limit.form != formPatterns && !limit.Allows(v) {
+		if first, ok := limit.first(); ok {
+			return first, true
+		}
+	}
+	return v, true
 }

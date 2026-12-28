@@ -440,15 +440,14 @@ struct PolicyMerger {
         for (key, value) in standingProfile(merged)?.expansion ?? [] {
             standing[Self.steps(key)] = ConfigNode(.string(value), mark: Self.mark)
         }
-        // A profile that is outside a limit is left out. It still brings the keys that are
-        // stricter than those of the standing profile and inside every limit.
+        // A profile that is outside a limit is left out. It still brings the keys that are not
+        // looser than those of the standing profile and inside every limit.
         let brings = { (i: Int, profile: ConfigNode, keys: [String], value: ConfigNode) in
             if presetOutside(i, ["run", "profile"], profile) == nil { return true }
             if presetOutside(i, keys, value) != nil { return false }
             guard let have = standing[keys] else { return true }
             let best = PolicyOrder.stricter(value, have, PolicyDocument.keyInfo(for: keys)?.order)
             return best.map { PolicyValueIdentity($0) == .init(value) } == true
-                && PolicyValueIdentity(value) != .init(have)
         }
         for claims in collect(\.defaults, brings: brings) {
             var left = claims

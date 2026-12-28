@@ -173,7 +173,19 @@ enum GateVectors {
         let blocked = DocumentVectors.head + "force: {run: {network: {mode: blocked}}}\n"
         let hosts =
             DocumentVectors.head + "allow: {run.network.allow: {hosts: [\"*.acme.example\"]}}\n"
+        let held =
+            DocumentVectors.head
+            + "force: {run: {profile: direct}}\nallow: {run.network.mode: [blocked]}\n"
         return [
+            try yes(
+                "held-profile-set", "A forced profile's key has the value its limit holds it to",
+                "set", "{key: run.network.mode, value: blocked}", policy: held),
+            try no(
+                "held-profile-set-other", "The profile's own value is outside the limit", "set",
+                "{key: run.network.mode, value: open}", key: "run.network.mode", policy: held),
+            try no(
+                "held-profile-rule-add", "No rule where the held mode is blocked", "add_rule",
+                "{host: x.test}", key: "run.network.mode", policy: held),
             try yes("rule-add", "A new rule beside forced ones", "add_rule", "{host: x.test}"),
             try no(
                 "rule-add-blocked", "No rule under a forced mode blocked", "add_rule",
