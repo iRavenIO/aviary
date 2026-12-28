@@ -160,7 +160,7 @@ private let time = Date(timeIntervalSince1970: 5)
         let first = Task { await sync.fetch() }
         try await until { await source.tags.count == 1 }
         let second = Task { await sync.fetch() }
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { await sync.joined == 1 }
         await source.release()
         #expect(await first.value == .document(document, etag: "\"1\""))
         #expect(await second.value == .document(document, etag: "\"1\""))
@@ -181,7 +181,7 @@ private let time = Date(timeIntervalSince1970: 5)
         await source.releaseOldest()
         _ = await old.value
         let joined = Task { await sync.fetch() }
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { await sync.joined == 1 }
         await source.release()
         #expect(await joined.value == .none)
         #expect(await source.tags == [nil, nil])
@@ -218,8 +218,7 @@ private let time = Date(timeIntervalSince1970: 5)
         await sync.wake()
         try await until { clock.waiting == 1 }
         await source.release()
-        try await until { await sync.asked != nil }
-        try await Task.sleep(for: .milliseconds(50))
+        try await until { await !sync.isAsking }
         clock.advance(.seconds(5))
         try await until { await source.tags.count == 2 && clock.waiting == 1 }
         #expect(await source.cancelled == false)

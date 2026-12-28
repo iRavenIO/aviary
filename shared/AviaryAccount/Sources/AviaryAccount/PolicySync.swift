@@ -30,6 +30,9 @@ actor PolicySync {
     /// The question that runs: a second caller joins it, so that no late answer passes a newer one.
     private var running: (number: Int, task: Task<PolicyAnswer, Never>)?
     private var questions = 0
+    /// Counts the callers that joined a running question.
+    private(set) var joined = 0
+    var isAsking: Bool { running != nil }
     /// Counts the times of forgetting. An answer of an earlier time is dropped.
     private var generation = 0
     /// Set by a forgetting until the next start: a sign-out that still waits must not be undone by
@@ -102,11 +105,16 @@ actor PolicySync {
 
     @discardableResult func fetch() async -> PolicyAnswer {
         guard !forgotten else { return .notSignedIn }
-        if let running { return await running.task.value }
+        if let running {
+            joined += 1
+            return await running.task.value
+        }
         questions += 1
         let number = questions
+        // Read here: a sign-out may run before the task does.
+        let started = generation
         let task = Task {
-            let answer = await ask()
+            let answer = await ask(started: started)
             if running?.number == number { running = nil }
             return answer
         }
@@ -114,8 +122,8 @@ actor PolicySync {
         return await task.value
     }
 
-    private func ask() async -> PolicyAnswer {
-        let started = generation
+    private func ask(started: Int) async -> PolicyAnswer {
+        guard started == generation else { return .notSignedIn }
         var tag = etag
         // A daemon that does not hold the document gets it again, not "not changed".
         if tag != nil, await receiver.held() != .document { tag = nil }
