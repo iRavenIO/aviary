@@ -87,8 +87,9 @@ A policy is at most 1 MiB.
 
 While you are signed in, the app asks the server for its policy at sign-in, at each start, every 15
 minutes and after the Mac wakes. Settings, Account shows when it last asked, and "Check now" asks at
-once. A document that did not change is not sent again. After a failed question, and while a refused
-document is all there is, it asks again after one minute, then after twice as long, up to one hour.
+once. A document that did not change is not sent again. After a failed question it asks again after one
+minute, then after twice as long, up to one hour. While a refused document is all there is, it asks
+again in the same way, up to 15 minutes.
 
 ## If runs stop because the mark cannot be read
 

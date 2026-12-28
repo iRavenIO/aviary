@@ -9,21 +9,23 @@ actor FakeSource: PolicySource {
     var answers: [PolicyAnswer]
     private(set) var tags: [String?] = []
     private(set) var cancelled = false
-    private var held: CheckedContinuation<Void, Never>?
+    private var held: [CheckedContinuation<Void, Never>] = []
     private var holding = false
 
     init(_ answers: [PolicyAnswer]) { self.answers = answers }
     func hold() { holding = true }
     func release() {
         holding = false
-        held?.resume()
-        held = nil
+        for waiting in held { waiting.resume() }
+        held = []
     }
+    func releaseOldest() { held.removeFirst().resume() }
     func fetch(etag: String?) async -> PolicyAnswer {
         tags.append(etag)
-        if holding { await withCheckedContinuation { held = $0 } }
+        let answer = answers.count > 1 ? answers.removeFirst() : answers[0]
+        if holding { await withCheckedContinuation { held.append($0) } }
         if Task.isCancelled { cancelled = true }
-        return answers.count > 1 ? answers.removeFirst() : answers[0]
+        return answer
     }
 }
 
@@ -131,6 +133,62 @@ private let time = Date(timeIntervalSince1970: 5)
         await sync.forget()
     }
 
+    @Test func theWaitsAfterARefusalNeverPassTheInterval() async throws {
+        let source = FakeSource([.document(document, etag: "\"1\"")])
+        let daemon = FakeDaemon()
+        await daemon.hold(.unreadable)
+        let clock = TestClock()
+        let sync = sync(source, daemon, clock)
+        await sync.start()
+        var count = 1
+        for wait in [60, 120, 240, 480, 900, 900] {
+            try await until { await source.tags.count == count && clock.waiting == 1 }
+            clock.advance(.seconds(wait - 1))
+            #expect(await source.tags.count == count)
+            clock.advance(.seconds(1))
+            count += 1
+        }
+        try await until { await source.tags.count == count }
+        await sync.forget()
+    }
+
+    @Test func twoCallersAskTheServerOnce() async throws {
+        let source = FakeSource([.document(document, etag: "\"1\""), .none])
+        let daemon = FakeDaemon()
+        let sync = sync(source, daemon)
+        await source.hold()
+        let first = Task { await sync.fetch() }
+        try await until { await source.tags.count == 1 }
+        let second = Task { await sync.fetch() }
+        try await Task.sleep(for: .milliseconds(50))
+        await source.release()
+        #expect(await first.value == .document(document, etag: "\"1\""))
+        #expect(await second.value == .document(document, etag: "\"1\""))
+        #expect(await source.tags.count == 1)
+        #expect(await daemon.calls == [.take(document, url, time)])
+    }
+
+    @Test func aNewSignInNeverJoinsAQuestionOfTheOldOne() async throws {
+        let source = FakeSource([.document(document, etag: "\"1\""), .none])
+        let daemon = FakeDaemon()
+        let sync = sync(source, daemon)
+        await source.hold()
+        let old = Task { await sync.fetch() }
+        try await until { await source.tags.count == 1 }
+        await sync.forget()
+        await sync.start()
+        try await until { await source.tags.count == 2 }
+        await source.releaseOldest()
+        _ = await old.value
+        let joined = Task { await sync.fetch() }
+        try await Task.sleep(for: .milliseconds(50))
+        await source.release()
+        #expect(await joined.value == .none)
+        #expect(await source.tags == [nil, nil])
+        #expect(await daemon.calls == [.forget(url), .take(nil, url, time)])
+        await sync.forget()
+    }
+
     @Test func theFirstQuestionAndTheRepeatsAreSpread() async throws {
         let source = FakeSource([.none])
         let clock = TestClock()
@@ -160,6 +218,8 @@ private let time = Date(timeIntervalSince1970: 5)
         await sync.wake()
         try await until { clock.waiting == 1 }
         await source.release()
+        try await until { await sync.asked != nil }
+        try await Task.sleep(for: .milliseconds(50))
         clock.advance(.seconds(5))
         try await until { await source.tags.count == 2 && clock.waiting == 1 }
         #expect(await source.cancelled == false)

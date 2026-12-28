@@ -27,6 +27,9 @@ actor PolicySync {
     private(set) var asked: PolicyAsked?
     private var etag: String?
     private var loop: Task<Void, Never>?
+    /// The question that runs: a second caller joins it, so that no late answer passes a newer one.
+    private var running: (number: Int, task: Task<PolicyAnswer, Never>)?
+    private var questions = 0
     /// Counts the times of forgetting. An answer of an earlier time is dropped.
     private var generation = 0
     /// Set by a forgetting until the next start: a sign-out that still waits must not be undone by
@@ -63,12 +66,13 @@ actor PolicySync {
             while !Task.isCancelled {
                 // Not cancelled with the round: a fetch that is cut off would be told to the daemon
                 // as a failure.
-                let sooner = await Task { await self?.round() ?? false }.value
+                let next = await Task { await self?.round() ?? .usual }.value
                 if Task.isCancelled { return }
                 let wait: Duration
-                if sooner {
-                    wait = waits.take()
-                } else {
+                switch next {
+                case .afterFailure: wait = waits.take()
+                case .afterRefusal: wait = min(waits.take(), Self.interval)
+                case .usual:
                     waits = Backoff()
                     wait = Self.interval.scaled(by: 1 + (random() - 0.5) * 2 * Self.repeatSpread)
                 }
@@ -83,18 +87,34 @@ actor PolicySync {
         start(spread: true)
     }
 
-    /// One question of the round. True when the next one is to come sooner.
-    private func round() async -> Bool {
+    private enum Next { case usual, afterFailure, afterRefusal }
+
+    /// One question of the round, and when the next one is to come.
+    private func round() async -> Next {
         switch await fetch() {
-        case .failed: true
-        case .notSignedIn: false
+        case .failed: .afterFailure
+        case .notSignedIn: .usual
         // A refused document and no good one before it: nothing starts until another is taken.
-        case .document, .notChanged, .none: await receiver.held() == .unreadable
+        case .document, .notChanged, .none:
+            await receiver.held() == .unreadable ? .afterRefusal : .usual
         }
     }
 
     @discardableResult func fetch() async -> PolicyAnswer {
         guard !forgotten else { return .notSignedIn }
+        if let running { return await running.task.value }
+        questions += 1
+        let number = questions
+        let task = Task {
+            let answer = await ask()
+            if running?.number == number { running = nil }
+            return answer
+        }
+        running = (number, task)
+        return await task.value
+    }
+
+    private func ask() async -> PolicyAnswer {
         let started = generation
         var tag = etag
         // A daemon that does not hold the document gets it again, not "not changed".
@@ -132,6 +152,7 @@ actor PolicySync {
         forgotten = true
         etag = nil
         asked = nil
+        running = nil
         loop?.cancel()
         loop = nil
         let server = server
