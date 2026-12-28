@@ -550,22 +550,35 @@ func TestManyLoudExecsLeaveNoOutput(t *testing.T) {
 		_, _ = out.Write(loud)
 		_, _ = out.CloseWrite(), bad.CloseWrite()
 		g.send(link.Exited{ID: s.ID})
-	}), change)
+	}), func(c *Config) {
+		change(c)
+		c.Limits.Heartbeat = time.Second // it ends a cut-off
+	})
 	b.until(run.Running)
 	c := b.k.calls
 	const more = 5
-	var first []*live
-	for i := range lastEnded + more {
-		code, _ := core.call(&bob, "POST", theRun+"execs", fmt.Sprintf("key-number-%08d", i), `{"kind":"exec","argv":["loud"]}`)
-		if code >= 300 {
-			t.Fatalf("exec %d: %d", i, code)
-		}
+	start := func(i int) *live {
+		eventually(t, fmt.Sprintf("the start of exec %d", i), func() bool {
+			code, answer := core.call(&bob, "POST", theRun+"execs", fmt.Sprintf("key-number-%08d", i), `{"kind":"exec","argv":["loud"]}`)
+			// A run whose log lags is cut off, and takes no program until the next record is written in time.
+			if code == http.StatusConflict && codeOf(answer) == string(run.WrongState) {
+				return false
+			}
+			if code >= 300 {
+				t.Fatalf("exec %d: %d %v", i, code, answer)
+			}
+			return true
+		})
 		l := c.find([]string{fmt.Sprintf("x%d", i+1)})
 		if l == nil {
 			t.Fatalf("exec %d is not known", i)
 		}
 		eventually(t, "its end", l.over)
-		if i < more {
+		return l
+	}
+	var first []*live
+	for i := range lastEnded + more {
+		if l := start(i); i < more {
 			first = append(first, l)
 		}
 	}
@@ -577,9 +590,15 @@ func TestManyLoudExecsLeaveNoOutput(t *testing.T) {
 			return l.dropped && l.about.Argv == nil && l.out[1].b == nil && l.out[2].b == nil
 		})
 	}
-	if l := c.find([]string{fmt.Sprintf("x%d", lastEnded+more)}); l == nil || len(l.out[1].b) != len(loud) {
-		t.Error("the newest one has lost its output")
-	}
+	// One that a cut-off ended has less output, so the next one is asked then.
+	next := lastEnded + more
+	eventually(t, "a newest one with its output", func() bool {
+		l := start(next)
+		next++
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.out[1].b) == len(loud)
+	})
 	b.cancel()
 	b.over()
 }
