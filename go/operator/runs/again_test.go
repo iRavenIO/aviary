@@ -92,13 +92,36 @@ func TestARunThatLostItsStatusMeetsItsOldID(t *testing.T) {
 			c.kubelet("keeper", "keeper", corev1.PodFailed, ended(5, refused, c.now))
 			c.steps(4)
 			run := c.wantState(v1alpha1.StateFailed)
-			if run.Status.End.Reason != v1alpha1.EndNotStarted || run.Status.Failure == nil || !strings.HasSuffix(run.Status.Failure.Message, "The work may have run before.") {
+			if run.Status.End.Reason != v1alpha1.EndNotStarted || run.Status.Failure == nil || !strings.HasSuffix(run.Status.Failure.Message, "If this run was known to the core from before, its work may have run already.") {
 				t.Errorf("%+v %+v", run.Status.End, run.Status.Failure)
 			}
 			if there[corev1.Pod](c, runNS, "agent") != nil {
 				t.Error("the machine stays")
 			}
 		})
+	}
+}
+
+// Today's behaviour: the core was not asked, so the end does not say that the work may have run (issue 33).
+func TestARunBackWithoutStatusOnAFullClusterSaysOnlyThatTheClusterIsFull(t *testing.T) {
+	c := usual(t)
+	c.running()
+	c.restored()
+	for _, n := range []string{"1", "2"} {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespacePrefix + strings.Repeat(n, 32), Labels: map[string]string{ManagedLabel: ManagedRun}}}
+		if err := c.raw.Create(ctx, ns); err != nil {
+			t.Fatal(err)
+		}
+	}
+	made := c.keepersMade()
+	c.steps(4)
+	run := c.wantState(v1alpha1.StateFailed)
+	const full = "This cluster runs at most 2 runs at once, and as many are running."
+	if run.Status.Failure == nil || run.Status.Failure.Code != "start_failed" || run.Status.Failure.Message != full {
+		t.Errorf("%+v", run.Status.Failure)
+	}
+	if c.keepersMade() != made || there[corev1.Pod](c, runNS, "agent") != nil {
+		t.Error("something was started")
 	}
 }
 

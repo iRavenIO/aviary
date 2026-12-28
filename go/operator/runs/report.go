@@ -173,7 +173,7 @@ func readMessage(text string, code int32) (*report, error) {
 		}
 		// The core knows the id of the run from before, for example from before the Run lost its status.
 		if in.Failure == "start_failed" && slices.Contains(knownToCore, in.Refusal) {
-			said += " The core refused to start it, because it knows this run from before. The work may have run before."
+			said += " The core refused to start it. If this run was known to the core from before, its work may have run already."
 		}
 		out.Failure = &failure{string(in.Failure), said}
 		if in.Failure == "start_failed" && in.Cause == run.CauseVisitor {
