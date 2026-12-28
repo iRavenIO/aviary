@@ -385,6 +385,8 @@ import Testing
         shells.resize(id, cols: 0, rows: 40)
         shells.resize(id, cols: 1001, rows: 40)
         shells.resize(id, cols: 120, rows: 40)
+        // The two shells open on tasks of their own, so their order is free without this wait.
+        #expect(await eventually { client.calls.count == 1 })
         shells.addShell(runId: "run_1")
         #expect(await eventually { client.calls.count == 2 })
         #expect(client.calls[1].rows == 40 && client.calls[1].columns == 120)

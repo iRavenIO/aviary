@@ -496,18 +496,25 @@ extension RunWorld {
         var echoed = [UInt8](repeating: 0, count: 4096)
         while read(terminal.a, &echoed, echoed.count) > 0 {}
         let slave = terminal.b
-        let task = Task.detached { try SecretInput.prompt(slot: "demo", from: slave) }
-        // Once echo is off, an empty line follows, so a prompt that dropped the paste ends with
-        // nothing instead of waiting. Bounded by steps, not by a limit on the run.
-        for _ in 0..<500 {
-            var now = termios()
-            tcgetattr(slave, &now)
-            if now.c_lflag & tcflag_t(ECHO) == 0 { break }
-            try await Task.sleep(for: .milliseconds(10))
+        let master = terminal.a
+        let expire: @Sendable () -> Void = { hangUp(master) }
+        try await withLimit(expire) {
+            // The prompt blocks in `read`: on a thread of its own, not on one of the pool.
+            async let read = onOwnThread {
+                Result { try SecretInput.prompt(slot: "demo", from: slave) }
+            }
+            // Once echo is off, an empty line follows, so a prompt that dropped the paste ends
+            // with nothing instead of waiting.
+            for _ in 0..<500 {
+                var now = termios()
+                tcgetattr(slave, &now)
+                if now.c_lflag & tcflag_t(ECHO) == 0 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            _ = "\n".withCString { write(master, $0, strlen($0)) }
+            let got = try await read.get()
+            #expect(got == Self.token)
         }
-        _ = "\n".withCString { write(terminal.a, $0, strlen($0)) }
-        let got = try await task.value
-        #expect(got == Self.token)
     }
 
     @Test func hostProgramResolutionNeverUsesAShell() throws {
