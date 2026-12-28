@@ -60,7 +60,7 @@ func TestFailedStartsAreNoRestore(t *testing.T) {
 				}
 				for _, letter := range order {
 					p.options.Marks = &lossyMarks{Marks: outside, orders: string(letter)}
-					c, err := Open(t.Context(), p.options)
+					c, err := p.try(p.options)
 					if (err == nil) != (letter == 'k') {
 						t.Fatal(err)
 					}
@@ -118,17 +118,19 @@ func TestALogUnderANewSenderIsNotTakenOnItsWord(t *testing.T) {
 			p.options.Dir = backup
 			outside := p.options.Marks
 			p.options.Marks = &lossyMarks{Marks: outside, orders: "f"}
-			if _, err := Open(t.Context(), p.options); err == nil {
+			if _, err := p.try(p.options); err == nil {
 				t.Fatal("the start did not fail")
 			}
 			p.options.Marks = outside
 			s := must(openState(filepath.Join(backup, fileState)))
+			t.Cleanup(func() { _ = s.db.Close() })
 			own, _, err := s.own()
 			if err != nil || own.sender == first {
 				t.Fatal("the core is no new sender", err)
 			}
 			must(0, s.db.Close())
 			store := must(recordsqlite.Open(filepath.Join(backup, dirSenders, own.sender, fileLog)))
+			t.Cleanup(func() { _ = store.Close() })
 			w := must(record.NewWriter(t.Context(), record.WriterOptions{Store: store, DeviceID: own.sender, Clock: func() int64 { return p.now.Load() },
 				Keys: func() ([]record.Signer, error) { return nil, errors.New("the forger has no keys") }}))
 			forge(t, w, store)
@@ -151,7 +153,7 @@ func TestALogUnderANewSenderIsNotTakenOnItsWord(t *testing.T) {
 	p.options.Dir = backup
 	outside := p.options.Marks
 	p.options.Marks = &lossyMarks{Marks: outside, orders: "f"}
-	_, err := Open(t.Context(), p.options)
+	_, err := p.try(p.options)
 	if err == nil {
 		t.Fatal("the start did not fail")
 	}
