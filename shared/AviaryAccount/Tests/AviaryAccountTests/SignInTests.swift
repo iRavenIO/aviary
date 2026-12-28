@@ -100,7 +100,7 @@ extension Account {
         Account(
             server: AccountServer(loopback: rig.server.address, clientID: StandInServer.clientID)!,
             policy: rig.daemon, tokenStore: keychain, signOutNotes: rig.notes, webSignIn: rig.web,
-            clock: rig.clock)
+            clock: rig.clock, random: { 0 })
     }
 
     @Test func aSignOutWithALockedKeychainLasts() async throws {
@@ -407,7 +407,8 @@ extension Account {
         rig.keychain.copy(to: keychain)
         let next = Account(
             server: AccountServer(loopback: rig.server.address, clientID: StandInServer.clientID)!,
-            policy: rig.daemon, tokenStore: keychain, signOutNotes: rig.notes, clock: rig.clock)
+            policy: rig.daemon, tokenStore: keychain, signOutNotes: rig.notes, clock: rig.clock,
+            random: { 0 })
         _ = try await next.start()
         #expect(await rig.daemon.forgotten == [rig.server.address])
     }
@@ -504,11 +505,11 @@ extension Account {
         try await rig.signIn()
         let large = Data(repeating: 0x61, count: 300 * 1024)
         rig.server.set { $0.policy = large }
-        #expect(await rig.account.fetchPolicy() == .document(large, etag: nil))
+        #expect(await rig.account.fetchPolicy() == .document(large, etag: "\"0\""))
         rig.server.set { $0.policy = Data(repeating: 0x61, count: 1 << 20) }
         #expect(
             await rig.account.fetchPolicy()
-                == .document(Data(repeating: 0x61, count: 1 << 20), etag: nil))
+                == .document(Data(repeating: 0x61, count: 1 << 20), etag: "\"0\""))
         rig.server.set { $0.policy = Data(repeating: 0x61, count: (1 << 20) + 1) }
         #expect(await rig.account.fetchPolicy() == .failed(.tooLarge))
     }

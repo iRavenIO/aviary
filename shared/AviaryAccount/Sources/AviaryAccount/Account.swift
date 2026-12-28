@@ -36,6 +36,7 @@ public actor Account {
     private let receiver: any PolicyReceiver
     private let clock: any Clock<Duration>
     private let now: @Sendable () -> Date
+    private let random: @Sendable () -> Double
 
     public private(set) var server: AccountServer
     private var client: OdinClient?
@@ -61,7 +62,8 @@ public actor Account {
         signOutNotes: any SignOutNotes,
         webSignIn: any WebSignIn = SystemWebSignIn(),
         clock: any Clock<Duration> = ContinuousClock(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
     ) {
         self.server = server
         self.receiver = policy
@@ -69,13 +71,14 @@ public actor Account {
         self.web = webSignIn
         self.clock = clock
         self.now = now
+        self.random = random
         self.notes = signOutNotes
         let client = Self.client(server, tokenStore, webSignIn)
         let outbox = PolicyOutbox(clock: clock)
         self.outbox = outbox
         self.wanted = server
         self.client = client
-        self.sync = Self.sync(server, client, policy, outbox, clock, now)
+        self.sync = Self.sync(server, client, policy, outbox, clock, now, random)
     }
 
     private static func client(
@@ -92,12 +95,13 @@ public actor Account {
     private static func sync(
         _ server: AccountServer, _ client: OdinClient?, _ receiver: any PolicyReceiver,
         _ outbox: PolicyOutbox,
-        _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date
+        _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date,
+        _ random: @escaping @Sendable () -> Double
     ) -> PolicySync {
         let source: any PolicySource = client.map { OdinPolicySource(client: $0) } ?? NoSource()
         return PolicySync(
             server: server.address, source: source, receiver: receiver, outbox: outbox,
-            clock: clock, now: now)
+            clock: clock, now: now, random: random)
     }
 
     private struct NoSource: PolicySource {
@@ -118,7 +122,7 @@ public actor Account {
 
     // MARK: start and sign-in
 
-    /// Call once at each start of the app. With a kept session it starts the daily policy fetch;
+    /// Call once at each start of the app. With a kept session it starts the policy fetches;
     /// without one it tells the daemon to forget.
     @discardableResult public func start() async throws -> SignedInPerson? {
         let asked = epoch
@@ -137,7 +141,7 @@ public actor Account {
             if client?.auth.user == nil { await sync.forget() }
             return nil
         }
-        await sync.start()
+        await sync.start(spread: true)
         return person(user)
     }
 
@@ -375,7 +379,7 @@ public actor Account {
         changing = false
         server = wanted
         client = Self.client(server, store, web)
-        sync = Self.sync(server, client, receiver, outbox, clock, now)
+        sync = Self.sync(server, client, receiver, outbox, clock, now, random)
         // A sign-in that began while the old session ended belongs to the old server: it is dropped.
         epoch += 1
     }
@@ -404,9 +408,19 @@ public actor Account {
 
     // MARK: policy
 
-    /// Fetches the policy now, besides the daily round.
+    /// Fetches the policy now, besides the round.
     @discardableResult public func fetchPolicy() async -> PolicyAnswer {
         await sync.fetch()
+    }
+
+    /// Nil when nobody is signed in, or the server was not asked yet.
+    public func policyAsked() async -> PolicyAsked? {
+        await sync.asked
+    }
+
+    /// The Mac woke: the server is asked again soon.
+    public func wake() async {
+        await sync.wake()
     }
 }
 

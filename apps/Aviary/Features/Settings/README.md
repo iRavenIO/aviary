@@ -7,7 +7,7 @@ The Settings page: sign-in, credentials, data, and every configuration key.
 | File | Content |
 |---|---|
 | `SettingsPage.swift` | The page and its tabs |
-| `AccountSection.swift` | The optional account: server, sign-in forms, policy in force |
+| `AccountSection.swift` | The optional account: server, sign-in forms, policy in force, when it was last asked for, "Check now" |
 | `AllSettingsSection.swift` | Every policy or preference key |
 | `CredentialsSection.swift` | Stored credentials, grouped |
 | `SignInTerminal.swift` | The terminal of a sign-in setup command |

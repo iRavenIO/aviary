@@ -243,6 +243,9 @@ reads changes.
 Somebody who is signed in to a server of Aviary also has its policy ([ADR 0015](adr/0015-policy-from-the-server.md)).
 The app hands the document to the daemon. The daemon judges it and keeps it.
 
+The app asks for it every 15 minutes while you are signed in ([when the app asks](server.md#when-the-app-asks)).
+A run that is going keeps the rules it began with.
+
 A document is taken when it is valid, at most 1 MiB, and its version is higher than the last one taken from
 that server, or it has that version and the same bytes. A refused document changes nothing: the last good one
 holds, and the refusal is kept. The count stays after a sign-out, and another `id` does not start it anew.

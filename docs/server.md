@@ -83,6 +83,13 @@ new "none", arrives.
 
 A policy is at most 1 MiB.
 
+## When the app asks
+
+While you are signed in, the app asks the server for its policy at sign-in, at each start, every 15
+minutes and after the Mac wakes. Settings, Account shows when it last asked, and "Check now" asks at
+once. A document that did not change is not sent again. After a failed question, and while a refused
+document is all there is, it asks again after one minute, then after twice as long, up to one hour.
+
 ## If runs stop because the mark cannot be read
 
 The daemon keeps the highest version of each policy it took in the Keychain. If that item cannot be
