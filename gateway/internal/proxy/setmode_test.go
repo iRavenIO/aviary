@@ -23,7 +23,24 @@ func (h *harness) served() int {
 	return len(h.srv.streams)
 }
 
-// switched sends set-mode and waits until the policy has the mode.
+// noChanges is the number of set-mode messages logged as changing nothing.
+func (h *harness) noChanges() int { return strings.Count(string(h.logs.bytes()), "no change") }
+
+// repeated sends m again and waits until it is logged as no change. Control
+// messages are handled one at a time, so the first setMode has then returned.
+func (h *harness) repeated(m wire.SetMode) {
+	h.t.Helper()
+	before := h.noChanges()
+	h.send(m)
+	for deadline := time.Now().Add(5 * time.Second); h.noChanges() <= before; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatal("the switch did not finish")
+		}
+	}
+}
+
+// switched sends set-mode and waits until the policy has the mode and the
+// streams it refuses are closed.
 func (h *harness) switched(mode string) {
 	h.t.Helper()
 	h.send(wire.SetMode{Mode: mode})
@@ -32,6 +49,7 @@ func (h *harness) switched(mode string) {
 			h.t.Fatal("the mode did not change")
 		}
 	}
+	h.repeated(wire.SetMode{Mode: mode})
 }
 
 // isClosed reads a byte and reports whether the stream was closed, not
@@ -57,9 +75,10 @@ func TestSetModeBlocksRightAfterTheSwitch(t *testing.T) {
 		t.Fatalf("a rule host: %d", got)
 	}
 	// the same mode again changes nothing
+	before := h.noChanges()
 	h.send(wire.SetMode{Mode: wire.ModeAllowlist})
 	h.applied("mark")
-	if h.mode() != wire.ModeAllowlist || !strings.Contains(string(h.logs.bytes()), "no change") {
+	if h.mode() != wire.ModeAllowlist || h.noChanges() != before+1 {
 		t.Fatalf("mode %s", h.mode())
 	}
 	h.switched(wire.ModeOpen)
@@ -274,12 +293,14 @@ const badBody = `{"model":"x","messages":"no"}`
 
 func (h *harness) switchedWith(mode string, rules ...wire.Rule) {
 	h.t.Helper()
-	h.send(wire.SetMode{Mode: mode, AgentRules: rules})
+	m := wire.SetMode{Mode: mode, AgentRules: rules}
+	h.send(m)
 	for deadline := time.Now().Add(5 * time.Second); h.mode() != mode; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			h.t.Fatal("the mode did not change")
 		}
 	}
+	h.repeated(m)
 }
 
 func (h *harness) modelStatus(method, path, body string) int {
