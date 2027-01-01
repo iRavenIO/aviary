@@ -653,7 +653,17 @@ private struct RetryServiceKey: EnvironmentKey {
     static var defaultValue: (() -> Void)? { nil }
 }
 
+private struct ShowBuildKey: EnvironmentKey {
+    static var defaultValue: (() -> Void)? { nil }
+}
+
 extension EnvironmentValues {
+    /// Opens the build of the Linux image; nil while none is built, and where no page gives it.
+    var showBuild: (() -> Void)? {
+        get { self[ShowBuildKey.self] }
+        set { self[ShowBuildKey.self] = newValue }
+    }
+
     /// Looks for the background service again, as the notice of the window does; nil where no page
     /// gives it.
     var retryService: (() -> Void)? {

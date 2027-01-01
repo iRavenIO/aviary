@@ -1234,6 +1234,7 @@ public actor RunCoordinator {
         if let reason = end.failureReason {
             try? await parts.records.setFailure(id, reason: reason)
         }
+        if let reason = end.reason { try? await parts.records.setEndReason(id, reason) }
         do {
             try await parts.records.moveToEnd(
                 id, end.state, endedAt: end.endedAt, task: end.task, actor: end.actor)
@@ -2568,7 +2569,9 @@ public actor RunCoordinator {
             UnwrittenRunEnd(
                 state: state, endedAt: ended,
                 exitCode: seenExit.map { Self.exitCode($0.code, $0.signal) },
-                failureReason: failure, task: task, actor: actor))
+                failureReason: failure, task: task, actor: actor,
+                reason: HeadlessResult.reason(
+                    result, limit: reachedLimit, stoppedBy: s.stoppedByDaemon ? nil : actor)))
 
         // The last lines of the run say where it goes on, or why it does not.
         let next =

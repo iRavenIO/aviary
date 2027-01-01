@@ -397,7 +397,8 @@ struct RootView: View {
                 rightPanelShown: .constant(columns.rightPanel == .column),
                 rightPanelOver: columns.rightPanel == .over,
                 onCloseOver: { navigation.rightPanelOver = false },
-                onToggleRunList: toggleRunList)
+                onToggleRunList: toggleRunList,
+                onOpenImages: { navigation.page = .images })
         case .images: ImagesPage(model: model)
         case .settings: SettingsPage(model: model, tab: navigation.settingsTab)
         case .review: ReviewPage(model: model, open: { navigation.page = $0 })
