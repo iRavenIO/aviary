@@ -143,6 +143,21 @@ enum RecordVectors {
         }
     }
 
+    /// The files that the Go code writes: what a runtime reports of itself, and logs of a service, whose schema this
+    /// verifier does not know. `older.json` has the answers of a reader without that schema.
+    @Test func theVectorsOfTheGoCode() throws {
+        let folder = RecordVectors.root.appendingPathComponent("tests/fixtures/record-vectors-go")
+        let data = try Data(contentsOf: folder.appendingPathComponent("older.json"))
+        let list = try #require(
+            try CanonicalJSON.parseStrict(data).members?["cases"]?.elements)
+        #expect(!list.isEmpty)
+        for json in list {
+            let item = try #require(VectorCase(json))
+            let file = try Data(contentsOf: folder.appendingPathComponent(item.file))
+            #expect(try item.answered(file) == item, "\(item.name)")
+        }
+    }
+
     @Test func theSignaturesVerify() throws {
         let pairs = try RecordVectors.pairs()
         let entries = try RecordVectors.signatures()

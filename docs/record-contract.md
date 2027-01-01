@@ -10,6 +10,9 @@ What the events mean to a reader (turns, tool calls, tokens) is in
 ([adr/0010-local-log-record-format.md](adr/0010-local-log-record-format.md)). Where this file and another document
 differ, this file holds; section 14 lists the differences.
 
+**Version 1.1** (January 2027). New since 1.0: a record of a service (section 4.6) and the origin `runtime` (section 4.1).
+Every log of 1.0 keeps its bytes and its answer.
+
 **Status.** The Mac follows all of this file, except what is marked **cluster only**: those records are
 written by the cluster edition, which is a preview, and the Mac does not write them.
 
@@ -179,11 +182,16 @@ new member must be optional, and a record without it must keep its old meaning. 
 | Member | Values |
 |---|---|
 | `kind` | `system` `user` `context` `assistant` `tool` `process` `file` `net` `dns` `blocked` `checkpoint` `apply` `gap` `alert` `lifecycle` `advisor` `browser` `loss` (`Event:47-57`) |
-| `origin` | `host.gateway` `host.share` `host.vm` `host.monitor` `guest.sensor` `guest.terminal` `agent.hook` `agent.otel` (`Event:59-68`) |
+| `origin` | `host.gateway` `host.share` `host.vm` `host.monitor` `guest.sensor` `guest.terminal` `agent.hook` `agent.otel` (`Event:59-68`), and from 1.1 `runtime` |
 
 On a cluster `host.gateway` is the keeper's gateway helpers and `host.vm` is the keeper itself. No
 new origin is made. A writer uses only these values: the Mac's table refuses others
 (`daemon/aviaryd/Storage/Schema/Migration0013.swift:16-26`). A verifier accepts an unknown value.
+
+`runtime` is a program that runs the loop of an agent itself and reports what it does, so it is neither a hook nor the host.
+Its trust is always `agent`, the weakest one. Such a record proves that the runtime said so at that place in the log, and not that it
+is true. An actor in it does not count, a marker in it starts and ends nothing, and a `loss` in it is `columns`. A verifier of 1.0
+takes the record as one with an origin it does not know: no fault, and no more trust. The Mac writes no such record.
 
 ### 4.2 The five members of a record that did not fit
 
@@ -299,6 +307,44 @@ sha384:0b2f65bfec3bc6f0b1a776fe32d92ebff29494e1c137ab59c043c8ac0fcc0f1128e420372
 The form, both hashes and the link were computed again for this contract with a separate program
 that shares no code with Aviary. All agree. The two fixtures share the link but not the numbering
 (`seq` 1, then 4), so they are not a valid chain.
+
+### 4.6 A record of a service
+
+A service that is no run can chain and seal a log of its own acts: who signed in, who changed a role. Its schema is
+`odin-event/v1`. The hash, the chain, the seal and the export file are the ones of a run. **Not on the Mac:** no Mac writes
+such a log, and the verifier there answers `schema`.
+
+| Member | Type | Present | Meaning |
+|---|---|---|---|
+| `schema` | string | always | `odin-event/v1` |
+| `device_id`, `event_id`, `seq`, `prev_hash` | | as in section 4 | The same. `device_id` is the sender |
+| `run_id` | string | always | The stream, in the form of a run's id. A service with one stream uses one id for ever |
+| `ts` | whole number | always | When it happened |
+| `seen_ts` | whole number | always | When the sender learned it |
+| `action` | string | always | A dotted name of 1 to 128 characters: parts of `a-z`, `0-9`, `-`, `_` |
+| `outcome` | string | always | `ok`, `error`, `blocked`, `running` |
+| `trust` | string | always | `service` or `relayed`, below |
+| `source` | string | always | The system that the event is from, 1 to 128 bytes, no character below U+0020 and no U+007F |
+| `source_id` | string | always with `relayed` | Its id there, 1 to 512 bytes, the same characters |
+| `actor` | object | optional | Section 5. Absent when nobody knows who acted |
+| `targets` | array | optional | What it was done to: objects with `type` (as `action`, at most 64) and `id` (as `source_id`) |
+| `attrs` | object | optional | The service's own. Nothing moves to a blob, so the record must fit into 32,768 bytes |
+
+- `service`: the sender is the system that acted, and it wrote the record as it acted.
+- `relayed`: the sender fetched the event later. The record is the word of `source`. What happened to it before `seen_ts`
+  nobody can prove. A verifier counts these records and says so beside its answer.
+- A verifier is stricter here than with a run: a value of `trust` or `outcome` outside the list, and every member that has
+  not its form, is `columns`.
+- There are no markers, no heartbeats and no `loss`. So a good answer says that no record was changed or taken away up to the
+  seal. It does not say that the service wrote one for every act.
+- All records of a log have the schema of the first one. Another known schema in between is the fault `schema`. Who expects a run
+  asks for a run: a log of a service is never the answer to that.
+
+Example, the second record of a log:
+
+```
+{"action":"user.sign-in","actor":{"id":"anna@example.com","kind":"person","vouched_by":"odin","voucher_id":"odin-1"},"device_id":"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10","event_id":"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a12","outcome":"ok","prev_hash":"sha384:5e8dadbc3e8cf66bcb2ed529d2d200431f1323c424def29df78753d3d1577fc1b2bd57e67a6870eab2214256c738a9bd","run_id":"run_01K2SERV1CE000000000000000","schema":"odin-event/v1","seen_ts":1766000092000000,"seq":2,"source":"directory","source_id":"audit/4711","trust":"relayed","ts":1766000002000000}
+```
 
 ## 5. The actor
 
@@ -1047,7 +1093,7 @@ prove nothing, because a run that failed while it started can have them.
 | `link` | `prev_hash` is not the hash of the record before; the first record has one | The record whose link is wrong | yes |
 | `seq` | A gap, a repeat, or fewer records than the `run-head` counts | The record after the gap, or the repeat; for the count the last record | yes |
 | `columns` | The record cannot be read, names another run or device, lacks a member, or differs from the database | The record | yes |
-| `schema` | `schema` is a text this verifier does not know. "This version cannot judge it", not "changed". Nothing else in the record is judged but its hash, link and `seq`. The line `aviary-missing/v1` is no record and stays `columns` | The record | yes |
+| `schema` | `schema` is a text this verifier does not know, or not the schema of this log (section 4.6). "This version cannot judge it", not "changed". Nothing else in the record is judged but its hash, link and `seq`. The line `aviary-missing/v1` is no record and stays `columns` | The record | yes |
 | `no-start` | It was running and has no start marker | The first record; none when there are no records | yes |
 | `not-ended` | No end marker, and the run is not live | The last record | yes |
 | `heartbeat-gap` | More time between two markers than the limit, with no `sleep` between them; exactly the limit is allowed. The limit is 150 s, or 2.5 times a longer interval (section 6.2). After an end marker the count starts new. For a live run the time from the last marker to now counts too, also after a new start marker that follows an end marker; while the end marker is the last one, nothing counts | The later marker; for a live run the last one | yes |
@@ -1142,6 +1188,7 @@ Rules:
   refused. A schema that is not in the list is refused as unknown.
 - Everything else belongs to the schema: markers, heartbeats, `loss`, trust, the actor. The checks of an
   archive are hash, link, sequence and seals.
+- `odin-event/v1` has the six values at the same places as `aviary-event/v1`, and the same function.
 - The function for `aviary-event/v1` refuses a `run_id` that is not `run_` and a ULID, and a
   `device_id` that is not a lower-case UUID. So a `run_id` can never be the name
   `install`. The verifier of section 11 does not check the form of ids.
@@ -1526,3 +1573,19 @@ No Swift code makes an envelope, so these answers come from section 12 alone.
 | A record with the `run_id` `install`; with a `device_id` in capitals | Refused |
 | An event record sent as an installation body | Refused |
 | An installation entry that no seal reaches | No sender; kept apart |
+
+### 16.10 The schema of a service and the origin `runtime`
+
+The Go code writes these, into [`record-vectors-go/`](../tests/fixtures/record-vectors-go/README.md), since no Swift code writes
+such a record. `older.json` has the answers of a verifier of 1.0, and the Swift tests compare with it.
+
+| Vector | 1.1 | 1.0 |
+|---|---|---|
+| A log of a service; one with two relayed records | No fault; `relayed` 2 | `schema`, and no end marker |
+| A record of a service was changed; taken away | `link`; `seq`, `link` | The same after `schema` |
+| The last record of a service was taken away; is behind the seal | `seal`, `unsealed-tail`; `unsealed-tail` | The same after `schema` |
+| Trust `host`; a relayed record without `source_id` | `columns` | `schema` |
+| An event of a run among the ones of a service; one of a service among the ones of a run | `schema` at it | `schema` |
+| A runtime reports | No fault | No fault |
+| A runtime writes the end marker; the start marker; a loss | `not-ended`; `no-start`; `columns`, and no loss is counted | The same |
+| An origin that no version knows | No fault; a writer refuses it | No fault |

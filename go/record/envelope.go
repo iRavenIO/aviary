@@ -33,7 +33,7 @@ var (
 // through its links: check them from the seal down, each with [Envelope.CheckBelow].
 func (e Envelope) Check(body []byte, seal *Seal) (Hash, error) {
 	switch e.Schema {
-	case Schema:
+	case Schema, SchemaService:
 		return e.checkRecord(body)
 	case schemaInstall:
 		hash, prev, err := e.checkEntry(body)

@@ -228,6 +228,7 @@ vectors-write:
 		--filter $(AGENT_START_SUITE)theCodeStillWritesTheVectors \
 		--filter $(START_PLAN_SUITE)theCodeStillWritesTheVectors \
 		--filter $(DEFAULTS_VECTOR_SUITE)the --filter $(EVENT_VECTOR_SUITE)
+	cd go/record && AVIARY_WRITE_VECTORS=1 GOWORK=off $(GO) test -count=1 -run '^TestVectorsOfThisModule$$' .
 	scripts/check-vectors.sh
 
 package:

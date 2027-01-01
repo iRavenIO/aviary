@@ -21,6 +21,7 @@ Test data shared by the Swift and Go tests and by the integration runner.
 | `images/` | Project files, manifests, key document, probe service, `smoke-user-data`, a Rosetta test program | Kept in git; no generator |
 | `mcp/` | Claude Code and Codex MCP files | Kept in git; no generator |
 | [`policy-vectors/`](policy-vectors/README.md) | Policies, folds, locks and questions to the gate with their answers | `make vectors-write` |
+| [`record-vectors-go/`](record-vectors-go/README.md) | The same for logs that only the Go code writes: of a service, and with a runtime | `make vectors-write` |
 | [`record-vectors/`](record-vectors/README.md) | Logs, seals and export files with the answer a verifier must give | `make vectors-write` |
 | [`remote-vectors/`](remote-vectors/README.md) | Frames between the daemon and `av-remote` | `go test -write`, see its README |
 | `vsock/` | Frames between host and guest: `.hex` bytes and `.json` cases | By hand and by the scripts in `vsock/tools/` |
@@ -47,6 +48,6 @@ swift test --filter '^AviaryKitTests\.'
 
 - No real secret and no real person's data in a fixture.
 - `defaults-vectors/` and `event-vectors/rows.json` are generated: never edit them by hand.
-- `agent-start/`, `start-plan/`, `record-vectors/` and `policy-vectors/` are generated: never edit them by hand. The keys in
+- `agent-start/`, `start-plan/`, `record-vectors/`, `record-vectors-go/` and `policy-vectors/` are generated: never edit them by hand. The keys in
   `record-vectors/` are test keys.
 - Changing a `vsock` case changes the protocol both sides must follow.

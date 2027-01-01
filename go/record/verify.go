@@ -7,6 +7,8 @@ type Log struct {
 	// RunID is the run. Empty together with WholeInstall: only the installation log is checked, and there
 	// are no records. A file names its run itself, so an empty name there is a fault.
 	RunID string
+	// Schema is the one that every record must have: see [Options].
+	Schema string
 	// DeviceID is the sender. Empty: the first one that a record names.
 	DeviceID string
 	// Records in the order of the source. Nil: there are none. They are gone over once.
@@ -43,6 +45,8 @@ type Verdict struct {
 	SignedBy map[string]bool
 	// SealedThrough is the seq of the last valid seal of the run, or nil.
 	SealedThrough *int64
+	// Relayed is how many records are the word of another system, up to the time in their seen_ts.
+	Relayed int
 	// Losses counts the loss records for each what.
 	Losses map[string]int
 	// Deleted: the run has no records, and the installation log says that it was deleted. Nobody can
@@ -152,7 +156,8 @@ func (v *verification) fault(kind FaultKind, place Place, detail string) {
 }
 
 func (v *verification) readRecords(seals []checkedSeal) {
-	options := Options{RunID: v.log.RunID, DeviceID: v.log.DeviceID, Database: v.log.Database, LiveAt: v.log.LiveAt}
+	options := Options{RunID: v.log.RunID, Schema: v.log.Schema, DeviceID: v.log.DeviceID,
+		Database: v.log.Database, LiveAt: v.log.LiveAt}
 	for _, seal := range seals {
 		if !seal.failed && !seal.install {
 			options.Heads = append(options.Heads, seal.Seq)
@@ -172,7 +177,7 @@ func (v *verification) readRecords(seals []checkedSeal) {
 	v.chain = chain.Result()
 	v.verdict.Records, v.verdict.Losses = v.chain.Records, v.chain.Losses
 	v.verdict.Legacy, v.verdict.FailClosedOff = v.chain.Legacy, v.chain.FailClosedOff
-	v.verdict.ClosedByCore = v.chain.ClosedByCore
+	v.verdict.ClosedByCore, v.verdict.Relayed = v.chain.ClosedByCore, v.chain.Relayed
 }
 
 // foreign: a seal of another device proves nothing about this sender, whoever holds its keys.

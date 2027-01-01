@@ -7,7 +7,9 @@ import (
 
 // The schemas of a record, and of the line an export has in the place of a lost one.
 const (
-	Schema        = "aviary-event/v1"
+	Schema = "aviary-event/v1"
+	// SchemaService is the schema of a service's record of its own acts: see [ServiceEvent].
+	SchemaService = "odin-event/v1"
 	SchemaMissing = "aviary-missing/v1"
 )
 

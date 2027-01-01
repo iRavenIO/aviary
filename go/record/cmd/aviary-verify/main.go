@@ -38,7 +38,7 @@ func (k *keyIDs) Set(id string) error {
 	return nil
 }
 
-const usage = `aviary-verify checks an export file of an Aviary run.
+const usage = `aviary-verify checks an export file of an Aviary run, or of the log of a service.
 
   aviary-verify [--policy hybrid|pq] [--key <id>]... --file <path>
 
@@ -112,7 +112,7 @@ func run(args []string, stdout, stderr io.Writer, limit int64) int {
 	out := printer{w: stdout}
 	report(&out, export, verdict)
 	status, result := answer(verdict, keys, len(export.KeyIDs) <= maxShown)
-	out.line("Run %s: %s", record.Quote(export.RunID), result)
+	out.line("%s %s: %s", subject(export), record.Quote(export.RunID), result)
 	if out.err != nil {
 		return exitFailed
 	}
@@ -155,10 +155,17 @@ func reason(err error) error {
 // maxShown is how many entries of a list are printed, so that the file cannot push the rest away.
 const maxShown = 20
 
+func subject(export *record.Export) string {
+	if export.Schema == record.SchemaService {
+		return "Stream of a service"
+	}
+	return "Run"
+}
+
 // report prints everything but the result. Section 11 of the contract says how: a text of the file
 // stands in quotes, cut, and never at the beginning of a line.
 func report(out *printer, export *record.Export, verdict record.Verdict) {
-	out.line("Run %s", record.Quote(export.RunID))
+	out.line("%s %s", subject(export), record.Quote(export.RunID))
 	if !record.IsRunID(export.RunID) {
 		out.line("  note: this is not the id of a run")
 	}
@@ -176,6 +183,9 @@ func report(out *printer, export *record.Export, verdict record.Verdict) {
 	list(out, slices.Sorted(maps.Keys(verdict.Losses)), "loss: ", "kinds", func(what string) string {
 		return fmt.Sprintf("%s x %d", record.Quote(what), verdict.Losses[what])
 	})
+	if verdict.Relayed > 0 {
+		out.line("  note: %d of them are relayed: the word of their source, up to the time in their seen_ts", verdict.Relayed)
+	}
 	if verdict.FailClosedOff {
 		out.line("  note: the log was set to fail open (failClosed: false)")
 	}

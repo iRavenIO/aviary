@@ -32,6 +32,9 @@ func notAnExport(format string, args ...any) error {
 // file, the keys as well.
 type Export struct {
 	RunID, DeviceID string
+	// Schema is SchemaService when the first record is one of a service, and else Schema. All records must have
+	// the same.
+	Schema string
 	// Claims of the header are for a person to see. They make no check weaker.
 	Claims Claims
 	// KeyIDs are the ids of the keys in the file, each once, in the order of the file. A key whose id is not
@@ -68,7 +71,7 @@ func ReadExport(data []byte) (*Export, error) {
 	if err != nil || !header.Get("schema").is(schemaExport) || !named || !sent || !counted || count < 0 {
 		return nil, notAnExport("the first line is not an export header")
 	}
-	out := &Export{RunID: run, DeviceID: device, Claims: claimsIn(header), keys: Keys{}, records: rest}
+	out := &Export{RunID: run, DeviceID: device, Schema: Schema, Claims: claimsIn(header), keys: Keys{}, records: rest}
 	for range count {
 		var ok bool
 		if _, rest, ok = nextLine(rest); !ok {
@@ -76,6 +79,11 @@ func ReadExport(data []byte) (*Export, error) {
 		}
 	}
 	out.records = out.records[:len(out.records)-len(rest)]
+	if line, _, ok := nextLine(out.records); ok {
+		if record, err := Read(line); err == nil && record.Get("schema").is(SchemaService) {
+			out.Schema = SchemaService
+		}
+	}
 	for {
 		line, after, ok := nextLine(rest)
 		if !ok {
@@ -143,7 +151,7 @@ func entryOf(line Value) (InstallEntry, bool) {
 // Log gives what the verifier needs. The keys in it are the ones of the file, so a verdict on it
 // says nothing about the sender: see [Export.Verify]. A file is always checked as an ended run.
 func (x *Export) Log(policy SealPolicy) Log {
-	return Log{RunID: x.RunID, DeviceID: x.DeviceID, Records: x.stored(), Seals: x.seals,
+	return Log{RunID: x.RunID, Schema: x.Schema, DeviceID: x.DeviceID, Records: x.stored(), Seals: x.seals,
 		Install: x.install, Keys: x.keys, Policy: policy}
 }
 
@@ -194,10 +202,21 @@ func (x *Export) KeysAre(ids ...string) bool {
 // run that I mean, from the sender that I mean? The run and the ids of the sender's keys must come from
 // somewhere else than the file. It is true when the file is about that run and has exactly these keys,
 // there is no fault, and a deletion is proven. A run whose deletion is proven is trusted and has no
-// records: look at Deleted. A file that names no sender in its header is not trusted.
+// records: look at Deleted. A file that names no sender in its header is not trusted, and neither is the log of a
+// service.
 func (x *Export) Trusted(policy SealPolicy, run string, keyIDs ...string) (Verdict, bool) {
+	return x.trusted(Schema, policy, run, keyIDs)
+}
+
+// TrustedService is Trusted for a stream of a service. Look at Relayed as well: for those records the sender is no
+// witness.
+func (x *Export) TrustedService(policy SealPolicy, stream string, keyIDs ...string) (Verdict, bool) {
+	return x.trusted(SchemaService, policy, stream, keyIDs)
+}
+
+func (x *Export) trusted(schema string, policy SealPolicy, run string, keyIDs []string) (Verdict, bool) {
 	verdict := x.Verify(policy)
-	return verdict, verdict.Passed() && !verdict.Unproven() &&
+	return verdict, x.Schema == schema && verdict.Passed() && !verdict.Unproven() &&
 		run != "" && x.RunID == run && x.DeviceID != "" && x.KeysAre(keyIDs...)
 }
 
