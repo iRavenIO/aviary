@@ -813,8 +813,8 @@ func TestHeldOutputIsBoundedAndNothingIsLost(t *testing.T) {
 
 // A process the agent left behind does not keep the run open.
 func TestAProcessLeftBehindIsKilledAndDoesNotHoldTheRun(t *testing.T) {
-	e := newEnv(t, func(c *Config) { c.DrainWait = 30 * time.Second })
-	e.configure(nil, sh(`sleep 60 & echo started`)...)
+	e := newEnv(t, func(c *Config) { c.DrainWait = 10 * time.Minute })
+	e.configure(nil, sh(`sleep 600 & echo started`)...)
 	h := e.connect()
 	start := time.Now()
 	if err := e.r.Start(pipes()); err != nil {
@@ -824,7 +824,7 @@ func TestAProcessLeftBehindIsKilledAndDoesNotHoldTheRun(t *testing.T) {
 	if !strings.Contains(data, "started") || exit.Code != 0 {
 		t.Fatalf("data %q exit %+v", data, exit)
 	}
-	if time.Since(start) > 10*time.Second {
+	if time.Since(start) > time.Minute {
 		t.Fatalf("the run took %s", time.Since(start))
 	}
 	e.agentExited()

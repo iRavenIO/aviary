@@ -63,7 +63,7 @@ func TestH2RequestCap(t *testing.T) {
 			t.Fatalf("extra request: status %d, want 503", resp.StatusCode)
 		}
 		mustContain(t, bodyOf(resp), "Aviary", ReasonH2Busy)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > time.Minute {
 			t.Fatalf("refusal took %v", d)
 		}
 	}

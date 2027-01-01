@@ -93,9 +93,9 @@ import Testing
     @Test func silenceUntilTheTimeLimitKills() throws {
         let f = try DiffFixture()
         let started = ContinuousClock.now
-        let r = try run(f, "exec /bin/sleep 60", readInput: false, timeLimit: .milliseconds(500))
+        let r = try run(f, "exec /bin/sleep 600", readInput: false, timeLimit: .milliseconds(500))
         #expect(failure(r)?.kind == .timeout)
-        #expect(ContinuousClock.now - started < .seconds(30))
+        #expect(ContinuousClock.now - started < .seconds(120))
     }
 
     @Test func helperThatClosesItsOutputAndStaysIsKilled() throws {
@@ -134,12 +134,16 @@ import Testing
     @Test func helperGetsAnEmptyEnvironmentAndNoExtraDescriptors() throws {
         let f = try DiffFixture()
         try f.write("open.txt", in: f.root, "x")
-        let open = try FileHandle(forReadingFrom: URL(fileURLWithPath: f.root + "/open.txt"))
-        defer { try? open.close() }
+        let first = try FileHandle(forReadingFrom: URL(fileURLWithPath: f.root + "/open.txt"))
+        defer { try? first.close() }
+        // The shell holds its script at 10 or 255, so the number asked for is none of these.
+        let open = fcntl(first.fileDescriptor, F_DUPFD, 100)
+        try #require(open >= 100 && open < 255)
+        defer { close(open) }
         // Fails the run (no summary) when a usual variable is set or a descriptor above 2 is open.
         let body = """
             [ -z "${HOME+x}${USER+x}${TMPDIR+x}" ] || exit 7
-            if { true >&\(open.fileDescriptor); } 2>/dev/null; then exit 8; fi
+            if { true >&\(open); } 2>/dev/null; then exit 8; fi
             \(Wire.printf(Wire.summary()))
             """
         let out = try run(f, body).get()

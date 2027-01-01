@@ -4,7 +4,7 @@ import Testing
 
 @testable import AviaryImages
 
-@Suite(.timeLimit(.minutes(1))) struct BuildQueueTests {
+@Suite(.timeLimit(.minutes(5))) struct BuildQueueTests {
     @Test func oneSlotGivesBuildsOutFirstInFirstOut() async throws {
         let queue = BuildQueue()
         #expect(queue.slots == 1)

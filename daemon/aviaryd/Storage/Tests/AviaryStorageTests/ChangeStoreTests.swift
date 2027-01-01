@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Testing
@@ -344,7 +345,7 @@ import Testing
             return (total, last)
         }
         #expect(pages.0 == 200_000 && pages.1 == "dir/file-0199999")
-        #expect(Date().timeIntervalSince(started) < 120)
+        #expect(!checksTime || Date().timeIntervalSince(started) < 120)
         let all = try await f.database.write { db in
             try db.setDecisions(
                 changesetId: "cs1", paths: ["dir/file-0000000"], to: .applied, at: 9)

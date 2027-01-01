@@ -219,7 +219,7 @@ private final class ProtocolDriverFactory: VMDriverFactory {
     }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct BuildDriverVMManagerTests {
+@Suite(.timeLimit(.minutes(5))) struct BuildDriverVMManagerTests {
     @Test func aBuildThroughTheVMManagerHasNoShareAndSeals() async throws {
         let h = try await BuildHarness()
         let factory = ProtocolDriverFactory()

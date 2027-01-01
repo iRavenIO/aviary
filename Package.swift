@@ -34,7 +34,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryKitTests",
-            dependencies: ["AviaryKit"],
+            dependencies: ["AviaryKit", "AviaryTestSupport"],
             path: "shared/AviaryKit/Tests/AviaryKitTests",
             exclude: ["Fixtures"]
         ),
@@ -46,7 +46,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryConfigTests",
-            dependencies: ["AviaryConfig"],
+            dependencies: ["AviaryConfig", "AviaryTestSupport"],
             path: "daemon/aviaryd/Config/Tests"
         ),
         .target(
@@ -57,7 +57,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryStorageTests",
-            dependencies: ["AviaryStorage"],
+            dependencies: ["AviaryStorage", "AviaryTestSupport"],
             path: "daemon/aviaryd/Storage/Tests"
         ),
         .target(
@@ -159,7 +159,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryChangesTests",
-            dependencies: ["AviaryChanges"],
+            dependencies: ["AviaryChanges", "AviaryTestSupport"],
             path: "daemon/aviaryd/Changes/Tests"
         ),
         .target(

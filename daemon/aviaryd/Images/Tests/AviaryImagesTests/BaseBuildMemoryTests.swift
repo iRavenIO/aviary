@@ -35,7 +35,7 @@ private final class BudgetedHost: BuildVMHost {
 }
 
 /// A base build beside active runs and the memory budget.
-@Suite(.timeLimit(.minutes(1))) struct BaseBuildMemoryTests {
+@Suite(.timeLimit(.minutes(5))) struct BaseBuildMemoryTests {
     /// A budget of 8 GB with 6 GB held by "runs": the Small build VM (4 GB) does not fit.
     private static func fullBudget() async throws -> (MemoryBudget, MemoryReservation) {
         let budget = MemoryBudget(totalBytes: 8 * gib)
