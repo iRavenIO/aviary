@@ -292,7 +292,8 @@ import Testing
         #expect(await stallEventually { begun.withLock { $0 } })
         clock.advance(to: .seconds(12))
         gate.release()
-        #expect(await stallEventually { counts.probeTimes.count == 1 })
+        // The tick at 12 seconds may start a second probe, which reports at once.
+        #expect(await stallEventually { !counts.probeTimes.isEmpty })
         #expect(counts.probeTimes.first! >= .seconds(7))
         timer.stop()
     }
