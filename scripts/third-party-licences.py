@@ -48,6 +48,18 @@ def swift(checkouts):
                 found[f"{address.removeprefix('https://')} {version}"] = texts(
                     os.path.join(checkouts, address.rsplit("/", 1)[1])
                 )
+    # A package that only the app uses stands in project.yml, not in a Package.resolved.
+    with open(os.path.join(ROOT, "project.yml"), encoding="utf-8") as file:
+        lines = [line.strip() for line in file]
+    for at, line in enumerate(lines):
+        if line.startswith("url: "):
+            address = line.removeprefix("url: ").removesuffix(".git")
+            if not lines[at + 1].startswith("exactVersion: "):
+                sys.exit(f"no exact version of {address} in project.yml")
+            version = lines[at + 1].removeprefix("exactVersion: ")
+            found[f"{address.removeprefix('https://')} {version}"] = texts(
+                os.path.join(checkouts, address.rsplit("/", 1)[1])
+            )
     return found
 
 

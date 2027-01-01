@@ -3,12 +3,18 @@ package proxy
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/andybalholm/brotli"
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/iRavenIO/aviary/gateway/internal/streamread"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
 )
 
@@ -16,6 +22,28 @@ func gzipped(t *testing.T, text string) string {
 	t.Helper()
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
+	if _, err := io.WriteString(w, text); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func zstdOf(t *testing.T, text string, options ...zstd.EOption) string {
+	t.Helper()
+	w, err := zstd.NewWriter(nil, options...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(w.EncodeAll([]byte(text), nil))
+}
+
+func brotliOf(t *testing.T, text string) string {
+	t.Helper()
+	var b bytes.Buffer
+	w := brotli.NewWriter(&b)
 	if _, err := io.WriteString(w, text); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +87,77 @@ func TestACompressedModelRequestIsCheckedAndSentAsItCame(t *testing.T) {
 	}
 	if s := texts.String(); !strings.Contains(s, "hi\n") || strings.Contains(s, "Unrecognized") {
 		t.Errorf("the record has no prompt: %s", s)
+	}
+}
+
+func TestAZstdOrBrotliModelRequestIsCheckedAndSentAsItCame(t *testing.T) {
+	bad := strings.Replace(validMessages, "{", `{"container":"c1",`, 1)
+	for coding, c := range map[string]struct {
+		good, bad string
+		server    func(io.Reader) (io.Reader, error)
+	}{
+		"zstd": {zstdOf(t, validMessages), zstdOf(t, bad), func(r io.Reader) (io.Reader, error) { return zstd.NewReader(r) }},
+		"br":   {brotliOf(t, validMessages), brotliOf(t, bad), func(r io.Reader) (io.Reader, error) { return brotli.NewReader(r), nil }},
+	} {
+		t.Run(coding, func(t *testing.T) {
+			head := "X-Api-Key: " + placeholder + "\r\nContent-Encoding: " + coding + "\r\n"
+			h := newHarness(t, allowlist(modelRule()))
+			h.script(rawAnswer("200 OK", "Content-Type: application/json\r\n", []byte(`{"type":"message","model":"claude-x","content":[]}`)))
+			if resp, _ := modelRequest(t, h, c.good, head); resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d: %s", resp.StatusCode, bodyOf(resp))
+			}
+			got := h.inj.requests()
+			if len(got) != 1 || string(got[0].body) != c.good || got[0].req.Header.Get("Content-Encoding") != coding {
+				t.Fatalf("injector got %+v", got)
+			}
+			opened, err := c.server(bytes.NewReader(got[0].body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if text, err := io.ReadAll(opened); err != nil || string(text) != validMessages {
+				t.Fatalf("the server opens %q, %v", text, err)
+			}
+			h.checkOrder()
+			var texts strings.Builder
+			for _, e := range h.events() {
+				texts.WriteString(e.Text + "\n")
+			}
+			if !strings.Contains(texts.String(), "hi\n") {
+				t.Errorf("the record has no prompt: %s", texts.String())
+			}
+			resp, _ := modelRequest(t, h, c.bad, head)
+			if resp.StatusCode != http.StatusForbidden || len(h.inj.requests()) != 1 {
+				t.Fatalf("a field that is not allowed: status %d", resp.StatusCode)
+			}
+			mustContain(t, bodyOf(resp), "container")
+			if held := h.srv.bodies.held(); held != 0 {
+				t.Errorf("the budget holds %d after the exchanges", held)
+			}
+		})
+	}
+}
+
+// The window of a body takes budget while the body is opened, and gives it back.
+func TestTheWindowTakesBudget(t *testing.T) {
+	var s strings.Builder
+	for i := 0; s.Len() < 2<<20; i++ {
+		s.WriteString(strconv.Itoa(i * i))
+	}
+	text := s.String()
+	sent := zstdOf(t, text, zstd.WithWindowSize(1<<20))
+	if got := streamread.Window("zstd", []byte(sent)); got != 1<<20 {
+		t.Fatalf("a window of %d", got)
+	}
+	const limit = 4 << 20
+	// The buffer of the body doubles from 2 to 4 MiB; the window comes on top.
+	b := newBudget(7 << 20)
+	body, held, err := openBudgeted("zstd", []byte(sent), limit, b, time.Second, 0)
+	if err != nil || string(body) != text || b.held() != held {
+		t.Fatalf("%d bytes, the caller has %d and the budget %d, %v", len(body), held, b.held(), err)
+	}
+	b = newBudget(1<<20 - 1)
+	if _, _, err := openBudgeted("zstd", []byte(sent), limit, b, 50*time.Millisecond, 0); !errors.Is(err, errNoBudget) || b.held() != 0 {
+		t.Fatalf("%v, the budget holds %d", err, b.held())
 	}
 }
 
