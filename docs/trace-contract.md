@@ -259,8 +259,9 @@ Table `install_log`, its own chain (`hash`, `prev_hash` as `sha384:<hex>`). Entr
 (a run's last hash when it ends), `tombstone` (a deleted run: id, event count, head, time, the
 right that authorised it), `key-made`, `key-retired` (never written so far), `loss` (unbound records),
 `seal-unavailable` (a seal could not be made, with `reason`), `mark-made` and `restore-accepted`
-(record contract, section 9), `export` (with `file_sha384`) and
-`policy` (the policy changed). The body holds `kind`, `run_id`, `ts` and `prev_hash`, so the hash covers
+(record contract, section 9), `export` (with `file_sha384`),
+`policy` (the policy changed) and `lock` (the lock before the actions that need a password: `change` is
+`opened`, `closed` or `minutes`). The body holds `kind`, `run_id`, `ts` and `prev_hash`, so the hash covers
 them.
 
 A `run-head` entry and a `tombstone` also carry the run's chain head: `chainHead` (`sha384:<hex>`) and

@@ -2,15 +2,15 @@ import AviaryKit
 import Foundation
 import Security
 
-/// An administrator's authorisation for deleting runs. It holds the reference the
-/// system dialog extended, so its external form stays valid until `close`.
+/// Leave for one action that needs an administrator. It holds the reference the system dialog
+/// extended, so its external form stays valid until `close`; or nothing, while the lock is open.
 public final class DeleteAuthorizationGrant: @unchecked Sendable {
-    /// The 32-byte external form the delete request carries.
-    public let form: Data
+    /// The 32-byte external form the request carries; nil while the lock is open.
+    public let form: Data?
     private let lock = NSLock()
     private var release: (() -> Void)?
 
-    public init(form: Data, release: (() -> Void)? = nil) {
+    public init(form: Data?, release: (() -> Void)? = nil) {
         self.form = form
         self.release = release
     }

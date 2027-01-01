@@ -15,3 +15,4 @@ Numbers 0001 to 0007 have no file.
 | [0013](0013-aviary-on-a-cluster.md) | Aviary on Kubernetes | accepted, built as a preview |
 | [0014](0014-policy-merge.md) | Several policies for one run | accepted |
 | [0015](0015-policy-from-the-server.md) | A policy from the server | accepted |
+| [0016](0016-one-password-for-a-time.md) | One password for a time | accepted |

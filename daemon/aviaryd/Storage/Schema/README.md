@@ -12,6 +12,7 @@ The SQL of the database, one file per numbered step. Part of [`Storage`](../READ
 | `Migration0007.swift` to `Migration0012.swift` | Advisor events, custom images, event index, memory, carried changes, browser events |
 | `Migration0013.swift` to `Migration0021.swift` | Log losses, installation log, chains, seals, export and policy entries, Sift sums, runs that stay on, entries of the marks |
 | `Migration0022.swift` | The index that finds the resumes of a run |
+| `Migration0023.swift` | The installation log kind `lock` |
 
 ## Depends on / used by
 
