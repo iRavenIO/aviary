@@ -57,6 +57,9 @@ public struct MergedPolicy: Sendable, Equatable {
     public let layers: [PolicyLayerName]
     /// The presets that did not hold; for one layer, what its reading warned of.
     public let warnings: [Diagnostic]
+    /// The keys on which the policies disagreed and which hold their strictest value for it
+    /// (ADR 0020). For the person, who sees a closed key that no single policy closes.
+    public var closed: [PolicyMergeRefusal.Conflict] = []
 }
 
 /// Why no run can start under the policies together. Nothing was chosen between them.
@@ -102,8 +105,12 @@ public enum PolicyMerge {
         let warnings: [Diagnostic]
     }
 
-    /// `layers` come with the strongest first.
-    public static func merge(_ layers: [PolicyLayer]) throws(PolicyMergeRefusal) -> MergedPolicy {
+    /// `layers` come with the strongest first. With `closesKeys` a conflict between forced values
+    /// closes the one key in place of refusing the run, when the key has one strictest value and every
+    /// limit allows it (ADR 0020).
+    public static func merge(_ layers: [PolicyLayer], closesKeys: Bool = false)
+        throws(PolicyMergeRefusal) -> MergedPolicy
+    {
         let kept = try distinct(layers)
         let names = kept.map(\.name)
         guard let first = kept.first else {
@@ -112,7 +119,7 @@ public enum PolicyMerge {
         if kept.count == 1 {
             return MergedPolicy(document: first.document, layers: names, warnings: first.warnings)
         }
-        var merger = PolicyMerger(layers: kept)
+        var merger = PolicyMerger(layers: kept, closesKeys: closesKeys)
         let force = merger.force()
         let allow = merger.limits()
         let (defaults, leftOut) = merger.presets(allow)
@@ -122,7 +129,8 @@ public enum PolicyMerge {
             file: file, force: force, defaults: defaults, allow: allow)
         document.parts = kept.map(\.document)
         document.leftOut = leftOut
-        return MergedPolicy(document: document, layers: names, warnings: merger.warnings)
+        return MergedPolicy(
+            document: document, layers: names, warnings: merger.warnings, closed: merger.closed)
     }
 
     /// Leaves out the layers without a policy, the ones that came twice and the older versions.

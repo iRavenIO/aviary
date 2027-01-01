@@ -13,7 +13,7 @@ What a policy forces, defaults or limits, and how it is applied. Part of [`Confi
 | `PolicySource.swift` | Which of the two places of this Mac it was read from, and the reading of the bytes |
 | `ServerPolicyJudge.swift` | Takes or refuses a server's document against what was taken before ([ADR 0015](../../../../docs/adr/0015-policy-from-the-server.md)) |
 | `ServerPolicyStore.swift` | Keeps that document, and makes one policy of it and the one of this Mac |
-| `PolicyMerge.swift` | Makes one policy of several layers, or refuses with the key and both sources ([ADR 0014](../../../../docs/adr/0014-policy-merge.md)) |
+| `PolicyMerge.swift` | Makes one policy of several layers, or refuses with the key and both sources ([ADR 0014](../../../../docs/adr/0014-policy-merge.md)). With `closesKeys`, which the daemon does not use, it closes the one key instead ([ADR 0020](../../../../docs/adr/0020-a-conflict-closes-one-key.md)) |
 | `PolicyMergeValues.swift` | The merge of `force`, `allow` and `defaults`, key by key |
 | `PolicyMergeOrder.swift` | Which of two values of a key is the stricter one, by the key table made from the schemas |
 | `PolicyGate.swift` | The policy a change to a run is checked against |

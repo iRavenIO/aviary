@@ -125,6 +125,8 @@ Rules:
 - A value that a lower level wrote and `allow` does not permit is refused. Aviary lists it as
   refused, names the policy, and uses the next lower level's value. If nothing allowed is left,
   it uses the policy's default, or else the first allowed value.
+- So a limit does not only narrow. With `allow: {run.network.mode: [open, blocked]}` a person who chose `allowlist` gets the built-in
+  `open`. Aviary warns at such a limit. Say what shall stand in with `defaults: {run: {network: {mode: blocked}}}`.
 - A model or effort outside `allow` follows the same rule. A policy that allows a model or effort
   that no shipped agent offers is valid, with a warning.
 

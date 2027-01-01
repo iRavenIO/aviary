@@ -38,7 +38,7 @@ func (p *Policy) refusal(at Path, reason string) error {
 // MaySet asks whether a key may get the value. An absent value takes the key out, which is always
 // allowed. A map is judged with every key in it.
 func (p *Policy) MaySet(key Path, v Value) error {
-	if !p.usable() {
+	if !p.answers() {
 		return ErrNoAnswer
 	}
 	if p.state == none || v.kind == Absent {
@@ -122,7 +122,7 @@ func (p *Policy) decidesBelow(names []string) bool {
 
 // MayAddRule asks whether a network rule for the host may be added.
 func (p *Policy) MayAddRule(host string) error {
-	if !p.usable() {
+	if !p.answers() {
 		return ErrNoAnswer
 	}
 	if mode, ok := p.forced([]string{"run", "network", "mode"}); ok && mode.isText("blocked") {
@@ -145,7 +145,7 @@ func (p *Policy) entryInside(list Path, entry Value) error {
 
 // MayRemoveRule asks whether the network rule of that id may be taken away.
 func (p *Policy) MayRemoveRule(id string) error {
-	if !p.usable() {
+	if !p.answers() {
 		return ErrNoAnswer
 	}
 	for _, rule := range p.force.under("run", "network", "allow").items() {
@@ -158,7 +158,7 @@ func (p *Policy) MayRemoveRule(id string) error {
 
 // MayAddEntry asks whether a list may get one more entry.
 func (p *Policy) MayAddEntry(list Path, entry Value) error {
-	if !p.usable() {
+	if !p.answers() {
 		return ErrNoAnswer
 	}
 	if p.state == none {
@@ -192,7 +192,7 @@ func MayWriteFile(target string, policyFiles []string) error {
 // FeatureOn says whether the feature of that name may be used. settings is the outcome of the fold; an
 // absent value leaves it out of the question.
 func (p *Policy) FeatureOn(name string, settings Value) bool {
-	if !p.usable() {
+	if !p.answers() {
 		return false
 	}
 	names := []string{"features", name}
@@ -224,7 +224,7 @@ func (p *Policy) AccessAnswers(settings Value) []string {
 }
 
 func (p *Policy) listed(list, entry string, settings Value) bool {
-	if !p.usable() {
+	if !p.answers() {
 		return false
 	}
 	names := []string{"access", list}

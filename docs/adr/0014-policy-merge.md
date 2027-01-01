@@ -78,6 +78,8 @@ only for rule 18 and for the order of the entries of a list.
 - **For rule 16, the nearest allowed value.** It is stricter, but the person who reads either document
   would not find it there.
 
+[ADR 0020](0020-a-conflict-closes-one-key.md) adds an option to rules 8 and 16: close the one key in place of refusing the run.
+
 ## Consequences
 
 - The log of a run names every document that took part: `Layers` gives the source, id, version and

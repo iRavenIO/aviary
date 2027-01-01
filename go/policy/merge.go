@@ -65,12 +65,23 @@ func (p *Policy) Layers() []Layer {
 }
 
 // MergeLayers makes one policy of several, by ADR 0014: between two policies the stricter value holds. The
-// layers come with the strongest first. The error is a [ConflictError], or [ErrNoAnswer] when one of
-// the policies was not read. Without a policy in any layer it gives [NoPolicy].
+// layers come with the strongest first. The error is a [ConflictError], [ErrNoAnswer] when one of
+// the policies was not read, or [ErrKinds]. Without a policy in any layer it gives [NoPolicy].
 //
 // The merged policy goes to [Fold] and to the gate like any other. Its Warnings tell what of the
 // presets did not hold.
-func MergeLayers(layers ...Layer) (*Policy, error) {
+func MergeLayers(layers ...Layer) (*Policy, error) { return MergeOptions{}.Merge(layers...) }
+
+// MergeOptions say how [MergeLayers] goes about a conflict. The zero value refuses every one.
+type MergeOptions struct {
+	// CloseKeys closes the one key of a conflict between forced values in place of refusing the run (ADR 0020): the key gets
+	// its strictest value, when there is one that every order of the key begins with and every limit allows.
+	// [Policy.Closed] names the keys.
+	CloseKeys bool
+}
+
+// Merge is [MergeLayers] with options.
+func (o MergeOptions) Merge(layers ...Layer) (*Policy, error) {
 	kept, err := distinct(layers)
 	if err != nil {
 		return nil, err
@@ -83,19 +94,23 @@ func MergeLayers(layers ...Layer) (*Policy, error) {
 		p.layers = kept
 		return &p, nil
 	}
-	m := merger{layers: kept, governs: make([]bool, len(kept))}
+	table := kept[0].Policy.table
+	if slices.ContainsFunc(kept, func(l Layer) bool { return l.Policy.table != table }) {
+		return nil, ErrKinds
+	}
+	m := merger{options: o, table: table, layers: kept, governs: make([]bool, len(kept))}
 	ids := make([]string, len(kept))
 	for i, l := range kept {
-		m.governs[i], ids[i] = l.Policy.governsAgent(), l.Policy.id
+		m.governs[i], ids[i] = table.ours() && l.Policy.governsAgent(), l.Policy.id
 	}
-	p := &Policy{state: valid, id: strings.Join(ids, ", "), layers: kept}
+	p := &Policy{table: table, state: valid, id: strings.Join(ids, ", "), layers: kept}
 	p.force = m.force()
 	m.limit(&p.limits)
 	p.defaults, p.leftOut = m.presets(&p.limits)
 	if len(m.conflicts) > 0 {
 		return nil, &ConflictError{Conflicts: m.conflicts}
 	}
-	p.warnings = m.warnings
+	p.warnings, p.closed = m.warnings, m.closed
 	return p, nil
 }
 
@@ -151,6 +166,9 @@ func distinct(layers []Layer) ([]Layer, error) {
 }
 
 type merger struct {
+	table     *Table
+	options   MergeOptions
+	closed    []Conflict
 	layers    []Layer
 	governs   []bool
 	conflicts []Conflict
@@ -195,20 +213,20 @@ func (m *merger) collect(section func(*Policy) Value, brings func(layer int, pro
 			}
 		}
 		settings := section(l.Policy)
-		var reader meaning
+		reader := meaning{table: m.table}
 		for _, w := range reader.keys(settings, "") {
-			if w.table != "run.env" {
+			if !m.table.ours() || w.table != "run.env" {
 				add(w, true)
 				continue
 			}
 			for _, variable := range w.value.members() {
 				names := append(slices.Clip(w.names), variable.Name)
-				add(written{names: names, table: w.table, value: variable.Value}, true)
+				add(written{names: names, table: w.table, key: w.key, value: variable.Value}, true)
 			}
 		}
 		profile := settings.under("run", "profile")
 		name, _ := profile.Text()
-		if given, known := profileOf(name); known {
+		if given, known := profileOf(name); known && m.table.ours() {
 			for _, w := range reader.keys(given.settings(0), "") {
 				if settings.under(w.names...).kind == Absent && (brings == nil || brings(i, profile, w)) {
 					add(w, false)
@@ -222,7 +240,7 @@ func (m *merger) collect(section func(*Policy) Value, brings func(layer int, pro
 func (c *claims) path() Path { return KeyPath(c.names...) }
 
 // row is the row of the table for the key.
-func (c *claims) row() Key { return *spotAt(strings.Split(c.table, ".")).key() }
+func (c *claims) row() Key { return *c.key }
 
 // strictest gives the value that is as strict as every other one. Without one it gives two layers whose
 // values have no order.
@@ -263,7 +281,7 @@ func (m *merger) limitOf(layer int, names []string) (Limit, bool) {
 			return limit, true
 		}
 	}
-	if len(names) == 3 && names[0] == "run" && names[1] == "env" {
+	if m.table.ours() && len(names) == 3 && names[0] == "run" && names[1] == "env" {
 		names = names[:2]
 	}
 	return p.limits.find(names)
@@ -323,8 +341,11 @@ func (m *merger) outsideItsProfile(c *claims, v Value) (layer int, limit Limit, 
 // standingProfile gives the keys of the profile that the merged presets leave in force: the one of the
 // profile presets that holds, or else the one that stands in for them.
 func (m *merger) standingProfile(merged *limits) Value {
+	if !m.table.ours() {
+		return Value{}
+	}
 	names := []string{"run", "profile"}
-	left := claims{written: written{names: names, table: "run.profile"}}
+	left := claims{written: written{names: names, table: "run.profile", key: m.table.at(names).key()}}
 	for i, l := range m.layers {
 		v := l.Policy.defaults.under(names...)
 		if v.kind == Absent {
@@ -350,18 +371,48 @@ func (m *merger) standingProfile(merged *limits) Value {
 	return Value{}
 }
 
+// closing gives the value that closes a key for everybody: no chain of the key begins with another one, and no limit
+// refuses it.
+func (m *merger) closing(c *claims) (Value, bool) {
+	chains := c.row().Chains
+	if !m.options.CloseKeys || len(chains) == 0 {
+		return Value{}, false
+	}
+	v := chains[0][0]
+	for _, chain := range chains {
+		if !chain[0].Equal(v) {
+			return Value{}, false
+		}
+	}
+	_, _, outside := m.outside(c, v)
+	_, _, own := m.outsideItsProfile(c, v)
+	return v, !outside && !own
+}
+
 // force merges the forced values.
 func (m *merger) force() Value {
 	m.forced = map[string]*claims{}
 	top := &slot{}
 	for _, c := range m.collect((*Policy).Force, nil) {
+		hold := func(v Value) {
+			m.forced[joined(c.names)] = c
+			top.put(c.names, v)
+		}
+		disagree := func(a, b int, reason string) {
+			if v, ok := m.closing(c); ok {
+				hold(v)
+				m.closed = append(m.closed, Conflict{Path: c.path(), Between: [2]Layer{m.layers[a], m.layers[b]}, Reason: reason})
+				return
+			}
+			m.conflict(c.path(), a, b, reason)
+		}
 		v, between, ok := c.strictest()
 		if !ok {
-			m.conflict(c.path(), between[0], between[1], "both force the key, the values differ, and none of them is known to be stricter")
+			disagree(between[0], between[1], "both force the key, the values differ, and none of them is known to be stricter")
 			continue
 		}
 		if layer, limit, broken := m.outside(c, v); broken {
-			m.conflict(c.path(), c.holder, layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
+			disagree(c.holder, layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
 			continue
 		}
 		if layer, limit, broken := m.outsideItsProfile(c, v); broken {
@@ -369,14 +420,16 @@ func (m *merger) force() Value {
 			if len(c.named) == 0 {
 				continue
 			}
-			m.conflict(c.path(), c.named[0], layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
+			disagree(c.named[0], layer, "one forces "+v.shown()+", which is outside the limit of the other; "+limit.String())
 			continue
 		}
-		m.forced[joined(c.names)] = c
-		top.put(c.names, v)
+		hold(v)
+	}
+	force, _ := top.finish(Path{}, nil)
+	if !m.table.ours() {
+		return force
 	}
 	m.rulesTakenAway()
-	force, _ := top.finish(Path{}, nil)
 	for _, f := range append(unusable(force), unusableBuild(force)...) {
 		// Each document passed this alone, so it takes two to break it.
 		names, _ := keyNames(f.Path)
@@ -444,7 +497,7 @@ func (m *merger) limit(into *limits) {
 			case holder < 0:
 				have, holder = next, i
 			default:
-				if have, ok = common(names, have, next); !ok {
+				if have, ok = m.common(names, have, next); !ok {
 					m.conflict(KeyPath("allow").limit(strings.Join(names, ".")), holder, i, "the two limits have nothing in common")
 					return
 				}
@@ -469,7 +522,7 @@ func (m *merger) limit(into *limits) {
 
 // common gives the limit that allows what both allow. It is false when they share nothing. A list of
 // patterns that is empty already closes the key, and that is no conflict.
-func common(names []string, a, b Limit) (Limit, bool) {
+func (m *merger) common(names []string, a, b Limit) (Limit, bool) {
 	if a.form == formPatterns != (b.form == formPatterns) {
 		return Limit{}, false
 	}
@@ -493,7 +546,7 @@ func common(names []string, a, b Limit) (Limit, bool) {
 				return Limit{}, false
 			}
 		}
-		limit := patternLimit(names, patterns)
+		limit := patternLimit(names, patterns, m.table.hosts(names))
 		if len(patterns) == 0 {
 			limit.reason = a.reason + b.reason
 			if a.reason != "" {
@@ -522,7 +575,7 @@ func common(names []string, a, b Limit) (Limit, bool) {
 	}
 	// The first value stands in for a refused one, so of the two first ones the stricter one leads.
 	if other := inside(b, a); len(other) > 0 {
-		if first, ok := spotAt(names).key().Stricter(values[0], other[0]); ok {
+		if first, ok := m.table.at(names).key().Stricter(values[0], other[0]); ok {
 			at := slices.IndexFunc(values, first.Equal)
 			values = slices.Insert(slices.Delete(values, at, at+1), 0, first)
 		}
@@ -552,7 +605,7 @@ func (m *merger) presets(merged *limits) (Value, [][]string) {
 		if have.kind == Absent {
 			return true
 		}
-		best, known := spotAt(strings.Split(w.table, ".")).key().Stricter(w.value, have)
+		best, known := w.key.Stricter(w.value, have)
 		return known && best.Equal(w.value)
 	}
 	for _, c := range m.collect((*Policy).Defaults, brings) {

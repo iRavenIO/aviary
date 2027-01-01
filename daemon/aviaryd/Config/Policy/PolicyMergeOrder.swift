@@ -67,6 +67,15 @@ enum PolicyOrder {
         }
     }
 
+    /// A step of a chain as a value; the steps are texts and flags.
+    static func node(_ step: JSONValue, mark: SourceMark) -> ConfigNode? {
+        switch step {
+        case .string(let text): ConfigNode(.string(text), mark: mark)
+        case .bool(let flag): ConfigNode(.bool(flag), mark: mark)
+        default: nil
+        }
+    }
+
     /// A number itself, or the bytes of a size such as `8 GB`.
     static func amount(_ node: ConfigNode) -> Double? {
         if let number = node.double { return number }

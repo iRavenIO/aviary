@@ -344,7 +344,7 @@ private struct Reader {
         let defaults = section(root, "defaults") ?? empty
         let forced = keys(of: force, section: "force")
         let defaulted = keys(of: defaults, section: "defaults")
-        let allow = allowRules(root, forced: forced.map(\.keys))
+        let allow = allowRules(root, forced: forced.map(\.keys), preset: defaulted.map(\.keys))
         checkDefaults(defaulted, against: allow)
         for (name, node) in [("force", force), ("defaults", defaults)] {
             let found = PolicyMeaning.check(node, name: name)
@@ -408,7 +408,9 @@ private struct Reader {
     }
 
     /// The rules of `allow`, each with its meaning checks.
-    private mutating func allowRules(_ root: ConfigNode, forced: [[String]]) -> [PolicyAllowRule] {
+    private mutating func allowRules(
+        _ root: ConfigNode, forced: [[String]], preset: [[String]]
+    ) -> [PolicyAllowRule] {
         guard let allow = section(root, "allow") else { return [] }
         var rules: [PolicyAllowRule] = []
         for entry in allow.entries ?? [] {
@@ -446,9 +448,14 @@ private struct Reader {
                 continue
             }
             if let form = form(of: entry, label: label, keys: keys, info: info) {
-                checkValues(form, of: entry, label: label, keys: keys)
-                rules.append(
-                    PolicyAllowRule(key: entry.key, keys: keys, form: form, mark: entry.keyMark))
+                let rule = PolicyAllowRule(
+                    key: entry.key, keys: keys, form: form, mark: entry.keyMark)
+                if checkValues(form, of: entry, label: label, keys: keys),
+                    !preset.contains(where: { Self.overlap($0, keys) })
+                {
+                    warnings += Self.loosening(rule, label: label, order: info?.order, file: file)
+                }
+                rules.append(rule)
             }
         }
         return rules
@@ -457,15 +464,15 @@ private struct Reader {
     /// The values of a limit against what the key takes. One the key does not take can never be
     /// chosen, and the bound a refused key falls back to may be no value of the key. Neither is a
     /// fault, also when no value of the limit fits: the limit still refuses every
-    /// other value, and runs that do not use the key start.
+    /// other value, and runs that do not use the key start. True when the key takes all of them.
     private mutating func checkValues(
         _ form: PolicyAllowRule.Form, of entry: ConfigNode.Entry, label: String, keys: [String]
-    ) {
+    ) -> Bool {
         var asked: [ConfigNode] = []
         switch form {
         case .values(let values): asked = values
         case .range: asked = [entry.value["min"] ?? entry.value["max"]].compactMap { $0 }
-        case .patterns: return
+        case .patterns: return true
         }
         let found = asked.compactMap { value in
             PolicyMeaning.problem(value, for: keys).map { reason in
@@ -479,7 +486,7 @@ private struct Reader {
         }
         warnings += found
         guard case .values = form, found.isEmpty, !keys.contains("*"), let first = asked.first
-        else { return }
+        else { return found.isEmpty }
         // Every value fits the key, and a run of this version can start with none of them.
         let refused = asked.compactMap { PolicyMeaning.refusal(of: $0, for: keys) }
         if refused.count == asked.count, let why = refused.first {
@@ -490,7 +497,60 @@ private struct Reader {
                     problem: "no run can start with a value of this limit: "
                         + why.problem, hint: why.hint, severity: .warning))
         }
+        return true
     }
+
+    /// A warning when a value that is stricter than the whole limit, or than a part of it, gives way
+    /// to a looser one: the built-in value, or the first allowed one when the built-in value is
+    /// outside. The caller has looked that no preset stands in.
+    private static func loosening(
+        _ rule: PolicyAllowRule, label: String, order: ConfigKeyInfo.Order?, file: String
+    ) -> [Diagnostic] {
+        func number(_ value: Double) -> ConfigNode { ConfigNode(.float(value), mark: rule.mark) }
+        var instead: ConfigNode
+        var inside: [ConfigNode]
+        var end = ""
+        var hint = "set the value that shall stand in under defaults"
+        switch rule.form {
+        case .values(let values):
+            guard let first = values.first else { return [] }
+            (instead, inside) = (first, values)
+        case .range(let min, let max):
+            guard let first = min ?? max else { return [] }
+            (instead, end) = (number(first), min == nil ? ", its max" : ", its min")
+            inside = [order == .higher ? max : min].compactMap { $0.map(number) }
+        case .patterns: return []
+        }
+        if let builtIn = builtIn.node(at: KeyPath(rule.keys.map { .key($0) })), rule.allows(builtIn)
+        {
+            (instead, end) = (builtIn, ", the built-in value")
+        } else if case .values = rule.form {
+            hint += ", or write the strictest value first"
+        }
+        func tighter(_ value: ConfigNode) -> Bool {
+            PolicyValueIdentity(value) != PolicyValueIdentity(instead)
+                && PolicyOrder.stricter(value, instead, order).map(PolicyValueIdentity.init)
+                    == PolicyValueIdentity(value)
+        }
+        var outside = order == .lower || order == .higher
+        if case .chains(let chains)? = order {
+            outside = chains.joined().contains { step in
+                guard let value = PolicyOrder.node(step, mark: rule.mark) else { return false }
+                return !rule.allows(value) && tighter(value)
+            }
+        }
+        guard outside, inside.contains(where: tighter) else { return [] }
+        return [
+            Diagnostic(
+                filePath: file, line: rule.mark.line, column: rule.mark.column, keyPath: label,
+                problem: "a stricter value outside this limit gives way to "
+                    + "\(PolicyAllowRule.text(instead))\(end), which is looser",
+                hint: hint, severity: .warning)
+        ]
+    }
+
+    /// The size of the machine is not read here, so any amount of memory gives the same answer.
+    private static let builtIn = V1Defaults.tree(physicalMemory: 16 << 30)
 
     /// True for `agents.<id>.run` and the keys below it. The fold sees an agent's run section
     /// as `run.*` (level 5), so a policy key there would never apply; only `agents.*.enabled`

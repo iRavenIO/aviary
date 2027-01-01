@@ -19,9 +19,13 @@ struct PolicyMerger {
     let governs: [Bool]
     var conflicts: [PolicyMergeRefusal.Conflict] = []
     var warnings: [Diagnostic] = []
+    /// The conflicts that closed a key in place of refusing.
+    var closed: [PolicyMergeRefusal.Conflict] = []
+    private let closesKeys: Bool
     private var forced: [[String]: Claims] = [:]
 
-    init(layers: [PolicyMerge.Taken]) {
+    init(layers: [PolicyMerge.Taken], closesKeys: Bool) {
+        self.closesKeys = closesKeys
         self.layers = layers
         governs = layers.map(\.document.governsAgent)
     }
@@ -222,36 +226,57 @@ struct PolicyMerger {
 
     // MARK: force
 
+    /// The value that closes a key for everybody: no chain of the key begins with another one, and no
+    /// limit refuses it (ADR 0020).
+    private func closing(_ claims: Claims) -> ConfigNode? {
+        guard closesKeys, case .chains(let chains)? = claims.order,
+            let first = chains.first?.first, chains.allSatisfy({ $0.first == first }),
+            let value = PolicyOrder.node(first, mark: Self.mark),
+            outside(claims, value) == nil, outsideItsProfile(claims, value) == nil
+        else { return nil }
+        return value
+    }
+
     mutating func force() -> ConfigNode {
         var top: [ConfigNode.Entry] = []
         for claims in collect(\.force) {
+            func hold(_ value: ConfigNode, _ merger: inout PolicyMerger) {
+                merger.forced[claims.keys] = claims
+                Self.put(Self.marked(value), at: claims.keys[...], into: &top)
+            }
+            func disagree(_ a: Int, _ b: Int, _ reason: String, _ merger: inout PolicyMerger) {
+                merger.conflict(claims.path, a, b, reason)
+                if let value = merger.closing(claims), let found = merger.conflicts.popLast() {
+                    merger.closed.append(found)
+                    hold(value, &merger)
+                }
+            }
             let found = Self.strictest(claims)
             guard let value = found.value else {
-                conflict(
-                    claims.path, found.between.0, found.between.1,
+                disagree(
+                    found.between.0, found.between.1,
                     "both force the key, the values differ, and none of them is known to be "
-                        + "stricter")
+                        + "stricter", &self)
                 continue
             }
             if let (layer, rule) = outside(claims, value) {
-                conflict(
-                    claims.path, found.holder, layer,
+                disagree(
+                    found.holder, layer,
                     "one forces \(PolicyAllowRule.text(value)), which is outside the limit of "
-                        + "the other; \(rule.summary)")
+                        + "the other; \(rule.summary)", &self)
                 continue
             }
             if let (layer, rule) = outsideItsProfile(claims, value) {
                 // No document names the value, so the fold gives the key the first allowed one.
                 if let named = claims.named.first {
-                    conflict(
-                        claims.path, named, layer,
+                    disagree(
+                        named, layer,
                         "one forces \(PolicyAllowRule.text(value)), which is outside the limit "
-                            + "of the other; \(rule.summary)")
+                            + "of the other; \(rule.summary)", &self)
                 }
                 continue
             }
-            forced[claims.keys] = claims
-            Self.put(Self.marked(value), at: claims.keys[...], into: &top)
+            hold(value, &self)
         }
         rulesTakenAway()
         let force = ConfigNode(.mapping(top), mark: Self.mark)

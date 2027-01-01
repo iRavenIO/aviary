@@ -285,6 +285,66 @@ enum DocumentVectors {
                 "limit-range-to-many", "The upper end is no value of the key, and is never used",
                 head + "allow: {run.vm.cpus: {min: 1, max: 100000}}\n",
                 allow: "[{key: run.vm.cpus, min: 1, max: 100000}]"),
+            try valid(
+                "limit-looser-built-in",
+                "blocked, or the built-in value open: allowlist gives way to open",
+                head + "allow: {run.network.mode: [open, blocked]}\n",
+                allow: "[{key: run.network.mode, values: [open, blocked]}]",
+                warnings: ["allow.run.network.mode"]),
+            try valid(
+                "limit-looser-built-in-last",
+                "The order does not help where the built-in value is allowed",
+                head + "allow: {run.network.mode: [blocked, open]}\n",
+                allow: "[{key: run.network.mode, values: [blocked, open]}]",
+                warnings: ["allow.run.network.mode"]),
+            try valid(
+                "limit-looser-first",
+                "The built-in value is outside, and the first value is not the strictest",
+                head + "allow: {run.restart: [always, never]}\n",
+                allow: "[{key: run.restart, values: [always, never]}]",
+                warnings: ["allow.run.restart"]),
+            try valid(
+                "limit-strictest-first", "The strictest value stands in",
+                head + "allow: {run.restart: [never, always]}\n",
+                allow: "[{key: run.restart, values: [never, always]}]"),
+            try valid(
+                "limit-nothing-stricter-outside", "Every stricter value is allowed",
+                head + "allow: {run.network.mode: [open, allowlist, blocked]}\n",
+                allow: "[{key: run.network.mode, values: [open, allowlist, blocked]}]"),
+            try valid(
+                "limit-one-value", "There is no choice",
+                head + "allow: {run.network.mode: [open]}\n",
+                allow: "[{key: run.network.mode, values: [open]}]"),
+            try valid(
+                "limit-without-an-order", "No value of the key is known to be stricter",
+                head + "allow: {run.agent.effort: [high, low]}\n",
+                allow: "[{key: run.agent.effort, values: [high, low]}]"),
+            try valid(
+                "limit-range-looser",
+                "More free space is stricter, and 100 gives way to the built-in 5",
+                head + "allow: {vm.freeSpaceStartGB: {max: 50}}\n",
+                allow: "[{key: vm.freeSpaceStartGB, max: 50}]",
+                warnings: ["allow.vm.freeSpaceStartGB"]),
+            try valid(
+                "limit-range-looser-bound", "The built-in value is outside, and min stands in",
+                head + "allow: {vm.freeSpaceStartGB: {min: 10, max: 50}}\n",
+                allow: "[{key: vm.freeSpaceStartGB, min: 10, max: 50}]",
+                warnings: ["allow.vm.freeSpaceStartGB"]),
+            try valid(
+                "limit-range-open-above", "No stricter value is outside",
+                head + "allow: {vm.freeSpaceStartGB: {min: 10}}\n",
+                allow: "[{key: vm.freeSpaceStartGB, min: 10}]"),
+            try valid(
+                "limit-range-lower", "Less is stricter, and the built-in 120 stands in for 10",
+                head + "allow: {access.answerTimeoutSeconds: {min: 30, max: 300}}\n",
+                allow: "[{key: access.answerTimeoutSeconds, min: 30, max: 300}]",
+                warnings: ["allow.access.answerTimeoutSeconds"]),
+            try valid(
+                "limit-looser-with-a-preset", "The policy says itself what stands in",
+                head + "defaults: {run: {network: {mode: open}}}\n"
+                    + "allow: {run.network.mode: [open, blocked]}\n",
+                defaults: "{run: {network: {mode: open}}}",
+                allow: "[{key: run.network.mode, values: [open, blocked]}]"),
         ]
     }
 

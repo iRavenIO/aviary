@@ -101,13 +101,14 @@ func (f Folded) Locked() []Path {
 	return locked
 }
 
-// ErrNoAnswer says that the policy was not made by [Read] or [NoPolicy]. No run may start.
-var ErrNoAnswer = errors.New("there is no policy to ask: the reading of it failed")
+// ErrNoAnswer says that the policy was not made by [Read] or [NoPolicy], or that it is of another kind than the policy of a
+// run. No run may start.
+var ErrNoAnswer = errors.New("there is no policy to ask: the reading of it failed, or it is of another kind")
 
 // Fold makes the settings of a run (contract, section 4). A program without a policy gives NoPolicy(). A
 // nil Policy is an error, so that a policy nobody could read is not taken for none.
 func Fold(p *Policy, in Input) (Folded, error) {
-	if !p.usable() {
+	if !p.answers() {
 		return Folded{}, ErrNoAnswer
 	}
 	for _, s := range in.Levels {
@@ -439,7 +440,7 @@ func (p *Policy) wayAround(names []string) (Limit, bool) {
 // RefusedArguments gives the arguments of a run flag that the policy does not allow. They are held to
 // the same list as run.agent.args.
 func (p *Policy) RefusedArguments(arguments []string) []string {
-	if !p.usable() {
+	if !p.answers() {
 		return slices.Clone(arguments)
 	}
 	if !p.governsAgent() {
