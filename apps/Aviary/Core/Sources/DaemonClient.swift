@@ -27,7 +27,7 @@ public protocol DaemonClient: Sendable {
     /// run whose apply was interrupted, and a request whose `authorization` (the external form
     /// of an administrator's authorisation) does not hold the right.
     @discardableResult
-    func deleteRun(_ runId: String, authorization: Data) async throws -> DeleteRunReply
+    func deleteRun(_ runId: String, authorization: Data?) async throws -> DeleteRunReply
     /// Starts a new run that resumes the ended run `run` and returns the new run's
     /// id. The daemon refuses a live run, a run with undecided changes and a run with no saved
     /// agent state.
@@ -74,7 +74,7 @@ extension DaemonClient {
 
     /// A client that does not support delete refuses the call.
     @discardableResult
-    public func deleteRun(_ runId: String, authorization: Data) async throws -> DeleteRunReply {
+    public func deleteRun(_ runId: String, authorization: Data?) async throws -> DeleteRunReply {
         throw AviaryError(.internal, message: "This client cannot delete runs.")
     }
 
@@ -204,7 +204,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     /// The time limit of a delete. It removes rows, blobs and the run folder,
     /// which takes longer than a read. Not sent again after a failure.
     @discardableResult
-    public func deleteRun(_ runId: String, authorization: Data) async throws -> DeleteRunReply {
+    public func deleteRun(_ runId: String, authorization: Data?) async throws -> DeleteRunReply {
         let request = DeleteRunRequest(runId: runId, authorization: authorization)
         return try await perform(limit: 60, retry: false) { try await $0.deleteRun(request) }
     }

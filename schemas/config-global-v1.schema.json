@@ -65,6 +65,23 @@
           "x-aviary-title": "Run banner",
           "x-aviary-group": "App",
           "x-aviary-help": "Shows a banner in the terminal while a run is active."
+        },
+        "unlockMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "default": 5,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "The password is asked for again sooner.",
+          "x-aviary-title": "Keep unlocked for",
+          "x-aviary-group": "App",
+          "x-aviary-help": "Sets the minutes that one password keeps Aviary's lock open. 0 asks each time."
         }
       },
       "additionalProperties": false

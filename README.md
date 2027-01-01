@@ -110,8 +110,8 @@ What it does **not** promise:
   are not sent off the Mac. If the log cannot be written, the run pauses, unless a project switched
   that off, and then the no-loss claim does not hold for that run. What cannot be stored is
   recorded as a `loss` event.
-- Deleting a run asks for an administrator's password. That is a deliberate step for you, not a
-  barrier against software running as you.
+- Deleting a run asks for an administrator's password. One password is good for five minutes, or for the
+  time you set in Settings. That is a deliberate step for you, not a barrier against software running as you.
 - Secret files are left out of the copy, but what is in git history stays readable.
 - Data can leave inside requests to hosts that you allow.
 - New runs use the open network unless you choose otherwise: the agent can then reach any public

@@ -19,7 +19,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _onStop: (@Sendable () -> Void)?
     private var _labels: [String] = []
     private var _deleted: [String] = []
-    private var _deleteForms: [Data] = []
+    private var _deleteForms: [Data?] = []
     private var _resumed: [String] = []
     private var _refusal: AviaryError?
     private var _refuseDelete: [String: AviaryError] = [:]
@@ -111,7 +111,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     var labels: [String] { lock.withLock { _labels } }
     var deleted: [String] { lock.withLock { _deleted } }
     /// The authorisation forms the deletes carried, in order.
-    var deleteForms: [Data] { lock.withLock { _deleteForms } }
+    var deleteForms: [Data?] { lock.withLock { _deleteForms } }
     var resumed: [String] { lock.withLock { _resumed } }
     /// When set, `deleteRun` and `resumeRun` throw it, as a daemon that refuses.
     var refusal: AviaryError? {
@@ -178,7 +178,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
         runs = list
         return list[i]
     }
-    func deleteRun(_ runId: String, authorization: Data) async throws -> DeleteRunReply {
+    func deleteRun(_ runId: String, authorization: Data?) async throws -> DeleteRunReply {
         lock.withLock { _deleteForms.append(authorization) }
         try check()
         if let refusal { throw refusal }

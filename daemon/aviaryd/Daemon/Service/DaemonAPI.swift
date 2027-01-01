@@ -1996,6 +1996,18 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// The lock before the actions that need a password. Only Aviary's own programs reach this
+    /// call; a run does not.
+    func actionLock(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ActionLockState in
+            let checked = try Self.goldenRequest(ActionLockRequest.self, request)
+            if checked.action != .state, state.isStopping { throw AviaryError.daemonStopping }
+            return try await services.actionLock.answer(checked)
+        }
+    }
+
     /// Every policy or preference key with its folded value. Needs no run; read only.
     func configKeys(reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services

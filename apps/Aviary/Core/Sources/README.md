@@ -9,6 +9,7 @@ no window is needed.
 | Files | Content |
 |---|---|
 | `AppModel.swift` | The one model of the app |
+| `ActionLockModel.swift` | The lock, and the one place that asks for the password |
 | `KeepRunning.swift` | "Keep running": words, model and daemon calls |
 | `AccountModel.swift` | The account of the server: what the section shows, and the calls to the daemon |
 | `ClosedKeys.swift` | The configuration keys a policy closes, with the words of their value and who closed them |

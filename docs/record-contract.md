@@ -1283,7 +1283,7 @@ data folder was restored from a backup needs a way out.
 2. A person confirms on the Mac, in a dialog of the app (Settings, Data), that the older state is
    accepted. The dialog says what is lost: every record between the old state and the mark. Then the
    system asks for an administrator's name and password, as for a delete, and the daemon checks
-   that authorisation. Nothing else can answer it: not the program in a run, not an access request, not a
+   that authorisation. While the lock of ADR 0016 is open, a password given shortly before counts. Nothing else can answer it: not the program in a run, not an access request, not a
    rule or a policy. The daemon takes only what the person was shown; if the log changed since, it asks
    again.
 3. The daemon appends an entry `restore-accepted` to the installation log, one for each mark that does

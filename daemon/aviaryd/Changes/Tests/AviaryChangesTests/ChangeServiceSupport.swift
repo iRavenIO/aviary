@@ -55,7 +55,7 @@ final class ServiceFixture: @unchecked Sendable {
         service = ChangeService(
             data: data, database: database, helper: diff, forbidden: [],
             clock: { Date().epochMicroseconds }, faults: faults,
-            deleteAuthorization: FakeDeleteAuthorization())
+            lock: ActionLock(checker: FakeDeleteAuthorization()))
     }
 
     deinit {
