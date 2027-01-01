@@ -15,7 +15,6 @@ result as changed files or as a patch. The messages are those of section 9 of th
 | `clone.go` | The Git clone, and all that is switched off for it |
 | `exclude.go` | The files a clone names since they often hold secrets: the rules of the Mac's copy |
 | `base.go` | `Base`: the copy at the start of a run, and the comparison with the tree at the end |
-| `patch.go` | Writes the patch in the form that `git apply` takes |
 | `podfiles_test.go`, `clone_test.go` | The tests. Those of the clone and the patch use the `git` of the system |
 
 ## How to use it
@@ -30,7 +29,7 @@ cd guest/linux && go doc ./internal/podfiles
 
 ## Depends on / used by
 
-- Uses [`go/link`](../../../../go/link/README.md), `golang.org/x/sys/unix`, and `/usr/bin/git` for a clone.
+- Uses [`go/files/patch`](../../../../go/files/patch/README.md) for the patch, [`go/link`](../../../../go/link/README.md), `golang.org/x/sys/unix`, and `/usr/bin/git` for a clone.
 - Used by [`pod`](../pod/README.md) and [`cmd/aviary-guest`](../../cmd/aviary-guest/README.md).
 
 ## Rules here

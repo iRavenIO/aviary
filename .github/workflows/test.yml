@@ -51,6 +51,8 @@ jobs:
       # After the tests: one of these builds with the module proxy off, from the modules fetched above.
       - name: Test the build files
         run: make test-build-files
+      - name: Fetch the Go modules as another project would
+        run: scripts/test-go-tags.sh
       - name: Lint the chart
         run: helm lint chart
       - name: What this job left out

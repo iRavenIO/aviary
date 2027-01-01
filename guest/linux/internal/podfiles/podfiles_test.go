@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash"
-	"hash/crc32"
 	"io"
 	"math/rand/v2"
 	"os"
@@ -19,6 +17,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/iRavenIO/aviary/go/files/patch"
 	"github.com/iRavenIO/aviary/go/link"
 )
 
@@ -535,17 +534,6 @@ func TestTheProgramRewritesGit(t *testing.T) {
 	}
 }
 
-func TestAnEditThatIsTooLong(t *testing.T) {
-	var a, b []string
-	for i := range 3000 {
-		a, b = append(a, fmt.Sprintf("a%d\n", i)), append(b, fmt.Sprintf("b%d\n", i))
-	}
-	a, b = append([]string{"x\n"}, append(a, "y\n")...), append([]string{"x\n"}, append(b, "y\n")...)
-	if got := compare(context.Background(), a, b); !slices.Equal(got, []edit{{1, 3001, 1, 3001}}) {
-		t.Errorf("%v", got)
-	}
-}
-
 // A name that git refuses would make the whole patch useless. It is left out and named, and the rest arrives.
 func TestNamesThatGitDoesNotTake(t *testing.T) {
 	dir := realDir(t)
@@ -594,8 +582,8 @@ func TestNamesThatGitDoesNotTake(t *testing.T) {
 
 // A Mac would write both into one file. Made from lists, since the Mac of the test cannot hold both either.
 func TestPathsThatDifferInCaseOnly(t *testing.T) {
-	entry := func(path string) change { return change{now: link.Entry{Path: path, Kind: link.FileEntry}} }
-	all := []change{entry("a/File"), entry("a/file"), entry("b")}
+	entry := func(path string) patch.Change { return patch.Change{Now: link.Entry{Path: path, Kind: link.FileEntry}} }
+	all := []patch.Change{entry("a/File"), entry("a/file"), entry("b")}
 	kept, notes := nameable(slices.Clone(all), nil, link.ChangesForm)
 	if len(kept) != 2 || len(notes) != 1 || notes[0].Path != "a/file" {
 		t.Errorf("kept %v, notes %v", kept, notes)
@@ -604,23 +592,6 @@ func TestPathsThatDifferInCaseOnly(t *testing.T) {
 		t.Errorf("in a patch: kept %v, notes %v", kept, notes)
 	}
 }
-
-// A program can make two files that have one name in git's hash. Here every file has the same name.
-func TestAChangeBehindOneName(t *testing.T) {
-	dir := realDir(t)
-	write(t, dir+"/a", "one\n", 0o644)
-	write(t, dir+"/b", "two\n", 0o644)
-	e := link.Entry{Path: "x", Kind: link.FileEntry, Size: 4}
-	_, err := writePatch(context.Background(), dir+"/p", []change{{e, e, dir + "/a", dir + "/b"}}, 1<<20,
-		func() hash.Hash { return blind{crc32.NewIEEE()} })
-	if b, _ := os.ReadFile(dir + "/p"); err != nil || !strings.Contains(string(b), "-one\n+two\n") {
-		t.Errorf("%q, %v", b, err)
-	}
-}
-
-type blind struct{ hash.Hash }
-
-func (blind) Sum([]byte) []byte { return make([]byte, 20) }
 
 // A repository with SHA-256 takes a binary patch only with its own kind of names.
 func TestAPatchForSHA256(t *testing.T) {
@@ -666,10 +637,6 @@ func TestAResultThatNobodyWaitsFor(t *testing.T) {
 		if err := b.Result(ctx, link.Result{Form: form}, scan(t, work), io.Discard); !errors.Is(err, context.Canceled) {
 			t.Errorf("%s: %v", form, err)
 		}
-	}
-	x, y := []string{"a", "b", "c", "d"}, []string{"a", "x", "c", "d", "y"}
-	if got := compare(ctx, x, y); len(got) != 1 {
-		t.Errorf("it went on comparing: %v", got)
 	}
 }
 

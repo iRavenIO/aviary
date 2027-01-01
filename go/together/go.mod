@@ -45,6 +45,7 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/recordsqlite v0.0.0-00010101000000-000000000000 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
@@ -93,6 +94,7 @@ require (
 replace (
 	github.com/iRavenIO/aviary/go/client => ../client
 	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
 	github.com/iRavenIO/aviary/go/link => ../link

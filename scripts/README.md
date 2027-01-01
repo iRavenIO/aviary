@@ -30,6 +30,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `reinstall-preview.sh` | Quits the app, builds, installs and opens it again | **Installed app**; `--wipe-data` deletes preview data | What the build needs |
 | `release.sh` | Builds at a pushed tag, makes the disk image and **notarizes it with Apple** | `.build/` | The signing and notary variables, network |
 | `test-wrap.sh` | Runs a command, keeps the full log, shows failures and the last 40 lines | `.build/test-logs/` | Nothing |
+| `go-tags.sh` | Writes one version into the `go.mod` of each Go module and prints the tags to set (`go-tags.sh v0.2.0`), so that other projects can fetch them. Test: `test-go-tags.sh` | Each `go.mod` that names a module of ours | Nothing |
 | `heavy.sh` | Lets at most two heavy commands run at once on this Mac; a third waits. Put it before `timed.sh` | The command's own | Two lock files in `/tmp` |
 | `timed.sh` | Runs a command with a time limit and a log file; exit 124 at the limit | The log file | Nothing |
 | `check-agent-names.py` | Finds names of agents and model providers in code that should not know them; `--list` shows each one, `--shrink` lowers `agent-names.allow` | Nothing; `--shrink`: `agent-names.allow` | Python, Git |
@@ -39,6 +40,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `check-vectors.sh` | Runs every vector of the log and the policy in Swift and in Go (`make vectors`); `go` or `swift` runs one of them | `.build/` | Go, the Swift build |
 | `check-injector.sh` | Refuses an `av-injector` that is not the product's build; `make-package.sh` and `make-dmg.sh` run it first | Nothing | None |
 | `lib/sign-app.sh` | Signing functions that `make-dmg.sh` sources ([more](lib/README.md)) | The staging folder | Signs |
+| `test-go-tags.sh` | Fetches and builds each Go module in an empty project, from a copy of the last commit with the tags of `go-tags.sh` | Nothing; works in a temporary folder | Network for modules that are not in the cache |
 | `update-pins.py` | Brings the downloads of the base image to their newest versions, each checked by signature or digest; `--check` only compares. `release.sh` refuses old ones, and the release workflow checks in its first job. `GITHUB_TOKEN`, when set, goes to `api.github.com` only; tests: `test_update_pins.py` | `pins.go`, `pins.json`, `source.go`, the agent files, `chromium.go` | Network |
 
 ## How to use it

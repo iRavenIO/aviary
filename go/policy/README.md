@@ -64,7 +64,7 @@ set, and not what a profile then sets.
 ## Depends on / used by
 
 - The standard library only. It does not use `go/record`: a policy is YAML, the order of its members
-  counts, and that module has no tag that others could fetch.
+  counts.
 - The keeper of a cluster run uses it ([`go/keeper`](../keeper/README.md)).
 
 ## Rules here
@@ -90,6 +90,5 @@ without one.
 
 ## Not finished
 
-- No tag, so nobody outside this repository can fetch the module yet.
 - Where a policy file lies and who may own it are rules of the place, and not here. So is following links
   before `MayWriteFile`.

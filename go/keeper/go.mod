@@ -5,6 +5,7 @@ go 1.27.0
 
 require (
 	github.com/iRavenIO/aviary/go/core v0.0.0
+	github.com/iRavenIO/aviary/go/files v0.0.0
 	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/policy v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0
@@ -28,6 +29,7 @@ require (
 
 replace (
 	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/policy => ../policy
 	github.com/iRavenIO/aviary/go/record => ../record

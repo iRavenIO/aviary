@@ -5,7 +5,7 @@ export CGO_ENABLED = 0
 GO_MODULES := gateway guest/linux imagebuilder helpers/av-diff
 # Modules that others fetch. They stand outside go.work and are built with GOWORK=off and the Go
 # version of their own go.mod, so that a newer one there changes nothing in the modules above.
-GO_ALONE := go/record go/recordsqlite go/policy go/link go/run go/core go/kinds go/operator go/keeper go/client go/defaults go/events go/agentdef go/together
+GO_ALONE := go/record go/recordsqlite go/policy go/link go/files go/run go/core go/kinds go/operator go/keeper go/client go/defaults go/events go/agentdef go/together
 SWIFT_DIRS := shared daemon apps cli tools tests
 
 # Versions. A release is a commit with a tag N.N.N: the version is that number. Any other commit gets
@@ -327,7 +327,7 @@ FUZZ_TARGETS := guest/linux:./internal/proto:FuzzFrame guest/linux:./internal/pr
 	imagebuilder:./internal/verify:FuzzVerify imagebuilder:./internal/qcow:FuzzOpen \
 	go/record:.:FuzzParse go/record:.:FuzzRoundTrip go/record:.:FuzzChain \
 	go/record:.:FuzzExport go/record:.:FuzzSeal go/link:.:FuzzFrame go/link:.:FuzzPeer go/run:.:FuzzParseRequest go/link:.:FuzzMessage go/link:.:FuzzFiles \
-	go/policy:.:FuzzRead go/core:./crypt:FuzzReader
+	go/policy:.:FuzzRead go/files:./archive:FuzzUnpack go/core:./crypt:FuzzReader
 
 m1-gate:
 	@status=0; \
