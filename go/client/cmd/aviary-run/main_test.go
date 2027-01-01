@@ -183,6 +183,19 @@ func TestStatusAndStop(t *testing.T) {
 	}
 }
 
+func TestRemoveResults(t *testing.T) {
+	p := stand.New(t, fixtures)
+	if code, out, _ := call(t, "remove-results", "--place", p.File(p.Core), stand.Run); code != 0 || out != stand.Run+": 3 files of results are removed. Its records stay.\n" {
+		t.Error(code, out)
+	}
+	if code, out, _ := call(t, "remove-results", "--json", "--place", p.File(p.Core), stand.Run); code != 0 || !strings.Contains(out, `"by":"creator"`) || !strings.Contains(out, `"files":3`) {
+		t.Error(code, out)
+	}
+	if heard := strings.Join(p.Live.Heard(), "\n"); !strings.Contains(heard, "/result/remove {}") {
+		t.Error("the place heard", heard)
+	}
+}
+
 func TestWrongCommandLines(t *testing.T) {
 	p := stand.New(t, fixtures)
 	place := p.File(p.Core)

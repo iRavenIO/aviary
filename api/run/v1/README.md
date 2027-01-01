@@ -7,7 +7,7 @@ and its log. It is a preview, marked `v1alpha1`. No server serves every call yet
 
 | File | Content |
 |---|---|
-| [`openapi.yaml`](openapi.yaml) | 30 calls: who serves each, the role it needs, its errors, its limits and the record it leaves. The states of a run and their moves. The answers on security are in its first description |
+| [`openapi.yaml`](openapi.yaml) | 31 calls: who serves each, the role it needs, its errors, its limits and the record it leaves. The states of a run and their moves. The answers on security are in its first description |
 | [`streams.md`](streams.md) | The two streams that OpenAPI cannot describe, frame by frame |
 | [`examples/`](examples/README.md) | A `command` run and an agent run, call by call |
 | [`check.py`](check.py) | Checks all of this |

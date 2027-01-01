@@ -110,6 +110,9 @@ rules:
 
 `deleterecords` on `runs` also lets a person remove the records of a run.
 
+Who created a run can remove its results without that right, with `use` alone: `aviary-run remove-results <run>`. The records
+stay, and the bodies they name stay with them. A backup of the core's volume keeps its copies until the backup is deleted.
+
 ### Keys for runs
 
 A run can name a Kubernetes Secret: a key that the gateway puts into requests, or the login of a private clone. Every

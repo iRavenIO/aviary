@@ -62,6 +62,9 @@ func (c *call) results() (map[string]intake.File, error) {
 	if c.known.Expired {
 		none = refuse(run.ContentExpired, "The result was kept for its time and is gone.", nil)
 	}
+	if gone := c.known.ResultsRemoved; gone != nil {
+		none = refuse(run.ContentExpired, "The result was removed by "+whose(gone.Right)+".", map[string]any{"reason": "removed", "removed_at": run.Time{Time: gone.At}})
+	}
 	if !c.there {
 		return nil, none
 	}

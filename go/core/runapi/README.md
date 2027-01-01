@@ -7,6 +7,7 @@ a run, while it lives and after its object is gone.
 |---|---|
 | `api.go` | Who asks, for which run, with which role; the table of calls; the one form of an error |
 | `log.go` | `events`, `events/follow`, `verify`, `export`, `remove`, and the run itself |
+| `results.go` | `result/remove`: the creator of a run removes its results, and the records stay |
 | `files.go` | `blobs`, `result` and the parts of a result |
 
 ## How to use it

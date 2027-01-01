@@ -21,6 +21,7 @@ happened; the core writes it, seals it and confirms it.
 | `steps.go` | Keepers, their numbers, their items, and what is known after a stop |
 | `state.go` | The core's own database, and the guard around the log: marks before each seal, parts of records |
 | `objects.go` | Bodies, results, states and uploads |
+| `results.go` | `RemoveResults`: the results of an ended run go at once, by the word of its creator |
 | `expire.go` | How long results, states and uploads stay after the end of a run |
 | `space.go` | The quota of a run, the full disk, the reserve |
 | `turns.go` | One request with items of a run at a time, and the pace of the heartbeats |

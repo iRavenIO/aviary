@@ -89,8 +89,10 @@ type Known struct {
 	Head   Head
 	// End is how the log says that the run ended. Nil: it has no end.
 	End *LogEnd
-	// Expired: the files of the run were taken away after their time.
+	// Expired: the files of the run were taken away, after their time or by ResultsRemoved.
 	Expired bool
+	// ResultsRemoved is not nil when somebody had them removed.
+	ResultsRemoved *ResultsRemoval
 	// Cut: the run is over its quota.
 	Cut bool
 	// Shown is the run as the place showed it last, by [Core.Show]. Nil: it never did.
@@ -161,6 +163,9 @@ func (c *Core) Look(ctx context.Context, run string) (out Known, there bool, err
 	}
 	out.Creator, out.Sender, out.Older, out.Cut = from.Creator, row.sender, row.sender != c.sender, row.cut
 	if _, err := c.state.one("SELECT expired FROM runs WHERE id = ?", []any{run}, &out.Expired); err != nil {
+		return out, false, err
+	}
+	if out.ResultsRemoved, err = c.resultsRemoved(run); err != nil {
 		return out, false, err
 	}
 	err = c.view(ctx, row.sender, func(r record.Reader) (err error) {

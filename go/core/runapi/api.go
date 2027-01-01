@@ -121,24 +121,27 @@ func init() {
 
 type operation struct {
 	remove bool // it needs the role delete, and every other one the role use
-	query  []string
+	// mine: of the accesses with the role use only the one of the creator, or else one with the role delete.
+	mine  bool
+	query []string
 	// anyQuery: another part reads the query.
 	anyQuery bool
 	do       func(*call) error
 }
 
 var operations = map[string]operation{
-	"GET":               {do: (*call).getRun},
-	"GET events":        {query: []string{"after", "limit"}, do: (*call).listEvents},
-	"GET events/follow": {query: []string{"after"}, do: (*call).followEvents},
-	"GET blobs/*":       {query: []string{"position"}, do: (*call).getBlob},
-	"GET result":        {do: (*call).getResult},
-	"GET result/*":      {query: []string{"position"}, do: (*call).getResultPart},
-	"GET verify":        {do: (*call).verifyRun},
-	"GET export":        {query: []string{"force"}, do: (*call).exportRun},
-	"POST remove":       {remove: true, do: (*call).removeRun},
-	"GET inputs/*":      {anyQuery: true, do: (*call).getInput},
-	"PUT inputs/*":      {anyQuery: true, do: (*call).putInput},
+	"GET":                {do: (*call).getRun},
+	"GET events":         {query: []string{"after", "limit"}, do: (*call).listEvents},
+	"GET events/follow":  {query: []string{"after"}, do: (*call).followEvents},
+	"GET blobs/*":        {query: []string{"position"}, do: (*call).getBlob},
+	"GET result":         {do: (*call).getResult},
+	"GET result/*":       {query: []string{"position"}, do: (*call).getResultPart},
+	"POST result/remove": {mine: true, do: (*call).removeResults},
+	"GET verify":         {do: (*call).verifyRun},
+	"GET export":         {query: []string{"force"}, do: (*call).exportRun},
+	"POST remove":        {remove: true, do: (*call).removeRun},
+	"GET inputs/*":       {anyQuery: true, do: (*call).getInput},
+	"PUT inputs/*":       {anyQuery: true, do: (*call).putInput},
 }
 
 // ServeHTTP is part of [http.Handler].
@@ -187,7 +190,7 @@ func (c *call) serve() error {
 	}
 	c.run = parts[1]
 	op, rest := find(c.r.Method, parts[2:])
-	may, err := c.look(accesses, op.remove)
+	may, err := c.look(accesses, op)
 	if err != nil {
 		return err
 	}
@@ -230,7 +233,7 @@ func find(method string, parts []string) (op operation, rest string) {
 }
 
 // look finds what the key may do with the run. Whoever may not see it hears the same as for a run that never was.
-func (c *call) look(accesses []cluster.Access, remove bool) (may bool, err error) {
+func (c *call) look(accesses []cluster.Access, op operation) (may bool, err error) {
 	unknown := refuse(run.RunNotFound, "There is no such run.", nil)
 	var mine []cluster.Access
 	for _, a := range accesses {
@@ -248,10 +251,10 @@ func (c *call) look(accesses []cluster.Access, remove bool) (may bool, err error
 	for _, a := range mine {
 		// After the object is gone a run is there for whoever created it and for the readers of the place. The right to
 		// remove it needs neither, since the place has asked for it by itself.
-		reads := a.Use && (!a.Ended || c.there && (a.Reader || c.known.Creator != "" && c.known.Creator == a.By))
+		reads := a.Use && (!a.Ended || c.there && (a.Reader || c.created(a)))
 		removes := a.Delete && (!a.Ended || c.there && c.known.Removed == nil)
 		sees = sees || reads || removes
-		if remove && removes || !remove && reads {
+		if op.remove && removes || op.mine && (removes || reads && c.created(a)) || !op.remove && !op.mine && reads {
 			may, c.access = true, a
 		}
 	}

@@ -55,6 +55,27 @@ func (c *Client) Remove(ctx context.Context, id, reason string) (json.RawMessage
 	return c.post(ctx, id, "/remove", map[string]string{"reason": reason})
 }
 
+// RemoveResults removes the results and the saved states of a run that has ended, and leaves its records and the bodies that they
+// name. Only the one who created the run may, or who has the role to delete. Copies in a backup of the core stay there.
+func (c *Client) RemoveResults(ctx context.Context, id string) (ResultsRemoved, error) {
+	var out ResultsRemoved
+	text, err := c.post(ctx, id, "/result/remove", struct{}{})
+	if err == nil {
+		err = json.Unmarshal(text, &out)
+	}
+	return out, err
+}
+
+// ResultsRemoved is the answer of [Client.RemoveResults].
+type ResultsRemoved struct {
+	RunID     string    `json:"id"`
+	RemovedAt time.Time `json:"removed_at"`
+	// By is the right: creator or deleterecords.
+	By string `json:"by"`
+	// Files is how many this call took away.
+	Files int `json:"files"`
+}
+
 // Signal sends a signal to a program of a run. The run's own is main. It is sent once: a second one could mean more.
 func (c *Client) Signal(ctx context.Context, id, exec, signal string) (json.RawMessage, error) {
 	if !execForm.MatchString(exec) {

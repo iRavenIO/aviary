@@ -377,6 +377,8 @@ type verdict struct {
 	KeyIDs    []string `json:"key_ids"`
 	// ClosedByCore: the core wrote the end on the word of the cluster, and no keeper.
 	ClosedByCore bool `json:"closed_by_core,omitempty"`
+	// ResultsRemoved: somebody had the results removed, so that nobody takes them for lost.
+	ResultsRemoved *run.ResultsRemoved `json:"results_removed,omitempty"`
 }
 
 func (c *call) verifyRun() error {
@@ -399,6 +401,9 @@ func (c *call) verifyRun() error {
 	// It may have waited long.
 	c.patience()
 	out.ClosedByCore = found.ClosedByCore
+	if gone := c.known.ResultsRemoved; gone != nil {
+		out.ResultsRemoved = &run.ResultsRemoved{RemovedAt: run.Time{Time: gone.At}, By: gone.Right}
+	}
 	out.Valid, out.Events, out.Ended = len(found.Faults) == 0 && !found.Deleted, found.Records, c.known.Row.State != ""
 	for _, n := range found.Losses {
 		out.Lost += n
@@ -483,7 +488,7 @@ func (c *call) removeRun() error {
 		return err
 	}
 	ctx := context.WithoutCancel(c.r.Context())
-	failed := c.Core.Delete(ctx, c.run, core.Deletion{Right: "deleterecords", Reason: reason, Actor: c.access.Actor()})
+	failed := c.Core.Delete(ctx, c.run, core.Deletion{Right: rightDelete, Reason: reason, Actor: c.access.Actor()})
 	if failed != nil {
 		if e := c.told(failed); e.Code != run.InternalError {
 			return e

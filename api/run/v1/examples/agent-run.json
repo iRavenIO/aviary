@@ -397,6 +397,18 @@
       "response_text": "{\"schema\":\"aviary-export/v1\",\"device_id\":\"0192f0c4-7b3a-7c1e-8a52-3f1d9e4b6a10\",\"run_id\":\"run_01K7ZD9A3B5C7D9E1F3G5H7J9K\",\"records\":312,\"live\":false,\"verified_at\":\"2026-12-24T11:21:30Z\",\"key_ids\":[\"sha384:7bff0ad11bdb92628828fb722efa084b4e0d90e5e64f4a1a5ee6713bec231a1c4f2cb52371ee45ae37e6ff0461d7f305\"]}\n"
     },
     {
+      "operation": "removeResults",
+      "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
+      "request": {},
+      "status": 200,
+      "response": {
+        "id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K",
+        "removed_at": "2026-12-24T11:25:00.000Z",
+        "by": "creator",
+        "files": 3
+      }
+    },
+    {
       "operation": "removeRun",
       "path": { "run_id": "run_01K7ZD9A3B5C7D9E1F3G5H7J9K" },
       "request": { "reason": "The patch is merged and the export is kept." },
