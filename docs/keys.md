@@ -1,0 +1,39 @@
+# Keys
+
+Give a run a key of your own, such as a GitHub token, without the agent seeing it. Settings, tab Keys, adds, lists,
+replaces and removes them. The command line does the same:
+
+```sh
+aviary credential set github --variable GITHUB_TOKEN --host github.com --host api.github.com
+```
+
+It asks for the key with a prompt that shows nothing.
+
+## What a run gets
+
+The variable holds a placeholder. The gateway on the Mac puts the key into the request, over HTTPS, and only to the
+hosts of the key. A placeholder on its way to another host is refused, and an answer that repeats the key is masked.
+
+| Where | What works |
+|---|---|
+| A tool that reads the variable | `Authorization` with the value alone, after `Bearer` or `token`, or as the user or the password of a basic sign-in |
+| Git over HTTPS | Clone, pull and push inside the run, also of a private repository. Aviary sets Git's credential helper for the hosts of the key. |
+| A service with a header of its own | Name the header, such as `x-api-key`. Git does not use such a key. |
+
+## Rules
+
+- The run may reach the hosts of its keys. A rule of `run.network.allow` for the same host keeps its methods and
+  paths. A host that the policy does not allow gets no key, and the run says so.
+- Only the projects you choose get the key. A project's own file can neither add a key nor a host for one.
+- Two keys of one project share neither a variable nor a host.
+- A variable that the run needs itself is refused: `PATH`, the variables of Git, SSH and the loader, and those of an
+  agent's own sign-in.
+- A key is never shown again. It is not in a log, an error or a record.
+- A change holds from the next start. A run that holds a removed key keeps it until it ends.
+
+## Limits
+
+- The agent can do with the key what the hosts allow the key to do. Give it a token with few rights.
+- It does not work for the password of a database, or for a service that signs each request, such as AWS.
+- A host in `run.network.tlsPassthrough` gets no key, since its traffic passes unread.
+- A run on a cluster gets no keys yet.

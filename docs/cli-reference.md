@@ -717,7 +717,12 @@ terminal. Examples:
   printf '%s\n' "$KEY" | aviary credential set openai \
     --header Authorization --format 'Bearer {secret}' --host api.openai.com
 
-USAGE: aviary credential set <slot> [--label <text>] [--kind <kind>] [--header <name>] [--format <text>] [--host <host> ...] [--placeholder-prefix <text>]
+A key of your own, which a run gets as a placeholder in a variable:
+
+  printf '%s\n' "$TOKEN" | aviary credential set github \
+    --variable GITHUB_TOKEN --host github.com --host api.github.com
+
+USAGE: aviary credential set <slot> [--label <text>] [--kind <kind>] [--header <name>] [--format <text>] [--host <host> ...] [--placeholder-prefix <text>] [--variable <name>] [--project <id> ...]
 
 ARGUMENTS:
   <slot>                  The slot name: lowercase letters, digits and hyphens.
@@ -734,6 +739,11 @@ OPTIONS:
                           Default: none.
   --placeholder-prefix <text>
                           The text the placeholder starts with. Default: avx_ph_.
+  --variable <name>       For a key of your own: the variable of a run that holds the placeholder,
+                          such as GITHUB_TOKEN. Without --header the key goes where an API token
+                          and Git over HTTPS expect it. Default: none.
+  --project <id>          A project that may use the key, by its id. Repeat the option for more.
+                          Default: every project.
   --version               Show the version.
   -h, --help              Show help information.
 ```
