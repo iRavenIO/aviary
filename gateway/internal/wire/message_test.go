@@ -413,3 +413,35 @@ func TestTheHostsOfACredential(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyQuestionAndAnswer(t *testing.T) {
+	good := KeyQuestion{Ts: 1, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*KeyQuestion){
+		"no id": func(q *KeyQuestion) { q.ID = 0 }, "no time": func(q *KeyQuestion) { q.Ts = 0 },
+		"no path": func(q *KeyQuestion) { q.Path = "" }, "a line end": func(q *KeyQuestion) { q.Path = "/a\nb" },
+		"a long path": func(q *KeyQuestion) { q.Path = "/" + strings.Repeat("a", MaxKeyQuestionPath) },
+		"a bad slot":  func(q *KeyQuestion) { q.Slot = "A b" },
+	} {
+		q := good
+		change(&q)
+		if q.Validate() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	for _, a := range []string{KeyOnce, KeyRun, KeyRefuse} {
+		if err := (KeyAnswer{ID: 1, Answer: a}).Validate(); err != nil {
+			t.Error(err)
+		}
+	}
+	if (KeyAnswer{ID: 1, Answer: "always"}).Validate() == nil || (KeyAnswer{Answer: KeyOnce}).Validate() == nil {
+		t.Error("a bad answer was taken")
+	}
+	c := Credential{Slot: "github", Kind: CredentialAuthorization, Placeholder: "avx_ph_0123456789abcdef0123",
+		Secret: NewSecret([]byte("s")), Hosts: []string{"a.example"}, AskHosts: []string{"b.example"}}
+	if c.validate("c") == nil {
+		t.Error("a question for a host that the key does not have was taken")
+	}
+}

@@ -29,6 +29,8 @@ const (
 	// TypeSetCredential replaces the secret of one credential slot of
 	// av-injector during the run.
 	TypeSetCredential Type = "set-credential"
+	// TypeKeyAnswer answers a key question of av-injector.
+	TypeKeyAnswer Type = "key-answer"
 	// TypeStop asks the helper to finish and exit.
 	TypeStop Type = "stop"
 )
@@ -49,6 +51,9 @@ const (
 	// TypeCloneLoginGone says that av-injector has wiped the login of the run's
 	// own clone. Only a keeper on a cluster gives it one.
 	TypeCloneLoginGone Type = "clone-login-gone"
+	// TypeKeyQuestion asks whether a key of the person may go into a request.
+	// Only av-injector sends it.
+	TypeKeyQuestion Type = "key-question"
 	// TypeAlert records a blocked misuse of a credential.
 	TypeAlert Type = "alert"
 	// TypeCACertificate carries the run CA certificate that av-proxy made. It is the first record on av-proxy's
@@ -108,6 +113,8 @@ var registry = map[Type]entry{
 	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
 	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
 	TypeSetCredential:  {ControlChannel, decodeSetCredential},
+	TypeKeyAnswer:      {ControlChannel, decodePlain[KeyAnswer]},
+	TypeKeyQuestion:    {RecordChannel, decodePlain[KeyQuestion]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeBlockRanges:    {ControlChannel, decodePlain[BlockRanges]},
 	// Agent browser frames.

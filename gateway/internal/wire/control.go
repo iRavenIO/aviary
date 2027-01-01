@@ -428,6 +428,8 @@ type Credential struct {
 	// Hosts are the only hosts the secret may go to. Empty: the one host of the rules that
 	// name the slot.
 	Hosts []string
+	// AskHosts are the hosts out of Hosts for which the person is asked first.
+	AskHosts []string
 }
 
 type credentialWire struct {
@@ -438,7 +440,8 @@ type credentialWire struct {
 	Placeholder string `json:"placeholder"`
 	Secret      string `json:"secret"`
 
-	Hosts []string `json:"hosts,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
+	AskHosts []string `json:"askHosts,omitempty"`
 }
 
 func (c Credential) validate(f string) error {
@@ -477,6 +480,14 @@ func (c Credential) validate(f string) error {
 		if strings.HasPrefix(h, "*.") {
 			return invalid(f+".hosts["+strconv.Itoa(i)+"]", "a wildcard")
 		}
+	}
+	for i, h := range c.AskHosts {
+		if !slices.Contains(c.Hosts, h) {
+			return invalid(f+".askHosts["+strconv.Itoa(i)+"]", "not one of the hosts")
+		}
+	}
+	if err := checkList(f+".askHosts", len(c.AskHosts), MaxCredentialHosts); err != nil {
+		return err
 	}
 	if err := checkText(f+".placeholder", c.Placeholder, MaxPlaceholderBytes, true); err != nil {
 		return err
@@ -668,7 +679,7 @@ func (m InjectorConfig) wireBody() any {
 	for i, c := range m.Credentials {
 		w.Credentials[i] = credentialWire{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,
-			Placeholder: c.Placeholder, Secret: string(c.Secret.Reveal()), Hosts: c.Hosts,
+			Placeholder: c.Placeholder, Secret: string(c.Secret.Reveal()), Hosts: c.Hosts, AskHosts: c.AskHosts,
 		}
 	}
 	return w
@@ -684,7 +695,7 @@ func decodeInjectorConfig(body []byte) (Message, error) {
 	for i, c := range w.Credentials {
 		m.Credentials[i] = Credential{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,
-			Placeholder: c.Placeholder, Secret: Secret{b: []byte(c.Secret)}, Hosts: c.Hosts,
+			Placeholder: c.Placeholder, Secret: Secret{b: []byte(c.Secret)}, Hosts: c.Hosts, AskHosts: c.AskHosts,
 		}
 	}
 	if err := m.Validate(); err != nil {

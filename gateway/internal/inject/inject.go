@@ -169,6 +169,7 @@ type Server struct {
 	handshakeAttempt   time.Duration
 
 	slots   map[string]*slot
+	asks    keyAsks
 	needles [][]byte
 	guard   *netcheck.Guard
 	fw      *firewall.Set
@@ -361,6 +362,8 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 				return fmt.Errorf("%w: set-credential: %w", ErrControlFrame, err)
 			}
 			s.log.Info("credential replaced", "slot", v.Slot)
+		case wire.KeyAnswer:
+			s.asks.answer(v)
 		case wire.SetBrowserSecret:
 			// A refused browser frame changes nothing and
 			// does not fail the run; a fake with no value stays a fake.
@@ -484,7 +487,7 @@ func (s *Server) configure(m wire.InjectorConfig) ([]netip.Prefix, error) {
 	for _, c := range all {
 		sl := &slot{
 			name: c.Slot, kind: c.Kind, header: c.Header, prefix: c.Prefix,
-			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()), hosts: slices.Clone(c.Hosts),
+			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()), hosts: slices.Clone(c.Hosts), askHosts: slices.Clone(c.AskHosts),
 		}
 		if sl.kind == wire.CredentialBasic || sl.kind == wire.CredentialAuthorization {
 			sl.header = basicHeader
@@ -807,6 +810,7 @@ func (s *Server) trackUpstream(c net.Conn) bool {
 // beginClosing marks the start of shutdown, before the stream source is
 // closed, so the accept loop does not take the close for a lost channel.
 func (s *Server) beginClosing() {
+	s.asks.close()
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()

@@ -17,7 +17,7 @@ const (
 
 // keyEnv is a run with one key for two hosts, and a third rule that names it for a host that
 // the key does not list.
-func keyEnv(t *testing.T) *env {
+func keyEnv(t *testing.T, ask ...string) *env {
 	t.Helper()
 	ca, caKey := newCA(t, "Test Root")
 	c := newCerts(t)
@@ -36,7 +36,7 @@ func keyEnv(t *testing.T) *env {
 	e := newEnv(t, up, envOptions{roots: c.roots})
 	e.send(wire.InjectorConfig{Credentials: []wire.Credential{
 		{Slot: keySlot, Kind: wire.CredentialAuthorization, Placeholder: keyPlaceholder,
-			Secret: wire.NewSecret([]byte(secretMarker)), Hosts: []string{apiHost, gitHost}},
+			Secret: wire.NewSecret([]byte(secretMarker)), Hosts: []string{apiHost, gitHost}, AskHosts: ask},
 	}})
 	rule := func(id, host string) wire.Rule {
 		return wire.Rule{ID: id, Protocol: "http", Host: host, Methods: []string{"GET", "POST"},

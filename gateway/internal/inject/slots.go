@@ -32,6 +32,7 @@ type slot struct {
 	placeholder string
 	secret      []byte
 	hosts       []string // the only hosts of the secret; empty: the host of the rules
+	askHosts    []string // the hosts for which the person is asked first
 	// past holds the secrets set-credential replaced in this run, oldest
 	// first, so an answer that echoes one is still masked. It is
 	// guarded by Server.secretMu and wiped at the end of the run.
@@ -48,6 +49,7 @@ const (
 	ReasonPlaceholder      = "placeholder sent outside the credential field of its rule"
 	ReasonForeign          = "foreign credential: a credential other than the run's placeholder"
 	ReasonSlotMissing      = "the rule's credential slot has no secret in this run"
+	ReasonKeyRefused       = "the person did not allow this key for this server in this run"
 	ReasonBodyTooLarge     = "body over the rule's limit"
 	ReasonUpstreamRefused  = "upstream connection refused by the address check"
 	ReasonUpstreamDial     = "upstream server could not be reached"
