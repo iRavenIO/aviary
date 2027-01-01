@@ -152,6 +152,7 @@ func TestAProgramThatIsKilledLosesNothingItConfirmed(t *testing.T) {
 		cmd := p.child(t, "go")
 		out := must(cmd.StdoutPipe())
 		must(0, cmd.Start())
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 		lines := bufio.NewScanner(out)
 		for i := 0; i < 2+3*round && lines.Scan(); i++ {
 			at, err := strconv.ParseInt(lines.Text(), 10, 64)

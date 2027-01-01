@@ -613,6 +613,21 @@ final class RunWorld: @unchecked Sendable {
         return try await world.run(["run", "--"])
     }
 
+    /// Ends an `ending` run once it was asked about more than `calls` times. False when that
+    /// did not happen within 60 s; the run is ended then as well, so that the test ends.
+    private func end(_ world: RunWorld, as state: RunState, after calls: Int) async -> Bool {
+        let limit = ContinuousClock.now + .seconds(60)
+        while world.daemon.state.withLock({ $0.getRunCalls }) <= calls, ContinuousClock.now < limit
+        {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return world.daemon.state.withLock {
+            $0.finalState = state
+            $0.ending = nil
+            return $0.getRunCalls > calls
+        }
+    }
+
     @Test func aCompletedRunWithACodeExitsWithTheCode() async throws {
         let world = try RunWorld()
         let status = try await ended(world, state: .completed) { fd in
@@ -736,15 +751,9 @@ final class RunWorld: @unchecked Sendable {
     @Test func aCutTerminalOfAStoppedRunWaitsForItsEndAndExits130() async throws {
         let world = try RunWorld()
         world.daemon.state.withLock { $0.ending = true }
-        let later = Task {
-            try? await Task.sleep(for: .milliseconds(1_500))
-            world.daemon.state.withLock {
-                $0.finalState = .interrupted
-                $0.ending = nil
-            }
-        }
+        let later = Task { await end(world, as: .interrupted, after: 6) }
         let status = try await ended(world, state: .running) { close($0) }
-        await later.value
+        #expect(await later.value)
         #expect(status == 130)
         #expect(world.stderr.contains("stopped after"))
         #expect(!world.stderr.contains("disconnected"))
@@ -754,15 +763,9 @@ final class RunWorld: @unchecked Sendable {
     @Test func aCutTerminalOfARunThatEndsCompletedPrintsTheResult() async throws {
         let world = try RunWorld()
         world.daemon.state.withLock { $0.ending = true }
-        let later = Task {
-            try? await Task.sleep(for: .milliseconds(500))
-            world.daemon.state.withLock {
-                $0.finalState = .completed
-                $0.ending = nil
-            }
-        }
+        let later = Task { await end(world, as: .completed, after: 1) }
         let status = try await ended(world, state: .paused) { close($0) }
-        await later.value
+        #expect(await later.value)
         #expect(status == 0)
         #expect(world.stderr.contains("finished in"))
         #expect(!world.stderr.contains("went away"))

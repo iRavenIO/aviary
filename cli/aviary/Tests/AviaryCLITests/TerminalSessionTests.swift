@@ -94,6 +94,38 @@ func waitFor(_ condition: () -> Bool) -> Bool {
     return condition()
 }
 
+/// Runs blocking `work` on a thread of its own, so that it holds no thread of Swift's pool.
+func onOwnThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        Thread.detachNewThread { continuation.resume(returning: work()) }
+    }
+}
+
+/// Runs `body`; after 90 s `expire` frees the descriptors it waits on, and the test fails.
+func withLimit<T>(
+    _ expire: @escaping @Sendable () -> Void, _ body: () async throws -> T
+) async rethrows -> T {
+    let expired = Flag()
+    expired.on = false
+    let limit = DispatchWorkItem {
+        expired.on = true
+        expire()
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 90, execute: limit)
+    defer {
+        limit.cancel()
+        #expect(!expired.on, "still waiting after the limit")
+    }
+    return try await body()
+}
+
+/// Closes what `fd` stood for and keeps the number taken, so that a later `close` is harmless.
+func hangUp(_ fd: Int32) {
+    let null = open("/dev/null", O_RDWR)
+    dup2(null, fd)
+    Darwin.close(null)
+}
+
 /// Everything that comes from `fd` within `seconds`.
 func drain(_ fd: Int32, for seconds: TimeInterval) -> [UInt8] {
     var all: [UInt8] = []

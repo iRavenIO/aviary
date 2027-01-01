@@ -207,22 +207,29 @@ extension RunWorld {
         tcgetattr(terminal.b, &before)
         #expect(before.c_lflag & tcflag_t(ECHO) != 0)
         let slave = terminal.b
-        let task = Task.detached { try SecretInput.prompt(slot: "demo", from: slave) }
-        // Wait until the prompt has turned echo off, then type the line.
-        var sawEchoOff = false
-        for _ in 0..<500 {
-            var now = termios()
-            tcgetattr(slave, &now)
-            if now.c_lflag & tcflag_t(ECHO) == 0 {
-                sawEchoOff = true
-                break
+        let master = terminal.a
+        let expire: @Sendable () -> Void = { hangUp(master) }
+        try await withLimit(expire) {
+            // The prompt blocks in `read`: on a thread of its own, not on one of the pool.
+            async let typed = onOwnThread {
+                Result { try SecretInput.prompt(slot: "demo", from: slave) }
             }
-            try await Task.sleep(for: .milliseconds(10))
+            // Wait until the prompt has turned echo off, then type the line.
+            var sawEchoOff = false
+            for _ in 0..<500 {
+                var now = termios()
+                tcgetattr(slave, &now)
+                if now.c_lflag & tcflag_t(ECHO) == 0 {
+                    sawEchoOff = true
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(sawEchoOff)
+            _ = "typed-secret\n".withCString { write(master, $0, strlen($0)) }
+            let got = try await typed.get()
+            #expect(got == Data("typed-secret".utf8))
         }
-        #expect(sawEchoOff)
-        _ = "typed-secret\n".withCString { write(terminal.a, $0, strlen($0)) }
-        let got = try await task.value
-        #expect(got == Data("typed-secret".utf8))
         var after = termios()
         tcgetattr(slave, &after)
         #expect(after.c_lflag & tcflag_t(ECHO) != 0)
@@ -230,12 +237,26 @@ extension RunWorld {
 
     @Test func thePromptRestoresEchoWhenTheReadFails() async throws {
         let terminal = Pair.pty()
-        defer { close(terminal.b) }
+        defer {
+            close(terminal.a)
+            close(terminal.b)
+        }
         let slave = terminal.b
-        let task = Task.detached { try? SecretInput.prompt(slot: "demo", from: slave) }
-        try await Task.sleep(for: .milliseconds(100))
-        close(terminal.a)  // the other end goes away: end of input
-        _ = await task.value
+        let master = terminal.a
+        let expire: @Sendable () -> Void = { hangUp(master) }
+        try await withLimit(expire) {
+            async let done: Void = onOwnThread {
+                _ = try? SecretInput.prompt(slot: "demo", from: slave)
+            }
+            for _ in 0..<500 {
+                var now = termios()
+                tcgetattr(slave, &now)
+                if now.c_lflag & tcflag_t(ECHO) == 0 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            hangUp(master)  // the other end goes away: end of input
+            await done
+        }
         var after = termios()
         tcgetattr(slave, &after)
         #expect(after.c_lflag & tcflag_t(ECHO) != 0)

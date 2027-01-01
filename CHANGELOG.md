@@ -2,6 +2,14 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## 0.14.3
+
+If you use a policy with limits, please update.
+
+- A run keeps to the limits of its policy, or it does not start and tells you why.
+- When two policies apply together, the stricter settings of a preset profile stay, also when a limit does not allow the
+  profile itself.
+
 ## 0.14.2
 
 - The first version that GitHub builds from the public code. Its release has an attestation: a signed statement of the

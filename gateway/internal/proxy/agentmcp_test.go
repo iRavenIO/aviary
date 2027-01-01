@@ -134,16 +134,18 @@ func TestTheLoopbackForwardIsClosedOutsideAgentMcp(t *testing.T) {
 
 func (h *harness) switchedToMcp(agent []wire.Rule, mcp []string, ports []int) {
 	h.t.Helper()
-	h.send(wire.SetMode{Mode: wire.ModeAgentMcp, AgentRules: agent, McpRuleIDs: mcp, LoopbackPorts: ports})
+	m := wire.SetMode{Mode: wire.ModeAgentMcp, AgentRules: agent, McpRuleIDs: mcp, LoopbackPorts: ports}
+	h.send(m)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		p := h.srv.policy()
 		if p.Mode == policy.ModeAgentMcp && slices.Equal(p.LoopbackPorts, ports) && slices.Equal(p.McpRuleIDs, mcp) {
-			return
+			break
 		}
 		if time.Now().After(deadline) {
 			h.t.Fatal("the mode did not change")
 		}
 	}
+	h.repeated(m)
 }
 
 // Entering agent-mcp closes what it does not allow and refuses Allow;

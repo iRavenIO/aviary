@@ -146,6 +146,7 @@ private struct SetupMenuItem: View {
     static var launchSurface: LaunchSurface?
     private var statusItem: StatusItemController?
     private var policyWatcher: ActivationPolicyWatcher?
+    private var lockWatcher: LockWatcher?
 
     /// Longest wait for `shutdown()` before the app quits anyway.
     /// Above the worst case of `shutdown()`: 10 s for a build child, 20 s for the daemon's own
@@ -183,6 +184,7 @@ private struct SetupMenuItem: View {
                     model: model, navigation: navigation, setup: Self.setup)
             }
             policyWatcher = ActivationPolicyWatcher()
+            lockWatcher = LockWatcher(lock: model.actionLock)
             UserDefaults.standard.set(true, forKey: LaunchRule.launchedBeforeKey)
             if Self.launchSurface == .panel {
                 // After this turn of the run loop, so the menu bar item has its place.

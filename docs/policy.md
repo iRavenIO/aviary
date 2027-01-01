@@ -206,6 +206,7 @@ These Global keys have a range. Each default equals the behaviour before the key
 | `access.answerTimeoutSeconds` | 120 | 30 to 120 | Seconds Aviary waits for an answer to an access request |
 | `desktop.idleMinutes` | 30 | 5 to 480 | Idle minutes before a Desktop session ends |
 | `images.sessionIdleMinutes` | 120 | 15 to 480 | Idle minutes before an image session ends |
+| `app.unlockMinutes` | 5 | 0 to 60 | Minutes that one password keeps the lock of the window open. 0 asks each time |
 
 One more number key belongs to a run, so the global file and a project file may set it too:
 
@@ -309,6 +310,7 @@ keys apply to each agent id or server name.
 | `access.answers` | list, rule replace | `[once, session, project]` |
 | `access.kinds` | list, rule replace | `[host, port, folder, root, ssh, path]` |
 | `agents.*.enabled` | force, default | `true` |
+| `app.unlockMinutes` | force, default, allow | `5` |
 | `desktop.idleMinutes` | force, default, allow | `30` |
 | `failClosed` | force, default | `true` |
 | `features.browser` | force, default | `true` |

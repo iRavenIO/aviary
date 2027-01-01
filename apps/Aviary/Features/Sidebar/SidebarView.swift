@@ -1,3 +1,4 @@
+import AviaryAppCore
 import AviaryDesignSystem
 import SwiftUI
 
@@ -159,6 +160,7 @@ struct SidebarView: View {
     var counts = SidebarCounts()
     /// The app's version, shown beside the name.
     var version: String?
+    var lock: ActionLockModel?
     @Namespace private var namespace
     @FocusState private var focused: Bool
     @State private var ringShown = true
@@ -189,6 +191,9 @@ struct SidebarView: View {
 
             Spacer(minLength: 0)
 
+            if let lock, lock.state != nil {
+                SidebarLock(lock: lock, namespace: namespace) { selection = .settings }
+            }
             ForEach(SidebarGroup.ordered.filter(\.isPinnedToBottom), id: \.self) { group in
                 groupView(group)
             }
@@ -233,6 +238,7 @@ struct SidebarView: View {
 struct SidebarRail: View {
     @Binding var selection: SidebarPage
     var counts = SidebarCounts()
+    var lock: ActionLockModel?
     @Namespace private var namespace
     @FocusState private var focused: Bool
     @State private var ringShown = true
@@ -258,6 +264,11 @@ struct SidebarRail: View {
                 tiles(group)
             }
             Spacer(minLength: 0)
+            if let lock, lock.state != nil {
+                SidebarLock(lock: lock, isRail: true, namespace: namespace) {
+                    selection = .settings
+                }
+            }
             ForEach(groups.filter(\.isPinnedToBottom), id: \.self) { group in
                 tiles(group)
             }

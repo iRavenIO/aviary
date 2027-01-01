@@ -68,6 +68,7 @@
     {"key": "access.answers", "stricter": ["once"], "other": ["once", "session"]},
     {"key": "access.kinds", "stricter": ["host"], "other": ["host", "port"]},
     {"key": "agents.codex.enabled", "stricter": false, "other": true},
+    {"key": "app.unlockMinutes", "stricter": 0, "other": 15},
     {"key": "desktop.idleMinutes", "stricter": 10, "other": 30},
     {"key": "failClosed", "stricter": true, "other": false},
     {"key": "features.browser", "stricter": false, "other": true},

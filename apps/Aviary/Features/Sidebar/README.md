@@ -7,6 +7,7 @@ The sidebar of the main window: the pages, the count of active runs and of runs 
 | File | Content |
 |---|---|
 | `SidebarView.swift` | Groups, page entries and `SidebarPage`, the list of pages |
+| `SidebarLock.swift` | The lock above Settings: open or closed, and the time left |
 
 ## How to use it
 
