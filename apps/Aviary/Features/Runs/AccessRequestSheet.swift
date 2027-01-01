@@ -29,7 +29,7 @@ struct AccessRequestSheet: View {
         case .port: return "Port"
         case .folder: return "Folder"
         case .root: return "Command"
-        case .ssh: return "Key"
+        case .ssh, .key: return "Key"
         // The daemon refuses this kind (it cannot reach the dialog).
         case .path: return "Protected path"
         }
@@ -51,6 +51,7 @@ struct AccessRequestSheet: View {
 
     static func title(_ request: AccessRequest) -> String {
         if request.kind == .ssh { return AccessRequestPanelText.sshTitle }
+        if request.kind == .key { return AccessRequestPanelText.keyTitle }
         return request.kind == .root ? "The agent asks for root" : "The agent asks for access"
     }
 
@@ -77,7 +78,6 @@ struct AccessRequestSheet: View {
     /// typed for another window must never give root, so the person has to click. The SSH key is
     /// the same.
     static func buttons(_ request: AccessRequest) -> [ButtonItem] {
-        let ssh = request.kind == .ssh
         let clickOnly = AccessRequestPanelText.isClickOnly(request)
         let main = AccessRequestPanelText.mainAnswer(request)
         var items = [
@@ -90,21 +90,28 @@ struct AccessRequestSheet: View {
                 ButtonItem(
                     answer: .once, title: clickOnly ? "Allow once" : "Allow once (10 minutes)",
                     primary: main == .once, key: main == .once ? .returnKey : .none, enabled: true,
-                    help: ssh ? AccessRequestPanelText.sshAnswerHelp(.once) : nil))
+                    help: AccessRequestPanelText.answerHelp(.once, for: request)))
         }
         if request.answers.contains(.session) {
             items.append(
                 ButtonItem(
                     answer: .session, title: "Allow for this session", primary: false, key: .none,
                     enabled: true,
-                    help: ssh ? AccessRequestPanelText.sshAnswerHelp(.session) : nil))
+                    help: AccessRequestPanelText.answerHelp(.session, for: request)))
         }
         // Root is about the VM only, so it has no project answer.
         if request.answers.contains(.project) {
             items.append(
                 ButtonItem(
                     answer: .project, title: "Always for this project", primary: false, key: .none,
-                    enabled: true))
+                    enabled: true, help: AccessRequestPanelText.answerHelp(.project, for: request)))
+        }
+        // A key is asked for again and again, so the answer for the whole run comes first.
+        if request.kind == .key {
+            items.sort { a, b in
+                (request.answers.firstIndex(of: a.answer) ?? 0)
+                    < (request.answers.firstIndex(of: b.answer) ?? 0)
+            }
         }
         return items
     }
@@ -194,8 +201,8 @@ struct AccessRequestSheet: View {
                 alignment: .leading, horizontalSpacing: Tokens.Spacing.m,
                 verticalSpacing: Tokens.Spacing.s
             ) {
-                if request.kind == .ssh {
-                    ForEach(AccessRequestPanelText.sshRows(request)) { row in
+                if let rows = AccessRequestPanelText.keyFacts(request) {
+                    ForEach(rows) { row in
                         AccessFact(
                             label: row.label, value: row.value, lines: row.mayBeCut ? 2 : nil,
                             most: Self.targetHeight)

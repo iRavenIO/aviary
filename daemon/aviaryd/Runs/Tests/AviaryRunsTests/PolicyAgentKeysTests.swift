@@ -245,7 +245,7 @@ import Testing
             launch.policyRunArgumentRefusal(runArguments: ["--full-auto"], policy: profile) == nil)
     }
 
-    private static func document(_ sections: String) throws -> PolicyDocument {
+    static func document(_ sections: String) throws -> PolicyDocument {
         let body = sections.dropFirst().dropLast()
         let text = #"{"schema": 1, "kind": "Policy", "id": "acme", "version": 7, "# + body + "}"
         guard

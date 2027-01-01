@@ -93,12 +93,16 @@ struct RunSessionPanel: View {
     /// The subagents the run started, live. A subagent
     /// keeps the session's effort; its model is the one its call or its requests name.
     @ViewBuilder private var subagentsPart: some View {
-        let rows = SubagentList.rows(events: feed?.events ?? [])
+        let rows = SubagentList.rows(
+            events: feed?.events ?? [],
+            runActive: Formatting.isActive(feed?.runState ?? run.state))
         if !rows.isEmpty {
             section("Subagents") {
                 ForEach(rows) { row in
                     SubagentPanelRow(
-                        name: row.name, detail: row.detail, isRunning: row.isRunning,
+                        name: row.name, detail: row.detail, state: row.stateWord,
+                        symbol: BackgroundTasksSection.symbol(row.state),
+                        tint: BackgroundTasksSection.color(row.state),
                         effort: nil, model: row.model)
                 }
             }

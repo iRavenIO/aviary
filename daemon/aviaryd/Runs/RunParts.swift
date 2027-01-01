@@ -837,6 +837,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public var fold: String = "off"
     /// `run.network.recordBodies`: false keeps no request or response body in the trace.
     public var recordBodies = true
+    /// The project whose keys the run gets; nil gives none.
+    public var keyScope: RunKeyScope?
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -1019,6 +1021,8 @@ public struct RunGatewayHandlers: Sendable {
 public struct RunSignInStart: Sendable, Equatable {
     public var launchArgs: [String]
     public var homeFiles: [RunHomeFile]
+    /// What the person should know about the keys of this run.
+    public var notes: [String] = []
 
     public init(launchArgs: [String] = [], homeFiles: [RunHomeFile] = []) {
         self.launchArgs = launchArgs
@@ -1221,6 +1225,8 @@ public protocol RunRecords: Sendable {
     /// Records why a run failed. The live conformance writes it
     /// into `runs.stats` as `{"failureReason": ...}`.
     func setFailure(_ id: RunID, reason: String) async throws(AviaryError)
+    /// Why the run ended, in `runs.stats` as `{"endReason": ...}`.
+    func setEndReason(_ id: RunID, _ reason: RunEndReason) async throws(AviaryError)
     /// Local log: records that the run's project fails open, in `runs.stats` as
     /// `{"failClosed": false}`, so the run's first lifecycle event can say so. Called before the
     /// move to Running.
@@ -1316,6 +1322,7 @@ extension RunRecords {
         try await move(id, to: .interrupted, startedAt: nil, endedAt: endedAt)
     }
     public func setFailOpen(_ id: RunID) async throws(AviaryError) {}
+    public func setEndReason(_ id: RunID, _ reason: RunEndReason) async throws(AviaryError) {}
     public func setPolicy(_ id: RunID, _ stamp: PolicyStamp?) async throws(AviaryError) {}
     /// A store that keeps no history knows no run, so no run can be resumed.
     public func storedRun(_ id: RunID) async throws(AviaryError) -> Run? { nil }

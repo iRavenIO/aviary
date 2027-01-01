@@ -206,6 +206,22 @@ import Testing
         #expect(buttons[1].help == "Signs this one sign-in")
     }
 
+    /// The answer for the whole run comes first, and no button has Return.
+    @Test func storedKey() throws {
+        let asked = AccessRequest(
+            id: "q-9", runId: "r-7c1e4a90", kind: .key, target: "GitHub",
+            reason: "api.github.com GET /repos/acme/pet-shop/pulls", source: .gateway,
+            raisedAt: ModelFixture.ago(5))
+        try render("key", asked)
+        try renderPanel("key", asked)
+        let buttons = AccessRequestSheet.buttons(asked)
+        #expect(
+            buttons.map(\.title) == [
+                "Deny", "Allow for this session", "Allow once", "Always for this project",
+            ])
+        #expect(buttons.allSatisfy { !$0.primary && $0.key != .returnKey })
+    }
+
     /// A server name of 253 characters is shown whole, its real
     /// domain at the end, in both windows and at the largest text size.
     @Test(arguments: [DynamicTypeSize.large, .accessibility5])

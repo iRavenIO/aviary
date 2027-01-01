@@ -34,13 +34,13 @@ func (Adapter) MaxResponseBytes() int { return MaxResponseBytes }
 // Start starts a call from the request head: the declared body length (-1
 // when unknown), whether the body has a content-encoding, and the header
 // fields with lower-case names.
-func (a Adapter) Start(contentLength int64, encoded bool, h httpcanon.Header, at time.Time) *Call {
-	return a.D.Begin(infoOf(contentLength, encoded, h), at)
+func (a Adapter) Start(contentLength int64, coding string, encoded bool, h httpcanon.Header, at time.Time) *Call {
+	return a.D.Begin(infoOf(contentLength, coding, encoded, h), at)
 }
 
-func infoOf(contentLength int64, encoded bool, h httpcanon.Header) Info {
+func infoOf(contentLength int64, coding string, encoded bool, h httpcanon.Header) Info {
 	return Info{
-		ContentLength: contentLength, Encoded: encoded,
+		ContentLength: contentLength, Coding: coding, Encoded: encoded,
 		Beta:         strings.Join(h.Values("anthropic-beta"), ","),
 		RequestClass: RequestClassOf(h.Values(RequestClassHeader)),
 	}

@@ -11,6 +11,8 @@ public protocol RunGatewayPushing: Sendable {
     /// run has no gateway, the id is not held, the rule is a start rule or has a credential, or
     /// a helper did not take the message (the gateway then fails closed).
     func push(removeRule: String, run: RunID) async throws(AviaryError)
+    /// Answers a key question of the gateway of `run`.
+    func push(keyAnswer: GatewayKeyAnswer, id: UInt64, run: RunID) async throws(AviaryError)
     /// Switches the live network mode of `run` and returns the mode it replaces.
     func push(setMode: GatewayMode, run: RunID) async throws(AviaryError) -> GatewayMode
     /// The rules and the mode in force in the gateway of `run`; nil when it has none.
@@ -30,6 +32,12 @@ public protocol RunGatewayPushing: Sendable {
 }
 
 extension RunGatewayPushing {
+    public func push(keyAnswer: GatewayKeyAnswer, id: UInt64, run: RunID) async throws(AviaryError)
+    {
+        throw AviaryError(
+            .invalidState, message: "The run \(run.rawValue) has no network gateway.")
+    }
+
     public func push(removeRule: String, run: RunID) async throws(AviaryError) {
         throw AviaryError(
             .invalidState,

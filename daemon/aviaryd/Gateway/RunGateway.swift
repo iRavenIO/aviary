@@ -783,6 +783,26 @@ public final class RunGateway: Sendable {
     /// name (`notFound`), a name only a rule holds too. The
     /// frame's bytes are zeroed after the send, whatever its result. When av-injector does not
     /// take the message the gateway fails closed. No error names the secret.
+    public func push(keyAnswer answer: GatewayKeyAnswer, id: UInt64) throws(AviaryError) {
+        guard state.withLock({ $0.phase == .running }) else {
+            throw AviaryError(
+                .invalidState, message: "The network gateway of \(runID) is not running.")
+        }
+        let frame: GatewayFrame
+        do {
+            frame = try GatewayWire.frame(.keyAnswer(id: id, answer: answer))
+        } catch {
+            throw AviaryError(.invalidState, message: "The answer was refused: \(error)")
+        }
+        defer { frame.wipe() }
+        do throws(AviaryError) {
+            try send(frame, to: .injector)
+        } catch {
+            fail("could not take the answer about a key (\(error.message))")
+            throw error
+        }
+    }
+
     public func push(setCredential slot: String, secret: Secret) throws(AviaryError) {
         let refusal: AviaryError? = state.withLock { state in
             guard state.phase == .running else {

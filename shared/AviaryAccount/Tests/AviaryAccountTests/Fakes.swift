@@ -51,6 +51,11 @@ actor FakeDaemon: PolicyReceiver {
         case forget(URL)
     }
     private(set) var calls: [Call] = []
+    private(set) var holds = PolicyHeld.none
+    private(set) var unchangedCount = 0
+    func hold(_ state: PolicyHeld) { holds = state }
+    func held() async -> PolicyHeld { holds }
+    func unchanged() async { unchangedCount += 1 }
     /// How many of the next calls are not kept.
     private var refusals = 0
     func refuse(_ count: Int) { refusals = count }
@@ -178,7 +183,7 @@ struct Rig {
         Account(
             server: AccountServer(loopback: server.address, clientID: StandInServer.clientID)!,
             policy: daemon,
-            tokenStore: keychain, signOutNotes: notes, webSignIn: web, clock: clock)
+            tokenStore: keychain, signOutNotes: notes, webSignIn: web, clock: clock, random: { 0 })
     }
 
     init(web change: (inout FakeWeb) -> Void = { _ in }) throws {
@@ -191,7 +196,7 @@ struct Rig {
             server: AccountServer(loopback: server.address, clientID: StandInServer.clientID)!,
             policy: daemon,
             tokenStore: keychain, signOutNotes: notes, webSignIn: web, clock: clock,
-            now: { Date(timeIntervalSince1970: 1000) })
+            now: { Date(timeIntervalSince1970: 1000) }, random: { 0 })
     }
 
     func signIn() async throws {

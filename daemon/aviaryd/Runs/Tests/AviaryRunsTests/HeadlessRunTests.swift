@@ -595,6 +595,25 @@ private final class PlanGateways: RunGateways {
             networkMode: .allowlist, changeApply: .manual, stats: .object(stats))
     }
 
+    @Test func theRowKeepsWhyTheRunEnded() throws {
+        let person = EventActor.macPerson(uid: 501)
+        for (finish, limit, by, reason) in [
+            (RunFinish.interrupted(.stopped, exit: nil), false, person, RunEndReason.stopped),
+            (.interrupted(.stopped, exit: nil), false, .macSystem, .daemonStopped),
+            (.interrupted(.stopped, exit: nil), false, nil, .daemonStopped),
+            (.interrupted(.stopped, exit: nil), true, .macSystem, .timeLimit),
+            (.interrupted(.gatewayStopped, exit: nil), false, .macSystem, .gatewayStopped),
+        ] as [(RunFinish, Bool, EventActor?, RunEndReason)] {
+            #expect(HeadlessResult.reason(finish, limit: limit, stoppedBy: by) == reason)
+            var run = try Self.task(.interrupted, nil)
+            #expect(HeadlessResult.storedReason(run) == nil)
+            run.stats = .object(["endReason": .string(reason.rawValue)])
+            #expect(HeadlessResult.storedReason(run) == reason)
+            run.state = .completed
+            #expect(HeadlessResult.storedReason(run) == nil)
+        }
+    }
+
     /// Negative: a stored result never makes a run that did not complete look like one that did.
     @Test func theStateOfTheRunBeatsAStoredEnd() throws {
         for (state, stored, reason) in [
@@ -688,6 +707,10 @@ private final class PlanGateways: RunGateways {
         let after = try #require(try await second.read { try $0.run(id: lost) })
         #expect(
             try HeadlessResult.reply(for: after).result == RunResult(endReason: .daemonRestarted))
+        #expect(HeadlessResult.storedReason(after) == .daemonRestarted)
+        try await recovered.setEndReason(lost, .stopped)
+        let changed = try #require(try await second.read { try $0.run(id: lost) })
+        #expect(HeadlessResult.storedReason(changed) == .stopped)
         try await second.close()
     }
 }

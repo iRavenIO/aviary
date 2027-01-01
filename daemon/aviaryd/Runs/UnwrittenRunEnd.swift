@@ -13,11 +13,13 @@ public struct UnwrittenRunEnd: Sendable {
     var task: RunTaskEnd?
     /// Who ended the run; nil when its program did.
     var actor: EventActor?
+    var reason: RunEndReason?
 
     public init(
         state: RunState, endedAt: EpochMicroseconds, exitCode: Int?, failureReason: String?,
-        task: RunTaskEnd?, actor: EventActor? = nil
+        task: RunTaskEnd?, actor: EventActor? = nil, reason: RunEndReason? = nil
     ) {
+        self.reason = reason
         self.actor = actor
         self.state = state
         self.endedAt = endedAt
@@ -35,6 +37,7 @@ public struct UnwrittenRunEnd: Sendable {
         var members: [String: RecordJSON] = [:]
         if case .object(let old)? = run.stats { members = old }
         if let failureReason { members["failureReason"] = .string(failureReason) }
+        if let reason { members[HeadlessResult.reasonMember] = .string(reason.rawValue) }
         if let task, let result = try? HeadlessResult.record(task.result) {
             members[HeadlessResult.member] = result
         }

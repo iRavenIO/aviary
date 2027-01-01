@@ -120,6 +120,18 @@ func TestARunThatTheCoreHas(t *testing.T) {
 	}
 }
 
+// A core that knows the run from another keeper refuses the first word. No program starts, and the end names the refusal.
+func TestARunThatAnotherKeeperHad(t *testing.T) {
+	t.Parallel()
+	g := &guest{onStart: stays}
+	b := newBench(t, request, g, func(c *Config) { c.Core.(*standCore).fault = &intake.Fault{Code: intake.CodeOtherSpool} })
+	b.over()
+	end := run.ReportOf(b.run, false, b.k.Refusal())
+	if g.start != nil || end.State != run.Failed || end.Failure != "start_failed" || end.Refusal != intake.CodeOtherSpool {
+		t.Errorf("%+v %v", end, b.err)
+	}
+}
+
 // The core says to cut the run off, and lets it go on later.
 func TestTheCoreCutsARunOff(t *testing.T) {
 	t.Parallel()

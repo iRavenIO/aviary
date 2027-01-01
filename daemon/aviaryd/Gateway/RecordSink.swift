@@ -319,6 +319,8 @@ public final class RecordSink: Sendable {
     /// Called for each record of a VM, before it is stored.
     private let activity = Mutex<(@Sendable (VMID) -> Void)?>(nil)
     /// Called, in the order the records come, when an event of a VM begins or ends a turn.
+    private let keyUse = Mutex<(@Sendable (RunID, GatewayKeyUse) -> Void)?>(nil)
+    private let keyQuestion = Mutex<(@Sendable (RunID, GatewayKeyQuestion) -> Void)?>(nil)
     private let turnSignal = Mutex<(@Sendable (VMID, TurnSignal) -> Void)?>(nil)
     /// Called for a name or a request of a bound run that the host rules refused.
     private let refusedHost = Mutex<(@Sendable (RunID, String, Int?, Bool) -> Void)?>(nil)
@@ -409,6 +411,17 @@ public final class RecordSink: Sendable {
     /// the record. It runs on the caller of `receive` and must return at once.
     public func setActivity(_ handler: @escaping @Sendable (VMID) -> Void) {
         activity.withLock { $0 = handler }
+    }
+
+    /// Sets the function told of the first use of a key on a host by a bound run.
+    public func setKeyUses(_ handler: @escaping @Sendable (RunID, GatewayKeyUse) -> Void) {
+        keyUse.withLock { $0 = handler }
+    }
+
+    /// Sets the function that gets each key question of a bound run. It must return at once.
+    public func setKeyQuestions(_ handler: @escaping @Sendable (RunID, GatewayKeyQuestion) -> Void)
+    {
+        keyQuestion.withLock { $0 = handler }
     }
 
     /// Sets the function told, in the order the records come and before they are stored, when an
@@ -706,7 +719,8 @@ public final class RecordSink: Sendable {
         case .connection, .exchange, .dropCounters: return (false, true)
         case .alert: return (true, true)
         case .event: return (false, record.helper == .proxy)
-        case .capture, .caCertificate, .browserCookieSeen, .sshStream, .sshSession:
+        case .capture, .caCertificate, .browserCookieSeen, .sshStream, .sshSession, .keyQuestion,
+            .keyUse:
             return (false, false)
         }
     }
@@ -723,6 +737,23 @@ public final class RecordSink: Sendable {
             } else {
                 state.withLock { $0.counters.refused += 1 }
             }
+            return
+        }
+        if case .keyUse(let use) = record.message {
+            if record.helper == .injector, let run = state.withLock({ $0.bindings[vm] }) {
+                keyUse.withLock { $0 }?(run, use)
+            }
+            return
+        }
+        if case .keyQuestion(let question) = record.message {
+            let run = state.withLock { s -> RunID? in
+                guard record.helper == .injector, !s.closed, let run = s.bindings[vm] else {
+                    s.counters.refused += 1
+                    return nil
+                }
+                return run
+            }
+            if let run { keyQuestion.withLock { $0 }?(run, question) }
             return
         }
         if case .sshSession(let session) = record.message {
@@ -838,7 +869,7 @@ public final class RecordSink: Sendable {
                 case .dropCounters(let counters):
                     item = .drops(
                         Self.updateDrops(&s, vm, run, record.helper, counters, limits, &kick))
-                case .caCertificate, .sshStream, .sshSession: return .done
+                case .caCertificate, .sshStream, .sshSession, .keyQuestion, .keyUse: return .done
                 // Never kept or traced here: the gateway sends it to the encrypted store only.
                 case .browserCookieSeen: return .done
                 }

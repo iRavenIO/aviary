@@ -213,16 +213,21 @@ public struct SubagentPanelRow: View {
 
     let name: String
     let detail: String?
-    let isRunning: Bool
+    let state: String
+    let symbol: String
+    let tint: Color
     let effort: SessionTopEffort?
     let model: String?
 
     public init(
-        name: String, detail: String?, isRunning: Bool, effort: SessionTopEffort?, model: String?
+        name: String, detail: String?, state: String, symbol: String, tint: Color,
+        effort: SessionTopEffort?, model: String?
     ) {
         self.name = name
         self.detail = detail
-        self.isRunning = isRunning
+        self.state = state
+        self.symbol = symbol
+        self.tint = tint
         self.effort = effort
         self.model = model
     }
@@ -230,8 +235,8 @@ public struct SubagentPanelRow: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             HStack(spacing: Tokens.Spacing.s) {
-                LineIcon((isRunning ? Tokens.Icons.State.running : .done).symbol)
-                    .foregroundStyle(isRunning ? Color.av.stateRunning : Color.av.stateCompleted)
+                LineIcon(symbol)
+                    .foregroundStyle(tint)
                     .frame(width: Self.iconWidth)
                     .accessibilityHidden(true)
                 Text(verbatim: name)
@@ -240,7 +245,7 @@ public struct SubagentPanelRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: Tokens.Spacing.xs)
-                Text(isRunning ? "Running" : "Done")
+                Text(verbatim: state)
                     .font(Font.av(Tokens.textStyle("caption")))
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize()
@@ -277,7 +282,7 @@ public struct SubagentPanelRow: View {
     }
 
     private var spoken: String {
-        var parts: [String] = [name, isRunning ? "running" : "done"]
+        var parts: [String] = [name, state.lowercased()]
         if let model { parts.append("model " + model) }
         if let effort { parts.append("effort " + effort.word) }
         return parts.joined(separator: ", ")

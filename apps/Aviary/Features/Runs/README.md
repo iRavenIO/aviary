@@ -18,6 +18,7 @@ The Runs page: the list of runs and, for the open run, its tabs, panels and dial
 | `RunContainersTab.swift` | Containers tab |
 | `RunBrowserTab.swift, RunBrowserConsole.swift, BrowserSheets.swift` | The agent's browser |
 | `RunTerminalTab.swift, RunShellPanel.swift` | Terminal and shell terminals |
+| `PixelTerminalView.swift` | A terminal whose letters and lines stand in the same columns on every screen |
 | `RunSettingsTab.swift, RunSettingListEditor.swift` | Settings of one run |
 | `RunSessionPanel.swift, SessionSettingsView.swift, TokenUseBar.swift` | Session panel |
 | `KeepRunningGroup.swift` | "Keep running" switch, restart rule, waiting run and list mark |

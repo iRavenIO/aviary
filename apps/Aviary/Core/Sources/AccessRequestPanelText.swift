@@ -33,6 +33,7 @@ public enum AccessRequestPanelText {
         if kind == .folder { return "Folder" }
         if kind == .root { return "Root command" }
         if kind == .ssh { return "SSH key" }
+        if kind == .key { return "Stored key" }
         return kind.rawValue.prefix(1).uppercased() + kind.rawValue.dropFirst()
     }
 
@@ -84,10 +85,11 @@ public enum AccessRequestPanelText {
 
     // MARK: The answers
 
-    /// True for a request that only a click may answer: root and the SSH key. No key gives it
+    /// True for a request that only a click may answer: root, the SSH key and a stored key. No
+    /// press of a key gives it
     /// and no answer is the main one.
     public static func isClickOnly(_ request: AccessRequest) -> Bool {
-        request.kind == .root || request.kind == .ssh
+        request.kind == .root || request.kind == .ssh || request.kind == .key
     }
 
     /// The one answer that is the main button and may have Return: "once", the least that can be
@@ -123,6 +125,7 @@ public enum AccessRequestPanelText {
     /// command. The dialog and the panel show it. Nil for the other kinds.
     public static func help(_ request: AccessRequest) -> String? {
         if request.kind == .ssh { return sshHelp }
+        if request.kind == .key { return keyHelp }
         guard request.kind == .root else { return nil }
         return request.reasonIsCut ? rootCutHelp + " " + rootHelp : rootHelp
     }
@@ -195,6 +198,46 @@ public enum AccessRequestPanelText {
         return rows
     }
 
+    // MARK: Stored key
+
+    public static let keyTitle = "The agent asks to use one of your keys"
+    public static let keyHelp =
+        "The key never enters the VM. Aviary puts it into the request on the way to this server. "
+        + "With it the agent can do there what the key may do."
+
+    /// Key, Server and Request. The request is cut by the gateway and has no query.
+    public static func keyRows(_ request: AccessRequest) -> [SSHRow] {
+        let parts = (request.reason ?? "").split(separator: " ", maxSplits: 1).map(String.init)
+        var rows = [SSHRow(label: "Key", value: target(request), mayBeCut: true)]
+        rows.append(
+            SSHRow(label: "Server", value: visible(parts.first ?? unknown), mayBeCut: false))
+        if parts.count == 2 {
+            rows.append(SSHRow(label: "Request", value: visible(parts[1]), mayBeCut: false))
+        }
+        return rows
+    }
+
+    /// The rows of a request about a key, SSH or stored; nil for any other request.
+    public static func keyFacts(_ request: AccessRequest) -> [SSHRow]? {
+        switch request.kind {
+        case .ssh: sshRows(request)
+        case .key: keyRows(request)
+        default: nil
+        }
+    }
+
+    /// What an answer to a request about a key gives; nil when it needs no words.
+    public static func answerHelp(_ answer: AccessAnswer, for request: AccessRequest) -> String? {
+        if request.kind == .ssh { return sshAnswerHelp(answer) }
+        guard request.kind == .key else { return nil }
+        return switch answer {
+        case .once: "Only the requests that wait now; the next one asks again"
+        case .session: "Every request to this server with this key, until this run ends"
+        case .project: "Every run of this project, until you replace or remove the key"
+        case .deny: "This run does not ask again for this key and server"
+        }
+    }
+
     /// What an answer to an ssh request gives; nil for an answer it does not have.
     public static func sshAnswerHelp(_ answer: AccessAnswer) -> String? {
         switch answer {
@@ -241,6 +284,10 @@ public enum AccessRequestPanelText {
     public static func notificationBody(_ request: AccessRequest) -> String {
         if request.kind == .root { return "Show it to read the command." }
         if request.kind == .ssh { return "Server: " + sshServer(request) }
+        if request.kind == .key {
+            return keyRows(request).prefix(2).map { "\($0.label): \($0.value)" }
+                .joined(separator: "\n")
+        }
         let second =
             isDesktopFolder(request)
             ? desktopFolderNote : reason(request).map { reasonLabel + " " + $0 }

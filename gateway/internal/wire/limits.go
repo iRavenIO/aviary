@@ -88,6 +88,8 @@ const (
 	MaxPaths = 256
 	// MaxCredentials limits the credential slots of one run.
 	MaxCredentials = 32
+	// MaxCredentialHosts limits the hosts of one credential slot.
+	MaxCredentialHosts = 32
 	// MaxDropCounters limits the counters in one drop-counters record.
 	MaxDropCounters = 64
 

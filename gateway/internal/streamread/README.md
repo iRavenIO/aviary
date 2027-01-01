@@ -1,7 +1,7 @@
 # streamread
 
-The bounded readers the model decoders share: a strict one-pass JSON lexer and a reader for
-server-sent events.
+The bounded readers the model decoders share: a strict one-pass JSON lexer, a reader for
+server-sent events and one for compressed request bodies.
 
 ## What is here
 
@@ -9,6 +9,7 @@ server-sent events.
 |---|---|
 | `json.go` | `Lexer` and `Limits` |
 | `sse.go` | `SSE` and its `Sink` |
+| `body.go` | `Coding` and `Open`: a request body sent with gzip, with a limit on what it opens to |
 | `*_test.go` | Unit and fuzz tests |
 
 ## How to use it
@@ -22,12 +23,14 @@ cd gateway && go doc ./internal/streamread
 ## Depends on / used by
 
 - Uses the Go standard library only.
-- Used by `anthropic`, `openai` and `fold`.
+- Used by `anthropic`, `openai`, `fold` and `proxy`.
 
 ## Rules here
 
 - Every byte is untrusted.
 - Each caller passes its own limits.
+- `Open` fails where another program could read something else: two encodings, a second member, bytes after the end, a
+  wrong checksum. The model check then refuses the request. zstd and brotli are not opened.
 
 ## Tests
 

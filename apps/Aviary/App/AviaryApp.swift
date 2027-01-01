@@ -67,6 +67,11 @@ struct AviaryApp: App {
         ) { [weak model] _ in
             Task { @MainActor in await model?.account?.policyChanged() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak model] _ in
+            Task { @MainActor in await model?.account?.wake() }
+        }
     }
 
     var body: some Scene {

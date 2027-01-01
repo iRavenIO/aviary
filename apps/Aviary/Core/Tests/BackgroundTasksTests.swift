@@ -284,4 +284,81 @@ import Testing
         #expect(
             task.files.first?.content == nil && task.files.first?.note == BackgroundTasks.ambiguous)
     }
+
+    // MARK: Subagents in the background
+
+    private static func agent(_ id: Int, seconds: Double, key: String) -> [Event] {
+        let input =
+            #"{"subagent_type":"builder","description":"Build it","prompt":"Do \#(key)","run_in_background":true}"#
+        return [
+            call(id, "Agent", input, seconds: seconds, key: key),
+            result(
+                id + 1, "Agent",
+                "Async agent launched successfully.\nagentId: task-\(key) (internal ID)",
+                seconds: seconds + 0.1, key: key),
+        ]
+    }
+
+    private static func end(_ id: Int, _ state: String, seconds: Double, key: String?, task: String)
+        -> Event
+    {
+        TraceViewTests.event(
+            id, .system, seconds: seconds, toolUseId: key, summary: "ended",
+            [
+                "note": .string("task-ended"), "taskId": .string(task), "taskState": .string(state),
+            ])
+    }
+
+    @Test func aSubagentInTheBackgroundRunsUntilItsEnd() throws {
+        let events = Self.agent(1, seconds: 1, key: "a") + Self.agent(3, seconds: 2, key: "b")
+        let both = BackgroundTasks.tasks(from: events, runActive: true)
+        #expect(both.map(\.state) == [.running, .running])
+        #expect(both[0].title == "builder: Build it" && both[0].shellId == "task-a")
+        #expect(both[0].command == "Do a" && both[0].endTs == nil)
+        let rows = SubagentList.rows(events: events)
+        #expect(rows.map(\.stateWord) == ["Running", "Running"])
+
+        let one = events + [Self.end(5, "done", seconds: 61, key: "b", task: "task-b")]
+        let after = BackgroundTasks.tasks(from: one, runActive: true)
+        #expect(after.map(\.state) == [.running, .ended])
+        let second = try #require(after.last)
+        #expect(second.endTs.map { $0 - second.ts } == 59_000_000)
+        #expect(SubagentList.rows(events: one).map(\.stateWord) == ["Running", "Done"])
+    }
+
+    @Test(arguments: [
+        ("failed", BackgroundTaskState.failed), ("stopped", .stopped), ("other", .unknown),
+    ])
+    func theEndSaysHowItEnded(_ word: String, _ state: BackgroundTaskState) {
+        // Without the call's id the task's own id joins them.
+        let events =
+            Self.agent(1, seconds: 1, key: "a")
+            + [Self.end(3, word, seconds: 5, key: nil, task: "task-a")]
+        #expect(BackgroundTasks.tasks(from: events, runActive: true).map(\.state) == [state])
+        #expect(SubagentList.rows(events: events).map(\.state) == [state])
+    }
+
+    @Test func whatRanWhenTheRunEndedIsNotKnown() {
+        let events = Self.agent(1, seconds: 1, key: "a")
+        #expect(BackgroundTasks.tasks(from: events, runActive: false).map(\.state) == [.unknown])
+        #expect(
+            SubagentList.rows(events: events, runActive: false).map(\.stateWord) == ["Not known"])
+    }
+
+    @Test func aSubagentInTheForegroundIsNoTaskAndIsDoneWithItsResult() {
+        let events = [
+            Self.call(1, "Agent", #"{"prompt":"Find it"}"#, seconds: 1, key: "a"),
+            Self.result(
+                2, "Agent", "It is running in background with ID: x1", seconds: 9, key: "a"),
+        ]
+        #expect(BackgroundTasks.tasks(from: events, runActive: true).isEmpty)
+        #expect(SubagentList.rows(events: events).map(\.stateWord) == ["Done"])
+    }
+
+    @Test func aShellCommandEndsWithItsNoticeToo() {
+        let events =
+            Self.start(1, command: "make", seconds: 1, key: "a", shell: "bash_1")
+            + [Self.end(3, "failed", seconds: 5, key: nil, task: "bash_1")]
+        #expect(BackgroundTasks.tasks(from: events, runActive: true).map(\.state) == [.failed])
+    }
 }

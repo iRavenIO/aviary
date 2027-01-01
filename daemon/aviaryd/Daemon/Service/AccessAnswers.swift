@@ -244,6 +244,11 @@ final class AccessAnswers: Sendable {
             events.line("run \(request.runId) access \(answer.rawValue): an SSH signature")
             return nil
         }
+        if request.kind == .key {
+            // The gateway gets the answer from `askKey`; no rule.
+            events.line("run \(request.runId) access \(answer.rawValue): a stored key")
+            return nil
+        }
         if request.kind == .root {
             // Root is about the VM only. No gateway rule; the guest acts on the grant.
             guard request.answers.contains(answer) else {
@@ -402,6 +407,19 @@ struct AccessEvents: Sendable {
         line("run \(run.rawValue) \(text)")
     }
 
+    func write(_ use: GatewayKeyUse, label: String, run: RunID) async {
+        let text = "Key \(label) was used for \(use.host)"
+        await store(
+            Event(
+                runId: run, id: 0, ts: Date().epochMicroseconds, kind: .system,
+                source: .hostMonitor, trust: .host, summary: Event.truncatedSummary(text),
+                status: .ok,
+                attrs: .object([
+                    "note": .string("key-use"), "host": .string(use.host), "key": .string(label),
+                ])))
+        line("run \(run.rawValue) \(text)")
+    }
+
     /// The fingerprint in the reason of an ssh request, which the relay builds as
     /// `<host> (SHA256:...)`. A host name holds no parenthesis.
     static func fingerprint(inReason reason: String?) -> String {
@@ -427,7 +445,14 @@ struct AccessEvents: Sendable {
         // The target of an ssh request is the key's comment, which often holds an
         // e-mail address. The person sees it in the question; nothing stored or logged does.
         let stored =
-            request.kind == .ssh ? Self.fingerprint(inReason: request.reason) : request.target
+            switch request.kind {
+            case .ssh: Self.fingerprint(inReason: request.reason)
+            case .key:
+                // The server, which is the first word. The path of the request is not kept twice.
+                request.target + " for "
+                    + (request.reason?.split(separator: " ").first.map(String.init) ?? "")
+            default: request.target
+            }
         let record = AccessRequestEvent(
             requestId: request.id, kind: request.kind, target: stored,
             source: request.source, step: step, answer: answer, policy: policy,
@@ -762,6 +787,40 @@ final class LiveAccessRequests: AccessRequestServing {
     /// The run's event of signatures the relay passed to the VM.
     func signedSSH(run: RunID, _ signed: SSHSigned) async {
         await events.write(signed, run: run)
+    }
+
+    func usedKey(run: RunID, label: String, _ use: GatewayKeyUse) async {
+        await events.write(use, label: label, run: run)
+    }
+
+    /// Asks the person about a key of theirs for one server. `label` is the key's name. Every
+    /// outcome but an allowing answer refuses the key.
+    func askKey(run: RunID, label: String, _ question: GatewayKeyQuestion) async -> AccessAnswer {
+        let request = AccessRequest(
+            id: UUID().uuidString.lowercased(), runId: run.rawValue, kind: .key, target: label,
+            reason: "\(question.host) \(question.method) \(question.path)", source: .gateway,
+            raisedAt: Date().epochMicroseconds)
+        guard let found = await facts(run) else { return .deny }
+        switch book.raiseKey(
+            request, slot: question.slot, host: question.host, policy: found.facts)
+        {
+        case .open(let kept):
+            state.withLock { _ = $0.runs.insert(kept.runId) }
+            await events.write(kept, .raised)
+            waker.raised()
+        case .dropped:
+            if firstDrop(run: request.runId) { await events.write(request, .dropped) }
+            return .deny
+        case .refused(let why):
+            events.line("run \(run.rawValue) access refused: key: \(why)")
+            return .deny
+        case .nobody(let kept):
+            await events.writeNobody(kept)
+            return .deny
+        case .already, .allowed, .granted:
+            return .deny
+        }
+        return await book.wait(run: run.rawValue, id: request.id)
     }
 
     /// False when the run is not Running, or its network mode or policy refuses a
