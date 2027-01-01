@@ -1858,11 +1858,11 @@ enum AgentPermissionFile {
     static func setting(
         keys: [String], to value: Scalar?, in text: String, path file: String
     ) throws(AviaryError) -> String {
-        // `auto.<key>` is a two-level key of its own top-level section. Any other
+        // `auto.<key>` and `app.<key>` are two-level keys of their own sections. Any other
         // shape is an error of the caller, refused rather than trapped.
         guard
             (keys.first == "run" && (2...4).contains(keys.count))
-                || (keys.first == "auto" && keys.count == 2)
+                || ((keys.first == "auto" || keys.first == "app") && keys.count == 2)
                 // `mcp.servers.<name>.way`, the name checked by the caller.
                 || (keys.count == 4 && keys[0] == "mcp" && keys[1] == "servers"
                     && keys[3] == "way" && McpChecks.isValidName(keys[2]))

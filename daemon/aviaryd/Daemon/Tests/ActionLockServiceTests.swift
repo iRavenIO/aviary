@@ -111,7 +111,7 @@ import Testing
         let limited = try await world.service.answer(ActionLockRequest(.state))
         #expect(limited.minutes == 2 && limited.maximum == 2 && !limited.isManaged)
         await #expect(throws: AviaryError.self) { try await world.set(15, Self.form) }
-        try world.policy("force:\n  app.unlockMinutes: 0\n")
+        try world.policy("force:\n  app:\n    unlockMinutes: 0\n")
         let forced = try await world.service.answer(ActionLockRequest(.state))
         #expect(forced.minutes == 0 && forced.isManaged)
         await #expect(throws: AviaryError.self) { try await world.set(1, Self.form) }
