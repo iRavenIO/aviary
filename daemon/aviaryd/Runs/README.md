@@ -17,6 +17,7 @@ the other libraries. It is the library `AviaryRuns`.
 | `McpConfig.swift`, `HostMcpReader.swift`, `HostMcpPlan.swift`, `HostMcpStart.swift`, `BrowserMcp.swift`, `RunTools.swift` | MCP servers (tool servers) of a run |
 | `UnwrittenRunEnd.swift` | The end of a run that the store did not take, kept in memory so that the run does not read as running |
 | `HeadlessRun.swift`, `HeadlessResult.swift`, `RunTimeLimit.swift` | A task with nobody there: the checks of its request and the bounded copy of the program's output; its result, read from that output and kept in `runs.stats`; the clock of `run.maxMinutes` |
+| `RunKeys.swift` | The keys of the person in a run: their rules, variables and Git settings |
 | `RunSignIn.swift`, `RunCredentialRefresh.swift`, `RunHostFile.swift`, `RunHostKeychain.swift`, `RunSignInFile.swift` | Sign-in of the agent |
 | `RunBrowser.swift`, `BrowserData.swift`, `RunContainers.swift`, `RunInbox.swift`, `DesktopRun.swift`, `SSHKeyPair.swift`, `SSHSlotConnection.swift` | Browser, containers, files, desktop and SSH |
 | `ContextAnswers.swift`, `ContextReadGate.swift`, `RunSiftSums.swift`, `StandbyClock.swift`, `RunBanner.swift` | Context lists, Sift sums, standby, banner |

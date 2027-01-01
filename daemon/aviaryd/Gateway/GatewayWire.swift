@@ -71,6 +71,7 @@ public enum GatewayWire {
     public static let maxMethods = 16
     public static let maxPaths = 256
     public static let maxCredentials = 32
+    public static let maxCredentialHosts = 32
     /// The most ranges one `block-ranges` frame holds. A full frame at the longest
     /// text stays near 600 KiB, under `maxFrameBytes`.
     public static let maxBlockRangesPerFrame = 4096
@@ -307,6 +308,8 @@ public enum GatewayCredentialKind: String, Sendable, Equatable {
     case header
     /// The secret is the password of HTTP basic auth.
     case basic
+    /// A key in the authorization field: alone, after `Bearer` or `token`, or in basic auth.
+    case authorization
 }
 
 /// One credential slot of a run, the Go `wire.Credential`. It never prints its secret.
@@ -320,6 +323,8 @@ public struct GatewayCredential: Sendable, CustomStringConvertible, CustomDebugS
     /// What the VM holds instead of the secret.
     public var placeholder: String
     public var secret: Secret
+    /// The only hosts the secret may go to. Empty: the one host of the rules that name the slot.
+    public var hosts: [String] = []
 
     public init(
         slot: String, kind: GatewayCredentialKind = .header, header: String = "",
@@ -635,6 +640,10 @@ extension GatewayWire {
                 sink.string(credential.placeholder)
                 sink.raw(",\"secret\":")
                 credential.secret.withBytes { sink.string(bytes: $0) }
+                if !credential.hosts.isEmpty {
+                    sink.raw(",\"hosts\":")
+                    sink.strings(credential.hosts)
+                }
                 sink.raw("}")
             }
             sink.raw("],\"allowPrivate\":")
@@ -1094,9 +1103,19 @@ enum ControlCheck {
             else {
                 throw invalid("\(field).prefix", "longer than 32 bytes or not printable ASCII")
             }
-        case .basic:
+        case .basic, .authorization:
             guard credential.header.isEmpty, credential.prefix.isEmpty else {
-                throw invalid(field, "basic credential with a header or prefix")
+                throw invalid(
+                    field, "\(credential.kind.rawValue) credential with a header or prefix")
+            }
+        }
+        guard credential.kind != .authorization || !credential.hosts.isEmpty else {
+            throw invalid("\(field).hosts", "an authorization credential without a host")
+        }
+        try list("\(field).hosts", credential.hosts.count, GatewayWire.maxCredentialHosts)
+        for (index, host) in credential.hosts.enumerated() {
+            guard CredentialStore.isValid(host: host) else {
+                throw invalid("\(field).hosts[\(index)]", "not a host name")
             }
         }
         try Check.text(

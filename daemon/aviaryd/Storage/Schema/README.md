@@ -13,6 +13,7 @@ The SQL of the database, one file per numbered step. Part of [`Storage`](../READ
 | `Migration0013.swift` to `Migration0021.swift` | Log losses, installation log, chains, seals, export and policy entries, Sift sums, runs that stay on, entries of the marks |
 | `Migration0022.swift` | The index that finds the resumes of a run |
 | `Migration0023.swift` | The installation log kind `lock` |
+| `Migration0024.swift` | The variable and the projects of a key of the person |
 
 ## Depends on / used by
 

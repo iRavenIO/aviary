@@ -1987,6 +1987,7 @@ public actor RunCoordinator {
             agentCredentials: s.launch.credentials)
         plan.mcpCredentials = RunMcpCredentials(s.hostMcp.credentials)
         plan.fold = s.config.agentFold
+        plan.keyScope = RunKeyScope(project: s.project.id, policy: s.config.policy?.document)
         // The secrets of the copied servers go to the gateway's plan only.
         s.hostMcp.credentials = []
         s.gatewayEnvironment = try await parts.gateways.prepare(
@@ -1999,6 +2000,7 @@ public actor RunCoordinator {
                     Task { await self?.gatewayNotice(id, notice) }
                 }))
         s.signInStart = parts.gateways.signInStart(run: id)
+        for text in s.signInStart.notes { note(s, text) }
         try check(s)
 
         // The switch is stored before the VM boots, so the run's first lifecycle

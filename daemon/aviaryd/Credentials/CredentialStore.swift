@@ -38,7 +38,7 @@ public struct CredentialStore: Sendable {
     /// `placeholderPrefix` is the text the slot's placeholder starts with.
     public func set(
         slot: SlotName, label: String, kind: CredentialKind, hosts: [String],
-        placeholderPrefix: String = Placeholder.defaultPrefix, secret: Secret
+        placeholderPrefix: String = Placeholder.defaultPrefix, use: KeyUse? = nil, secret: Secret
     ) async throws {
         try Self.validate(label: label)
         try kind.validate()
@@ -48,22 +48,48 @@ public struct CredentialStore: Sendable {
         let columns = kind.columns
         let kindName = kind.name
         let createdAt = now()
+        let projects = try use?.projects.map(Self.encode(hosts:))
         try await change(slot: slot, action: "set") { db in
+            if let use { try Self.checkNoOther(db, slot: slot, hosts: hosts, use: use) }
             try secrets.write(slot: slot, secret: secret)
             try db.execute(
                 sql: """
                     INSERT INTO credentials
-                        (id, label, header, format, hosts, createdAt, kind, placeholderPrefix)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (id, label, header, format, hosts, createdAt, kind, placeholderPrefix,
+                         variable, projects)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET label = excluded.label,
                         header = excluded.header, format = excluded.format,
                         hosts = excluded.hosts, kind = excluded.kind,
-                        placeholderPrefix = excluded.placeholderPrefix
+                        placeholderPrefix = excluded.placeholderPrefix,
+                        variable = excluded.variable, projects = excluded.projects
                     """,
                 arguments: [
                     slot.rawValue, label, columns.header, columns.format, hostsText, createdAt,
-                    kindName, placeholderPrefix,
+                    kindName, placeholderPrefix, use?.variable, projects,
                 ])
+        }
+    }
+
+    /// Two keys that a project may use share neither a variable nor a host: the run could not
+    /// tell which one is meant.
+    private static func checkNoOther(
+        _ db: GRDB.Database, slot: SlotName, hosts: [String], use: KeyUse
+    ) throws {
+        let others = try Row.fetchAll(
+            db, sql: "SELECT * FROM credentials WHERE variable IS NOT NULL AND id <> ? ORDER BY id",
+            arguments: [slot.rawValue])
+        for other in try others.map(Self.slot) {
+            guard let theirs = other.use, theirs.overlaps(use) else { continue }
+            if theirs.variable == use.variable {
+                throw AviaryError(
+                    .conflict,
+                    message: "The key \(other.label) has the variable \(use.variable) already.")
+            }
+            if let host = hosts.first(where: other.hosts.contains) {
+                throw AviaryError(
+                    .conflict, message: "The key \(other.label) goes to \(host) already.")
+            }
         }
     }
 
@@ -178,7 +204,7 @@ public struct CredentialStore: Sendable {
             found = CredentialSlot(
                 name: found.name, label: found.label, kind: found.kind, hosts: found.hosts,
                 placeholderPrefix: found.placeholderPrefix, createdAt: found.createdAt,
-                lastUsedAt: usedAt)
+                lastUsedAt: usedAt, use: found.use)
             return (found, secret)
         }
     }
@@ -197,12 +223,22 @@ public struct CredentialStore: Sendable {
             throw AviaryError(
                 .internal, message: "The hosts of credential slot \(id) are not a JSON list.")
         }
+        let projectsText: String? = row["projects"]
+        let projects = try projectsText.map { text in
+            guard let list = try? JSONDecoder().decode([String].self, from: Data(text.utf8)) else {
+                throw AviaryError(
+                    .internal, message: "The projects of the key \(id) are not a JSON list.")
+            }
+            return list
+        }
+        let variable: String? = row["variable"]
         return CredentialSlot(
             name: try SlotName(id), label: row["label"],
             kind: try CredentialKind.fromColumns(
                 kind: row["kind"], header: row["header"], format: row["format"]),
             hosts: hosts, placeholderPrefix: row["placeholderPrefix"],
-            createdAt: row["createdAt"], lastUsedAt: row["lastUsedAt"])
+            createdAt: row["createdAt"], lastUsedAt: row["lastUsedAt"],
+            use: try variable.map { try KeyUse(variable: $0, projects: projects) })
     }
 
     /// Refuses a placeholder prefix that is not 1 to `Placeholder.maximumPrefixLength` of

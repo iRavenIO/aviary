@@ -269,6 +269,7 @@ struct CheckedCredential: Sendable, Equatable {
     var kind: CredentialKind
     var hosts: [String]
     var placeholderPrefix: String
+    var use: KeyUse?
 }
 
 /// The credential methods before they are wired: each one answers that it is not available.

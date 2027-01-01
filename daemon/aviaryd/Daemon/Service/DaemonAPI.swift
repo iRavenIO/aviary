@@ -831,7 +831,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         // A slot with no host. The secret could go nowhere, so it is refused.
         guard !request.hosts.isEmpty else { throw refuse("a credential names at least one host") }
         let prefix = request.placeholderPrefix ?? Placeholder.defaultPrefix
+        guard request.variable != nil || request.projects == nil else {
+            throw refuse("only a key with a variable names projects")
+        }
+        let use: KeyUse?
         do {
+            use = try request.variable.map { try KeyUse(variable: $0, projects: request.projects) }
             try CredentialStore.validate(label: request.label)
             try CredentialStore.validate(hosts: request.hosts)
             try kind.validate()
@@ -841,7 +846,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
         return CheckedCredential(
             slot: slot, label: request.label, kind: kind, hosts: request.hosts,
-            placeholderPrefix: prefix)
+            placeholderPrefix: prefix, use: use)
     }
 
     /// Header names a credential may not fill: the ones that route or frame a request, and the

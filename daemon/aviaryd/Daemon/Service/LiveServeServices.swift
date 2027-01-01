@@ -1042,7 +1042,7 @@ struct StoredCredentials: CredentialManaging {
             try await store.set(
                 slot: credential.slot, label: credential.label, kind: credential.kind,
                 hosts: credential.hosts, placeholderPrefix: credential.placeholderPrefix,
-                secret: secret)
+                use: credential.use, secret: secret)
         } catch {
             throw DaemonAPI.credentialError(error)
         }
@@ -1081,7 +1081,8 @@ struct StoredCredentials: CredentialManaging {
             kind: slot.kind == .basicAuth ? .basic : .header, header: header,
             formatPrefix: slot.kind.formatPrefix, hosts: slot.hosts,
             placeholderPrefix: slot.placeholderPrefix, hasSecret: listing.hasSecret,
-            createdAt: slot.createdAt, lastUsedAt: slot.lastUsedAt)
+            createdAt: slot.createdAt, lastUsedAt: slot.lastUsedAt,
+            variable: slot.use?.variable, projects: slot.use?.projects)
     }
 }
 

@@ -847,11 +847,19 @@ public struct SetCredentialRequest: Codable, Sendable, Equatable {
     public var hosts: [String]
     /// The text the slot's placeholder starts with; `avx_ph_` when absent.
     public var placeholderPrefix: String?
+    /// The variable of a run that holds the placeholder; nil for a credential that only a rule
+    /// names.
+    public var variable: String?
+    /// The ids of the projects that may use the key; nil for every project. Only with a variable.
+    public var projects: [String]?
 
     public init(
         slot: String, label: String, kind: CredentialKindName, header: String? = nil,
-        format: String? = nil, hosts: [String], placeholderPrefix: String? = nil
+        format: String? = nil, hosts: [String], placeholderPrefix: String? = nil,
+        variable: String? = nil, projects: [String]? = nil
     ) {
+        self.variable = variable
+        self.projects = projects
         self.slot = slot
         self.label = label
         self.kind = kind
@@ -877,12 +885,19 @@ public struct CredentialSummary: Codable, Sendable, Equatable {
     public var hasSecret: Bool
     public var createdAt: EpochMicroseconds
     public var lastUsedAt: EpochMicroseconds?
+    /// The variable of a key of the person; nil for a sign-in.
+    public var variable: String?
+    /// The ids of the projects that may use the key; nil for every project.
+    public var projects: [String]?
 
     public init(
         slot: String, label: String, kind: CredentialKindName, header: String,
         formatPrefix: String, hosts: [String], placeholderPrefix: String, hasSecret: Bool,
-        createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds? = nil
+        createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds? = nil,
+        variable: String? = nil, projects: [String]? = nil
     ) {
+        self.variable = variable
+        self.projects = projects
         self.slot = slot
         self.label = label
         self.kind = kind

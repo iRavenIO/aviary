@@ -2138,6 +2138,15 @@ public final class LiveRunGateways: RunGateways {
             let named = plan.slots.contains { name in agentCredentials.contains { $0.slot == name }
             }
             let held = named ? try await storedSlots() : [:]
+            var keys: [RunKeys.Key] = []
+            if let scope = plan.keyScope {
+                let added = try RunKeys.add(
+                    try await keySlots(), to: plan, scope: scope,
+                    agentCredentials: agentCredentials)
+                plan = added.plan
+                keys = added.keys
+                start.notes = added.notes
+            }
             // The credentials of an agent are alternatives. The rules of the ones the run
             // does not sign in with leave the plan, so their hosts get no credential and no rule.
             plan = Self.dropUnchosen(
@@ -2246,6 +2255,30 @@ public final class LiveRunGateways: RunGateways {
                             slot: name, kind: .basic, placeholder: placeholder, secret: secret))
                 }
             }
+            var given: [(key: RunKeys.Key, placeholder: String)] = []
+            for key in keys {
+                let (stored, secret) = try await read(key.slot.name)
+                guard stored.hosts == key.slot.hosts, stored.use == key.slot.use,
+                    stored.kind == key.slot.kind
+                else {
+                    throw AviaryError(
+                        .configInvalid,
+                        message: "The key \(key.slot.name) changed during the start. Start the run "
+                            + "again.")
+                }
+                let placeholder: String
+                do {
+                    placeholder = try minter.mint(
+                        run: run.rawValue, slot: key.slot.name, prefix: stored.placeholderPrefix)
+                } catch {
+                    throw (error as? AviaryError)
+                        ?? AviaryError(.internal, message: "No placeholder could be made.")
+                }
+                made.append(RunKeys.credential(key, placeholder: placeholder, secret: secret))
+                given.append((key, placeholder))
+            }
+            // The agent's own variables win: a key never takes the place of its sign-in.
+            environment = RunKeys.environment(given).merging(environment) { _, own in own }
             // The headers of the copied MCP servers, read from the Mac's files
             // at the start. Each goes only to its own rule's host.
             for credential in plan.mcpCredentials.list {
@@ -2383,6 +2416,17 @@ public final class LiveRunGateways: RunGateways {
             throw error
         } catch {
             throw AviaryError(.internal, message: "The credential slots could not be listed.")
+        }
+    }
+
+    /// The keys of the person that have a secret, by name.
+    private func keySlots() async throws(AviaryError) -> [CredentialSlot] {
+        do {
+            return try await credentials.listWithSecretState()
+                .filter { $0.hasSecret && $0.slot.use != nil }.map(\.slot)
+        } catch {
+            throw (error as? AviaryError)
+                ?? AviaryError(.internal, message: "The keys could not be listed.")
         }
     }
 
