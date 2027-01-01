@@ -68,7 +68,7 @@ struct KeysSection: View {
                     caption("Goes to \(key.hosts.joined(separator: ", "))")
                     caption(Self.scope(key.projects, known: projects))
                     if !key.hasSecret {
-                        ResultLine(text: "The key is missing. Replace it.", tone: .notice)
+                        ResultLine(text: "The key is missing. Replace it.", tone: .failure)
                     }
                 }
                 .accessibilityElement(children: .combine)
