@@ -2010,6 +2010,19 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// The SSH key of the runs. Only Aviary's own programs reach this call; a run does not.
+    func sshKey(
+        request: Data, passphrase: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SSHKeyState in
+            let checked = try Self.goldenRequest(SSHKeyRequest.self, request)
+            if checked.action != .state, state.isStopping { throw AviaryError.daemonStopping }
+            return try await services.sshKey.answer(checked, passphrase: passphrase)
+        }
+    }
+
     /// The lock before the actions that need a password. Only Aviary's own programs reach this
     /// call; a run does not.
     func actionLock(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

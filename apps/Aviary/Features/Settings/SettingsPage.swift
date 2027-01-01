@@ -47,6 +47,7 @@ struct SettingsPage: View {
     let model: AppModel
     @State private var credentials: CredentialsGroups
     @State private var keys: KeysModel
+    @State private var sshKey: SSHKeyModel
     @State private var tab: SettingsTab
     private let loginItem: any LoginItemControl
     private let defaults: UserDefaults
@@ -82,6 +83,8 @@ struct SettingsPage: View {
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
             initialValue: CredentialsGroups(client: model.changesClient as? any CredentialsClient))
+        _sshKey = State(
+            initialValue: SSHKeyModel(client: model.changesClient as? any SSHKeyClient))
         _keys = State(
             initialValue: keys
                 ?? KeysModel(client: model.changesClient as? any CredentialsClient))
@@ -158,6 +161,7 @@ struct SettingsPage: View {
             }
         case .credentials: CredentialsSection(groups: credentials)
         case .keys:
+            SSHKeySection(model: sshKey)
             KeysSection(model: keys, projects: Array(Set(model.runs.map(\.projectId))))
         case .network: networkCard
         case .desktop:

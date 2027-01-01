@@ -9,6 +9,7 @@ it for the real value outside the VM. It is the library `AviaryCredentials`.
 | Files | Job |
 |---|---|
 | `Slot.swift` | The name of a credential slot, checked before use |
+| `SSHKeyStore.swift` | The chosen SSH key: its file, its public half, its passphrase in the Keychain |
 | `KeyUse.swift` | The variable and the projects of a key of the person |
 | `Secret.swift` | A secret value that cannot be printed or encoded |
 | `SecretStore.swift`, `KeychainSecretStore.swift` | Where secrets live: the login Keychain, or memory in tests |

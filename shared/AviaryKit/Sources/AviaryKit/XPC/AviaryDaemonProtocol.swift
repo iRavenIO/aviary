@@ -463,6 +463,13 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
 
+    /// `sshKey(SSHKeyRequest, passphrase) -> SSHKeyState`: reads, chooses or removes the SSH key
+    /// of the runs. The passphrase is empty when there is none. Protocol 68.
+    func sshKey(
+        request: Data, passphrase: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
     /// `actionLock(ActionLockRequest) -> ActionLockState`: reads, opens or closes the lock before
     /// the actions that need an administrator's password, or sets its minutes. Protocol 66.
     func actionLock(

@@ -20,6 +20,8 @@ struct NewRunSheet: View {
     let onCancel: () -> Void
     let signInNeeded: Bool
     let onOpenAccount: () -> Void
+    /// What to say about the SSH key of a folder before the run starts.
+    let sshNotice: (String) async -> String?
 
     @Environment(\.closedKeys) private var closed
     @AppStorage(AppPresence.openAtLoginKey) private var openAtLogin = false
@@ -28,6 +30,7 @@ struct NewRunSheet: View {
     @State private var cpusText = ""
     @State private var memoryText = ""
     @State private var modelText = ""
+    @State private var sshText: String?
     /// The folder whose Direct mount waits for the person's confirmation.
     @State private var confirmingFolder: String?
     @FocusState private var taskFocused: Bool
@@ -48,7 +51,8 @@ struct NewRunSheet: View {
         agents: [NewRunAgent], choice: NewRunChoice = NewRunChoice(), errorText: String? = nil,
         busy: Bool = false, moreShown: Bool = false, defaults: UserDefaults = .standard,
         onStart: @escaping (NewRunChoice) -> Void, onCancel: @escaping () -> Void,
-        signInNeeded: Bool = false, onOpenAccount: @escaping () -> Void = {}
+        signInNeeded: Bool = false, onOpenAccount: @escaping () -> Void = {},
+        sshNotice: @escaping (String) async -> String? = { _ in nil }
     ) {
         self.agents = agents
         self.errorText = errorText
@@ -58,6 +62,7 @@ struct NewRunSheet: View {
         self.onCancel = onCancel
         self.signInNeeded = signInNeeded
         self.onOpenAccount = onOpenAccount
+        self.sshNotice = sshNotice
         var first = choice
         if first.agentId == nil { first.agentId = agents.first?.id }
         _choice = State(initialValue: first)
@@ -208,6 +213,11 @@ struct NewRunSheet: View {
 
     @ViewBuilder private var mainRows: some View {
         row("Folder") { folderButton }
+            .task(id: choice.folder) {
+                sshText = nil
+                if let folder = choice.folder { sshText = await sshNotice(folder) }
+            }
+        if let sshText { NoteLine(text: sshText, kind: .warning) }
         row("Agent") {
             menu(
                 "Agent", agents.map { ($0.id, $0.title) }, selection: choice.agentId ?? "",

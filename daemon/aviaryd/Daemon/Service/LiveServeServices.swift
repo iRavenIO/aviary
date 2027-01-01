@@ -364,8 +364,11 @@ enum LiveServeServices {
         let keychainScope = KeychainScope(
             root: setup.configRoot.path, realRoot: realConfigRoot(),
             previewRoot: realPreviewRoot())
-        let credentials = CredentialStore(
-            database: database, secrets: KeychainSecretStore(scope: keychainScope))
+        let secrets = KeychainSecretStore(scope: keychainScope)
+        let credentials = CredentialStore(database: database, secrets: secrets)
+        let chosenSSHKey = SSHKeyStore(database: database, secrets: secrets)
+        let macSSHAgent = MacSSHAgent(
+            path: ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"])
         // The seal keys of this installation, made once and logged as `key-made`.
         // The Keychain is read off the start path with a time limit; until it answers
         // runs are not sealed. When it refuses or does not answer, the daemon runs without
@@ -704,9 +707,10 @@ enum LiveServeServices {
         standbyParts.accessAsk = { run, request in
             await access.answerForAgent(run: run, request)
         }
-        // The Mac's own agent, and the question before each signature.
-        standbyParts.sshAgent = MacSSHAgent(
-            path: ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"])
+        // The chosen key or the Mac's own agent, and the question before each signature.
+        standbyParts.sshAgent = ChosenSSHAgent(
+            mac: macSSHAgent, choice: { try await chosenSSHKey.choice() },
+            passphrase: { try chosenSSHKey.passphrase() })
         standbyParts.openSSHSessions = { [sink = live.sink] run in sink.openSSHSessions(run: run) }
         standbyParts.sshSigned = { run, signed in await access.signedSSH(run: run, signed) }
         standbyParts.sshAsk = { run, question in await access.askSSH(run: run, question) }
@@ -864,6 +868,7 @@ enum LiveServeServices {
             allow: allow, mcp: mcp,
             runTools: LiveRunTools(database: database, store: runToolStore),
             logSeals: logSeals,
+            sshKey: LiveSSHKey(store: chosenSSHKey, mac: macSSHAgent),
             actionLock: LiveActionLock(
                 lock: actionLock, store: store, root: setup.configRoot, note: noteLock),
             changes: changes,

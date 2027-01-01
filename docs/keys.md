@@ -7,7 +7,7 @@ replaces and removes them. The command line does the same:
 aviary credential set github --variable GITHUB_TOKEN --host github.com --host api.github.com
 ```
 
-It asks for the key with a prompt that shows nothing.
+It asks for the key with a prompt that shows nothing. For Git over SSH, see [the SSH key](#the-ssh-key).
 
 ## What a run gets
 
@@ -37,3 +37,16 @@ hosts of the key. A placeholder on its way to another host is refused, and an an
 - It does not work for the password of a database, or for a service that signs each request, such as AWS.
 - A host in `run.network.tlsPassthrough` gets no key, since its traffic passes unread.
 - A run on a cluster gets no keys yet.
+
+## The SSH key
+
+Settings, tab Keys, first card: choose the private key that runs may use, once. It works after a restart of the Mac,
+without `ssh-add`.
+
+- The key stays in its file. A run asks for a signature, Aviary asks you, and macOS's own `ssh-agent` signs on the Mac.
+- A passphrase is asked for once and kept in the Keychain.
+- If the file is gone, holds another key or can be read by other users of the Mac, it signs nothing and the card says
+  why.
+- Without a chosen key, a run uses the keys that are loaded in the Mac's agent. A key on a hardware token works only
+  this way.
+- New Run tells you when the project has a remote over SSH and no key can be used.

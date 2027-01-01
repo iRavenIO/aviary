@@ -10,6 +10,7 @@ no window is needed.
 |---|---|
 | `AppModel.swift` | The one model of the app |
 | `ActionLockModel.swift` | The lock, and the one place that asks for the password |
+| `SSHKeyModel.swift` | The SSH key chosen once for the runs |
 | `KeysModel.swift` | The keys a person gives the runs, and the form that stores one |
 | `KeepRunning.swift` | "Keep running": words, model and daemon calls |
 | `AccountModel.swift` | The account of the server: what the section shows, and the calls to the daemon |

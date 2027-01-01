@@ -14,6 +14,7 @@ The SQL of the database, one file per numbered step. Part of [`Storage`](../READ
 | `Migration0022.swift` | The index that finds the resumes of a run |
 | `Migration0023.swift` | The installation log kind `lock` |
 | `Migration0024.swift` | The variable and the projects of a key of the person |
+| `Migration0025.swift` | The SSH key that runs may use |
 
 ## Depends on / used by
 

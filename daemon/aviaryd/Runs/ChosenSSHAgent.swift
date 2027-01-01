@@ -68,6 +68,15 @@ public struct SSHKeyFile: Sendable {
 
     public init() {}
 
+    /// The fingerprint as OpenSSH prints it.
+    public static func fingerprint(_ blob: [UInt8]) -> String { SSHAgentWire.fingerprint(blob) }
+
+    /// Whether `agent` holds a key.
+    public static func hasKey(_ agent: any SSHAgentClient) async -> Bool {
+        guard agent.isUsable else { return false }
+        return await RunCoordinator.agentListsAKey(agent)
+    }
+
     /// Why the file cannot be used, as one sentence; nil when it can be tried.
     public static func problem(_ path: String, user: uid_t = getuid()) -> String? {
         guard path.hasPrefix("/"), path.utf8.count < Int(PATH_MAX), !path.utf8.contains(0) else {
