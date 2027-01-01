@@ -27,6 +27,8 @@ final class StandInServer: @unchecked Sendable {
         var passkey = true
         var providers: [Provider] = []
         var secondFactor = false
+        /// The state of a sign-in in place of the usual one.
+        var state: String?
         var verification = true
         var policy: Data?
         var policyVersion = 0
@@ -317,7 +319,9 @@ final class StandInServer: @unchecked Sendable {
             }
             transactions[id]!.email = text("email")
             transactions[id]!.state =
-                !account.proven ? "verify_email" : settings.secondFactor ? "second_factor" : "ready"
+                settings.state
+                ?? (!account.proven
+                    ? "verify_email" : settings.secondFactor ? "second_factor" : "ready")
             return transaction(id)
         case "POST /heimdall/v1/signin/totp":
             guard text("code") == Self.totp else {

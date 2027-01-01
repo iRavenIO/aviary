@@ -173,6 +173,29 @@ extension Account {
         #expect(result == .signedIn(SignedInPerson(id: "usr_1", name: "Pat")))
     }
 
+    @Test func aPasswordThatSomebodyElseSetLeadsToTheSignInPage() async throws {
+        let rig = try Rig()
+        defer { rig.server.stop() }
+        rig.server.addAccount(rig.email)
+        for (state, expected) in [
+            ("new_password", AccountProblem.ownPasswordNeeded), ("a_later_word", .unexpected),
+        ] {
+            rig.server.set { $0.state = state }
+            #expect(
+                await problem {
+                    try await rig.account.signIn(email: rig.email, password: rig.password)
+                } == expected)
+            #expect(rig.keychain.kept.isEmpty)
+        }
+        #expect(
+            AccountProblem.ownPasswordNeeded.advice
+                == "Choose your own password on the sign-in page first.")
+        rig.server.set { $0.state = nil }
+        #expect(
+            try await rig.account.signIn(email: rig.email, password: rig.password)
+                == .signedIn(SignedInPerson(id: "usr_1", name: "Pat")))
+    }
+
     @Test func registrationProofResendAndSignIn() async throws {
         let rig = try Rig()
         defer { rig.server.stop() }
