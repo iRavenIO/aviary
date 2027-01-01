@@ -392,3 +392,24 @@ func TestInjectorConfigGiven(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHostsOfACredential(t *testing.T) {
+	base := Credential{Slot: "github", Kind: CredentialAuthorization, Placeholder: "avx_ph_github_0123456789abcdef",
+		Secret: NewSecret([]byte("s3cret")), Hosts: []string{"github.com", "api.github.com"}}
+	if err := (InjectorConfig{Credentials: []Credential{base}}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Credential){
+		"no host":    func(c *Credential) { c.Hosts = nil },
+		"a wildcard": func(c *Credential) { c.Hosts = []string{"*.github.com"} },
+		"a header":   func(c *Credential) { c.Header = "authorization" },
+		"upper case": func(c *Credential) { c.Hosts = []string{"GitHub.com"} },
+		"too many":   func(c *Credential) { c.Hosts = make([]string, MaxCredentialHosts+1) },
+	} {
+		c := base
+		change(&c)
+		if (InjectorConfig{Credentials: []Credential{c}}).Validate() == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

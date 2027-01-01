@@ -31,6 +31,7 @@ type slot struct {
 	prefix      string
 	placeholder string
 	secret      []byte
+	hosts       []string // the only hosts of the secret; empty: the host of the rules
 	// past holds the secrets set-credential replaced in this run, oldest
 	// first, so an answer that echoes one is still masked. It is
 	// guarded by Server.secretMu and wiped at the end of the run.
@@ -152,8 +153,7 @@ func (s *Server) checkCredentials(st *state, req *httpcanon.Request, d policy.De
 		}
 		return verdict{}
 	}
-	host := st.slotHost[sl.name]
-	if req.Scheme != "https" || host == "" || req.Host != host {
+	if req.Scheme != "https" || !sl.mayGoTo(req.Host, st.slotHost[sl.name]) {
 		// The placeholder is on its way to a place its slot does not name.
 		return verdict{status: 403, reason: ReasonPlaceholder, alert: wire.AlertPlaceholderMisuse}
 	}
@@ -166,8 +166,36 @@ func (s *Server) checkCredentials(st *state, req *httpcanon.Request, d policy.De
 		enc := base64.StdEncoding.EncodeToString([]byte(user + ":" + string(sl.secret)))
 		sw.value = "Basic " + enc
 		sw.basicPlain = user + ":" + string(sl.secret)
+	case wire.CredentialAuthorization:
+		sw.value, sw.basicPlain = sl.authorization(req.Header[slotIndex].Value)
 	}
 	return verdict{swap: sw}
+}
+
+// mayGoTo reports whether the slot's secret may go to host. The hosts of the slot itself decide;
+// a slot without them goes only to ruleHost, the one host of the rules that name it.
+func (sl *slot) mayGoTo(host, ruleHost string) bool {
+	if len(sl.hosts) > 0 {
+		return contains(sl.hosts, host)
+	}
+	return ruleHost != "" && host == ruleHost
+}
+
+// authorization is the field's value with the secret in the place of the placeholder, and
+// user:password when it is basic auth. slotValue has accepted the value v.
+func (sl *slot) authorization(v string) (value, basicPlain string) {
+	secret := string(sl.secret)
+	if user, pass, ok := decodeBasic(v); ok {
+		if user == sl.placeholder {
+			user = secret
+		}
+		if pass == sl.placeholder {
+			pass = secret
+		}
+		plain := user + ":" + pass
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(plain)), plain
+	}
+	return strings.TrimSuffix(v, sl.placeholder) + secret, ""
 }
 
 type slotValueKind int
@@ -204,6 +232,26 @@ func (s *Server) slotValue(sl *slot, v string) slotValueKind {
 			return valuePlaceholder
 		}
 		if s.hasPlaceholder(pass) {
+			return valueMisplaced
+		}
+		return valueForeign
+	case wire.CredentialAuthorization:
+		if user, pass, ok := decodeBasic(v); ok {
+			if pass == sl.placeholder && !s.hasPlaceholder(user) || user == sl.placeholder && !s.hasPlaceholder(pass) {
+				return valuePlaceholder
+			}
+			if s.hasPlaceholder(user) || s.hasPlaceholder(pass) {
+				return valueMisplaced
+			}
+			return valueForeign
+		}
+		if scheme, found := strings.CutSuffix(v, sl.placeholder); found {
+			switch strings.ToLower(scheme) {
+			case "", "bearer ", "token ":
+				return valuePlaceholder
+			}
+		}
+		if s.hasPlaceholder(v) {
 			return valueMisplaced
 		}
 		return valueForeign

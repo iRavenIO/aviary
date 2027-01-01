@@ -484,9 +484,9 @@ func (s *Server) configure(m wire.InjectorConfig) ([]netip.Prefix, error) {
 	for _, c := range all {
 		sl := &slot{
 			name: c.Slot, kind: c.Kind, header: c.Header, prefix: c.Prefix,
-			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()),
+			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()), hosts: slices.Clone(c.Hosts),
 		}
-		if sl.kind == wire.CredentialBasic {
+		if sl.kind == wire.CredentialBasic || sl.kind == wire.CredentialAuthorization {
 			sl.header = basicHeader
 		}
 		slots[c.Slot] = sl

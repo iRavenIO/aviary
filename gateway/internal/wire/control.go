@@ -408,6 +408,9 @@ const (
 	CredentialHeader = "header"
 	// CredentialBasic is the password of HTTP basic auth.
 	CredentialBasic = "basic"
+	// CredentialAuthorization is a key in the authorization field: alone, after "Bearer" or
+	// "token", or as the user or the password of HTTP basic auth.
+	CredentialAuthorization = "authorization"
 )
 
 // Credential is one slot of the run, with its secret and its placeholder.
@@ -422,6 +425,9 @@ type Credential struct {
 	// Placeholder is what the VM holds instead of the secret.
 	Placeholder string
 	Secret      Secret
+	// Hosts are the only hosts the secret may go to. Empty: the one host of the rules that
+	// name the slot.
+	Hosts []string
 }
 
 type credentialWire struct {
@@ -431,13 +437,15 @@ type credentialWire struct {
 	Prefix      string `json:"prefix,omitempty"`
 	Placeholder string `json:"placeholder"`
 	Secret      string `json:"secret"`
+
+	Hosts []string `json:"hosts,omitempty"`
 }
 
 func (c Credential) validate(f string) error {
 	if err := checkIdentifier(f+".slot", c.Slot, true); err != nil {
 		return err
 	}
-	if err := oneOf(f+".kind", c.Kind, CredentialHeader, CredentialBasic); err != nil {
+	if err := oneOf(f+".kind", c.Kind, CredentialHeader, CredentialBasic, CredentialAuthorization); err != nil {
 		return err
 	}
 	switch c.Kind {
@@ -451,9 +459,23 @@ func (c Credential) validate(f string) error {
 		if !asciiPrintable(c.Prefix) {
 			return invalid(f+".prefix", "a byte outside printable ASCII")
 		}
-	case CredentialBasic:
+	case CredentialBasic, CredentialAuthorization:
 		if c.Header != "" || c.Prefix != "" {
-			return invalid(f, "basic credential with a header or prefix")
+			return invalid(f, "%s credential with a header or prefix", c.Kind)
+		}
+	}
+	if c.Kind == CredentialAuthorization && len(c.Hosts) == 0 {
+		return invalid(f+".hosts", "an authorization credential without a host")
+	}
+	if err := checkList(f+".hosts", len(c.Hosts), MaxCredentialHosts); err != nil {
+		return err
+	}
+	for i, h := range c.Hosts {
+		if err := checkPattern(f+".hosts["+strconv.Itoa(i)+"]", h, MaxHostBytes, hostPatternRE, true); err != nil {
+			return err
+		}
+		if strings.HasPrefix(h, "*.") {
+			return invalid(f+".hosts["+strconv.Itoa(i)+"]", "a wildcard")
 		}
 	}
 	if err := checkText(f+".placeholder", c.Placeholder, MaxPlaceholderBytes, true); err != nil {
@@ -646,7 +668,7 @@ func (m InjectorConfig) wireBody() any {
 	for i, c := range m.Credentials {
 		w.Credentials[i] = credentialWire{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,
-			Placeholder: c.Placeholder, Secret: string(c.Secret.Reveal()),
+			Placeholder: c.Placeholder, Secret: string(c.Secret.Reveal()), Hosts: c.Hosts,
 		}
 	}
 	return w
@@ -662,7 +684,7 @@ func decodeInjectorConfig(body []byte) (Message, error) {
 	for i, c := range w.Credentials {
 		m.Credentials[i] = Credential{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,
-			Placeholder: c.Placeholder, Secret: Secret{b: []byte(c.Secret)},
+			Placeholder: c.Placeholder, Secret: Secret{b: []byte(c.Secret)}, Hosts: c.Hosts,
 		}
 	}
 	if err := m.Validate(); err != nil {
