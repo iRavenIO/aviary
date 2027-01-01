@@ -752,7 +752,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 throw Self.tooLarge("The request")
             }
             let parsed = try XPCEnvelope.decode(SetCredentialRequest.self, from: request)
-            return try await services.credentials.set(try Self.check(parsed), secret: value)
+            let checked = try Self.check(parsed)
+            let agents = V1Defaults.bundledAgentIDs.compactMap(services.agentCredentials)
+            if let use = checked.use,
+                agents.joined().flatMap(\.choices).contains(where: {
+                    $0.environment == use.variable
+                })
+            {
+                throw KeyUse.reserved(use.variable)
+            }
+            return try await services.credentials.set(checked, secret: value)
         }
     }
 

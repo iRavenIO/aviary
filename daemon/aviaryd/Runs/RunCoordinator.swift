@@ -1987,7 +1987,9 @@ public actor RunCoordinator {
             agentCredentials: s.launch.credentials)
         plan.mcpCredentials = RunMcpCredentials(s.hostMcp.credentials)
         plan.fold = s.config.agentFold
-        plan.keyScope = RunKeyScope(project: s.project.id, policy: s.config.policy?.document)
+        plan.keyScope = RunKeyScope(
+            project: s.project.id, policy: s.config.policy?.document,
+            variables: Set(s.launch.defaultEnvironment.keys).union(s.launch.environment.keys))
         // The secrets of the copied servers go to the gateway's plan only.
         s.hostMcp.credentials = []
         s.gatewayEnvironment = try await parts.gateways.prepare(

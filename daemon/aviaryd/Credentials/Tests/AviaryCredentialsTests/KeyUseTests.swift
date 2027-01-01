@@ -13,7 +13,6 @@ import Testing
 
     @Test(arguments: [
         "", "1A", "A-B", "A B", "A=B", "É", "PATH", "path", "LD_PRELOAD", "https_proxy",
-        "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "CODEX_HOME",
         "GIT_CONFIG_COUNT", "SSH_AUTH_SOCK", "BASH_ENV", String(repeating: "A", count: 65),
     ])
     func aVariableTheRunNeedsOrThatIsNone(_ name: String) {

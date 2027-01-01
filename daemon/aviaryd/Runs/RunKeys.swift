@@ -8,8 +8,13 @@ import Foundation
 public struct RunKeyScope: Sendable, Equatable {
     public var project: String
     public var policy: PolicyDocument?
+    /// The variables that the agent's start sets itself.
+    public var variables: Set<String>
 
-    public init(project: String, policy: PolicyDocument? = nil) {
+    public init(
+        project: String, policy: PolicyDocument? = nil, variables: Set<String> = []
+    ) {
+        self.variables = variables
         self.project = project
         self.policy = policy
     }
@@ -60,8 +65,16 @@ enum RunKeys {
                     || rule.credential.map { !names.contains($0) } ?? false
             }.map(\.host))
         var added: [GatewayRule] = []
+        let agentVariables = scope.variables.union(
+            agentCredentials.flatMap(\.choices).map(\.environment))
         for slot in keys {
             guard let use = slot.use, use.includes(project: scope.project) else { continue }
+            guard !agentVariables.contains(use.variable) else {
+                out.notes.append(
+                    "The key \(slot.label) is not used: the agent needs the variable "
+                        + "\(use.variable) itself.")
+                continue
+            }
             var hosts: [String] = []
             for host in slot.hosts {
                 guard !taken.contains(host) else {

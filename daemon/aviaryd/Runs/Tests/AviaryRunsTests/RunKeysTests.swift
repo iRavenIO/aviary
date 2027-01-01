@@ -94,6 +94,13 @@ import Testing
         #expect(out.notes.count == 1)
     }
 
+    @Test func aVariableOfTheAgentStaysTheAgents() throws {
+        let key = try Self.slot("mine", hosts: ["example.com"], variable: "ANTHROPIC_API_KEY")
+        let out = try Self.add([key], to: try Self.plan([]))
+        #expect(out.keys.isEmpty && out.notes.count == 1)
+        #expect(!out.plan.rules.contains { $0.host == "example.com" })
+    }
+
     @Test func aPolicyThatClosesTheHostLeavesTheKeyOut() throws {
         let policy = try PolicyAgentKeysTests.document(
             #"{"allow": {"run.network.allow": {"hosts": ["*.acme.example"]}}}"#)

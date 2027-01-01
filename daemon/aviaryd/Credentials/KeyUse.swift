@@ -18,11 +18,7 @@ public struct KeyUse: Sendable, Equatable {
                 message: "A variable has letters, digits and underscores, starts with no digit and "
                     + "has at most \(Self.maximumVariableLength) characters.")
         }
-        guard !Self.isReserved(variable) else {
-            throw AviaryError(
-                .invalidState,
-                message: "The variable \(variable) is one the run needs itself. Choose another.")
-        }
+        guard !Self.isReserved(variable) else { throw Self.reserved(variable) }
         if let projects {
             guard !projects.isEmpty, projects.count <= Self.maximumProjects,
                 Set(projects).count == projects.count,
@@ -35,6 +31,12 @@ public struct KeyUse: Sendable, Equatable {
         }
         self.variable = variable
         self.projects = projects
+    }
+
+    public static func reserved(_ variable: String) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The variable \(variable) is one the run needs itself. Choose another.")
     }
 
     public func includes(project: String) -> Bool { projects?.contains(project) ?? true }
@@ -55,8 +57,8 @@ public struct KeyUse: Sendable, Equatable {
         }
     }
 
-    /// The variables of the system, of the programs that load code by a variable, and of the
-    /// agents. Compared without regard to case, since the proxy variables have both forms.
+    /// The variables of the system and of the programs that load code by a variable. Those of an
+    /// agent come from its definition, where the key is stored and where a run starts. Compared without regard to case, since the proxy variables have both forms.
     static func isReserved(_ variable: String) -> Bool {
         let name = variable.uppercased()
         return reserved.contains(name) || reservedPrefixes.contains(where: name.hasPrefix)
@@ -67,10 +69,10 @@ public struct KeyUse: Sendable, Equatable {
         "IFS", "ENV", "BASH_ENV", "EDITOR", "VISUAL", "PAGER", "DISPLAY", "HOSTNAME",
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_OPTIONS",
         "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "PROMPT_COMMAND",
-        "DOCKER_HOST", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+        "DOCKER_HOST",
     ]
     private static let reservedPrefixes = [
         "LC_", "LD_", "DYLD_", "GIT_", "SSH_", "SSL_", "XDG_", "PYTHON", "PERL5", "RUBY",
-        "AVIARY_", "AV_", "ANTHROPIC_", "CLAUDE", "CODEX_",
+        "AVIARY_", "AV_",
     ]
 }
