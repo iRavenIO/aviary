@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/iRavenIO/aviary/go/keeper/archive"
+	"github.com/iRavenIO/aviary/go/files/archive"
 	"github.com/iRavenIO/aviary/go/keeper/files"
 	"github.com/iRavenIO/aviary/go/link"
 	"github.com/iRavenIO/aviary/go/run"

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/iRavenIO/aviary/go/files/patch"
 	"github.com/iRavenIO/aviary/go/link"
 )
 
@@ -71,12 +72,6 @@ func writeNew(path string, r io.Reader) error {
 	return errors.Join(err, f.Close())
 }
 
-// change is one path that differs. was or now has no Kind when it is not there.
-type change struct {
-	was, now         link.Entry
-	wasFile, nowFile string // the content, when it is a file
-}
-
 // Result answers m on out with what differs between b and the files that a Get WithoutGit gives now, from in. It
 // gives up when ctx ends.
 func (b *Base) Result(ctx context.Context, m link.Result, in io.Reader, out io.Writer) error {
@@ -99,7 +94,7 @@ func (b *Base) Result(ctx context.Context, m link.Result, in io.Reader, out io.W
 	content := map[string]string{}
 	if m.Form == link.PatchForm {
 		file := filepath.Join(work, "patch")
-		size, err := writePatch(ctx, file, changes, most, gitHash(b.SHA256))
+		size, err := patch.Write(ctx, file, changes, most, patch.Hash(b.SHA256))
 		if err != nil {
 			return err
 		}
@@ -112,14 +107,14 @@ func (b *Base) Result(ctx context.Context, m link.Result, in io.Reader, out io.W
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			e := c.now
+			e := c.Now
 			if e.Kind == "" {
-				e = link.Entry{Path: c.was.Path, Kind: link.DeletedEntry}
+				e = link.Entry{Path: c.Was.Path, Kind: link.DeletedEntry}
 			}
 			if err := answer.Add(e); err != nil {
 				return err
 			}
-			content[e.Path] = c.nowFile
+			content[e.Path] = c.NowFile
 		}
 	}
 	for _, n := range notes {
@@ -132,16 +127,13 @@ func (b *Base) Result(ctx context.Context, m link.Result, in io.Reader, out io.W
 
 // nameable leaves out what the other side could not take, and names it in the notes: paths that git refuses, and
 // in the changes a path that differs from another in case only, since on most Macs both are one file.
-func nameable(changes []change, notes []link.Note, form string) ([]change, []link.Note) {
+func nameable(changes []patch.Change, notes []link.Note, form string) ([]patch.Change, []link.Note) {
 	kept := changes[:0]
 	names := link.CaseNames{}
 	for _, c := range changes {
-		path := c.now.Path
-		if path == "" {
-			path = c.was.Path
-		}
+		path := c.Path()
 		switch {
-		case link.GitRefuses(path, c.was.Kind == link.LinkEntry || c.now.Kind == link.LinkEntry):
+		case link.GitRefuses(path, c.Was.Kind == link.LinkEntry || c.Now.Kind == link.LinkEntry):
 			notes = append(notes, link.NewNote(path, "git refuses this name"))
 		case form == link.ChangesForm && names.Clash(path):
 			notes = append(notes, link.NewNote(path, "another path differs from it in case only"))
@@ -152,7 +144,7 @@ func nameable(changes []change, notes []link.Note, form string) ([]change, []lin
 	return kept, notes
 }
 
-func (b *Base) compare(in io.Reader, work string, most int64) (all []change, notes []link.Note, err error) {
+func (b *Base) compare(in io.Reader, work string, most int64) (all []patch.Change, notes []link.Note, err error) {
 	left := most
 	now := map[string]int{} // the place in all, or -1 for a path that is as it was
 	err = link.ReadFiles(in, link.GuestSide, 0, func(t *link.Tree) error {
@@ -167,9 +159,9 @@ func (b *Base) compare(in io.Reader, work string, most int64) (all []change, not
 			// The content of a file is not known yet, so a file is always in at first.
 			if e.Kind == link.FileEntry || was.entry != e {
 				now[e.Path] = len(all)
-				c := change{was: was.entry, now: e}
+				c := patch.Change{Was: was.entry, Now: e}
 				if was.entry.Kind == link.FileEntry {
-					c.wasFile = filepath.Join(b.dir, was.number)
+					c.WasFile = filepath.Join(b.dir, was.number)
 				}
 				all = append(all, c)
 			}
@@ -178,22 +170,22 @@ func (b *Base) compare(in io.Reader, work string, most int64) (all []change, not
 			if _, there := now[e.Path]; there || underNote(e.Path, unknown) {
 				continue
 			}
-			c := change{was: e}
+			c := patch.Change{Was: e}
 			if e.Kind == link.FileEntry {
-				c.wasFile = filepath.Join(b.dir, b.was[e.Path].number)
+				c.WasFile = filepath.Join(b.dir, b.was[e.Path].number)
 			}
 			all = append(all, c)
 		}
 		return nil
 	}, func(e link.Entry, r io.Reader) error {
 		c := &all[now[e.Path]]
-		if c.wasFile != "" && c.was.Size == e.Size {
-			same, rest, err := sameStart(c.wasFile, r)
+		if c.WasFile != "" && c.Was.Size == e.Size {
+			same, rest, err := sameStart(c.WasFile, r)
 			if err != nil {
 				return err
 			}
 			if same {
-				c.nowFile = c.wasFile
+				c.NowFile = c.WasFile
 				return nil
 			}
 			defer func() { _ = rest.Close() }()
@@ -202,15 +194,15 @@ func (b *Base) compare(in io.Reader, work string, most int64) (all []change, not
 		if left -= e.Size; left < 0 {
 			return link.ErrTooLarge
 		}
-		c.nowFile = filepath.Join(work, strconv.Itoa(now[e.Path]))
-		return writeNew(c.nowFile, r)
+		c.NowFile = filepath.Join(work, strconv.Itoa(now[e.Path]))
+		return writeNew(c.NowFile, r)
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	kept := all[:0]
 	for _, c := range all {
-		if c.now.Kind == link.FileEntry && c.was == c.now && c.nowFile == c.wasFile {
+		if c.Now.Kind == link.FileEntry && c.Was == c.Now && c.NowFile == c.WasFile {
 			continue
 		}
 		kept = append(kept, c)

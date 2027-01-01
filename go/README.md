@@ -18,6 +18,7 @@ the product do not live here: the network gateway is in [`gateway/`](../gateway/
 | [`link/`](link/README.md) | The connection between a run's guest program and its keeper |
 | [`record/`](record/README.md) | Reads, writes and checks the records of an Aviary log, with the program `aviary-verify` |
 | [`recordsqlite/`](recordsqlite/README.md) | Keeps such a log in one SQLite file, with a program that measures a disk |
+| [`files/`](files/README.md) | Reads hostile archives, writes them, and writes a patch that `git apply` takes |
 | [`run/`](run/README.md) | A run on a cluster: the types of the run API, its states, and the driver of one command |
 | [`keeper/`](keeper/README.md) | The program of the keeper pod: joins the driver, the link and the helpers of the gateway |
 | [`together/`](together/README.md) | Tests only: the programs of a run on a cluster as processes, together |
@@ -32,6 +33,18 @@ outside the `go.work` of the repository, so set `GOWORK=off` for work here.
 cd go/record && GOWORK=off go doc -all .
 ```
 
+### In another project
+
+```sh
+go get github.com/iRavenIO/aviary/go/record@latest
+```
+
+Every module but `together` is for others. All are v0: a new minor version may change what a program uses. `policy`
+and `record` also follow contracts that other languages keep: [the policy contract](../docs/policy-contract.md) and
+[the record contract](../docs/record-contract.md).
+
+Until the next tags only `go/record` and `go/policy` can be fetched, each as v0.1.0.
+
 ## Depends on / used by
 
 - `GO_ALONE` in the [`Makefile`](../Makefile) lists the modules. `make build-go`, `make test-go` and
@@ -42,12 +55,16 @@ cd go/record && GOWORK=off go doc -all .
 
 - A module path is `github.com/iRavenIO/aviary/go/<name>`: the place where others fetch it from.
 - A module names the Go version it needs in its own `go.mod`. It never raises the one of the product.
-- A module gets its own tag, `go/<name>/vN.N.N`, because Go looks for that form.
+- A module gets its own tag, `go/<name>/vN.N.N`, because Go looks for that form. So does `gateway/vN.N.N`, which the
+  keeper needs. All of them get one version: [`scripts/go-tags.sh`](../scripts/README.md) writes it into each `go.mod`
+  and prints the tags. They all name one commit and are pushed together.
+- The tag of a module starts no release of the app. That needs a tag of three numbers with nothing before them.
 
 ## Tests
 
 ```sh
 make test-go
+scripts/test-go-tags.sh # each module in an empty project outside the repository, from a copy with tags
 ```
 
 ## Not finished

@@ -78,7 +78,7 @@ AVIARY_WRITE_KEPT_LOG=1 go test -run TestTheKeptLog .   # writes testdata/whole-
 
 ## Not finished
 
-- Others cannot fetch the module yet: `go.mod` takes `go/record` from the tree until that has a tag.
+- Others cannot fetch the module before it has its first tag.
 - The file is not encrypted. The reserve for a full disk and the backup are in [`go/core`](../core/README.md).
 - A deleted record is written over with zeros in the file. Its bytes stay in the write-ahead log until SQLite
   writes over that part.

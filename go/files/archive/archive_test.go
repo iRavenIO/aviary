@@ -137,6 +137,57 @@ func TestAHostileArchive(t *testing.T) {
 	}
 }
 
+func TestWhyAnArchiveIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		b    []byte
+		want error
+	}{
+		"a path out":     {pack(t, file("../a", "x")), ErrPath},
+		"a link out":     {pack(t, other(tar.TypeSymlink, "l", "/etc")), ErrLink},
+		"a hard link":    {pack(t, file("a", "x"), other(tar.TypeLink, "b", "a")), ErrHardLink},
+		"a device":       {pack(t, other(tar.TypeBlock, "sda", "")), ErrKind},
+		"a path twice":   {pack(t, file("a", "x"), file("a", "y")), ErrTwice},
+		"two cases":      {pack(t, file("A", "x"), file("a", "x")), ErrCase},
+		"no gzip":        {[]byte("hello"), ErrUnread},
+		"too many bytes": {pack(t, file("a", strings.Repeat("x", 1001))), ErrTooLarge},
+	} {
+		if _, _, err := unpack(t, c.b, small()); !errors.Is(err, c.want) || errors.Is(err, ErrArchive) == errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestATarWithoutGzip(t *testing.T) {
+	r, err := gzip.NewReader(bytes.NewReader(pack(t, file("a", "one"), other(tar.TypeDir, "d/", ""), file("d/b", strings.Repeat("\x00", 512)))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(b []byte) (*link.Tree, error) {
+		s, err := NewSpool(t.TempDir(), 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = s.Close() }()
+		return UnpackTar(context.Background(), bytes.NewReader(b), s, small())
+	}
+	if tree, err := open(plain); err != nil || len(tree.Entries) != 3 {
+		t.Errorf("%v, %v", tree, err)
+	}
+	// Cut anywhere, also between two entries or inside the mark at the end.
+	for n := range len(plain) {
+		if tree, err := open(plain[:n]); !errors.Is(err, ErrUnreadTar) || tree != nil {
+			t.Fatalf("cut after %d of %d bytes: %v", n, len(plain), err)
+		}
+	}
+	if _, err := open([]byte(strings.Repeat("hello", 1000))); !errors.Is(err, ErrUnreadTar) {
+		t.Errorf("no tar: %v", err)
+	}
+}
+
 func TestTheLimitsOfAnArchive(t *testing.T) {
 	var many []item
 	for i := range 21 {

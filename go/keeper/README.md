@@ -34,7 +34,6 @@ other:
 | `sender.go` | Gives the records and the files to the core, in order, and learns from it when the run must stop |
 | `successor.go` | A keeper that comes after a lost one: it starts nothing, fetches the files and writes the end of the run |
 | `file.go` | The file that tells the keeper its run |
-| [`archive/`](archive/README.md) | Unpacks an upload safely, and packs the changed files and the outputs |
 | [`files/`](files/README.md) | Asks the guest for files in and out, a clone, the base and the result |
 | [`tunnel/`](tunnel/README.md) | Carries the packets between the machine's tunnel stream and `av-netstack` |
 | [`cmd/aviary-keeper`](cmd/aviary-keeper/README.md) | The program |

@@ -20,6 +20,7 @@ RUN for i in "$BASE_IMAGE" "$GO_IMAGE"; do \
     done
 # The module and each module that its go.mod replaces, at their places in the repository.
 COPY guest/linux /src/guest/linux
+COPY go/files /src/go/files
 COPY go/link /src/go/link
 WORKDIR /src/guest/linux
 RUN CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" GOWORK=off GOFLAGS=-mod=readonly \

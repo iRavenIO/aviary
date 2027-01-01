@@ -1,6 +1,5 @@
-//go:build unix
-
-package podfiles
+// Package patch writes what differs between two trees of files in the form that "git apply" takes, without running git.
+package patch
 
 import (
 	"bufio"
@@ -42,7 +41,22 @@ type patcher struct {
 	hash func() hash.Hash
 }
 
-func gitHash(wide bool) func() hash.Hash {
+// Change is one path that differs. Was or Now has no Kind when it is not there.
+type Change struct {
+	Was, Now         link.Entry
+	WasFile, NowFile string // where the content lies, when it is a file
+}
+
+// Path is the path that differs.
+func (c Change) Path() string {
+	if c.Now.Path == "" {
+		return c.Was.Path
+	}
+	return c.Now.Path
+}
+
+// Hash gives the hash by which a repository names its files: SHA-256 when wide, or else SHA-1.
+func Hash(wide bool) func() hash.Hash {
 	if wide {
 		return sha256.New
 	}
@@ -66,7 +80,10 @@ func (l *limited) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func writePatch(ctx context.Context, file string, changes []change, most int64, hash func() hash.Hash) (int64, error) {
+// Write makes the new file with the patch of the changes and gives its size. It ends with [link.ErrTooLarge] at more than
+// most bytes, and when ctx ends. The caller leaves out what git takes in no patch (see [link.GitRefuses]), since one such
+// path makes the whole patch useless.
+func Write(ctx context.Context, file string, changes []Change, most int64, hash func() hash.Hash) (int64, error) {
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return 0, err
@@ -80,11 +97,8 @@ func writePatch(ctx context.Context, file string, changes []change, most int64, 
 			if err = errors.Join(err, ctx.Err()); err != nil {
 				break
 			}
-			was, now := side(c.was, c.wasFile), side(c.now, c.nowFile)
-			path := c.now.Path
-			if path == "" {
-				path = c.was.Path
-			}
+			was, now := side(c.Was, c.WasFile), side(c.Now, c.NowFile)
+			path := c.Path()
 			if was.mode != "" && now.mode != "" && (was.mode == linkMode) != (now.mode == linkMode) {
 				// Another kind of thing is there: the old one goes, and the new one comes.
 				err = errors.Join(err, p.one(gone, path, was, part{}), p.one(gone, path, part{}, now))

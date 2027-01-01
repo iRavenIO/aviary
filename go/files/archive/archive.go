@@ -1,6 +1,6 @@
 // Package archive turns the archives of the run API into files for the machine, and files of the machine into such
-// archives. An archive is a tar in gzip. The one that comes in is from a caller and hostile; so is everything that
-// comes out of the machine.
+// archives. An archive is a tar in gzip, and a tar alone can be read too. The one that comes in is from a caller and
+// hostile; so is everything that comes out of the machine.
 package archive
 
 import (
@@ -22,6 +22,18 @@ var (
 	ErrArchive = errors.New("the archive is refused")
 	// ErrTooLarge says that there is more than the limit.
 	ErrTooLarge = errors.New("the files are larger than the limit")
+)
+
+// Why an archive is refused. Each of them is an ErrArchive too.
+var (
+	ErrPath      = refused("a name that is absolute, leads out, is too long or too deep")
+	ErrLink      = refused("a link that can lead out")
+	ErrHardLink  = refused("a hard link")
+	ErrKind      = refused("something that is no file, folder or link")
+	ErrTwice     = refused("a path that comes twice, or one below a file or a link")
+	ErrCase      = refused("two paths that differ in case only")
+	ErrUnread    = refused("it cannot be read as a tar in gzip")
+	ErrUnreadTar = refused("it cannot be read as a tar")
 )
 
 func refused(why string) error { return fmt.Errorf("%w: %s", ErrArchive, why) }
@@ -92,26 +104,41 @@ func DefaultMost() Most {
 	return Most{Bytes: link.MaxFileBytes, Entries: link.MaxFileEntries - 1, Names: link.MaxFileNames}
 }
 
-// Unpack reads an archive into the spool and gives its list. The list holds regular files, folders, and links that
+// Unpack reads a tar in gzip into the spool and gives its list. The list holds regular files, folders, and links that
 // stay inside; an archive with anything else is refused as a whole. The list keeps the limits of package link: a path
 // of 4096 bytes, 255 in a part, 128 parts. Every limit is counted while it unpacks, also for what the headers take.
 func Unpack(ctx context.Context, r io.Reader, to *Spool, most Most) (*link.Tree, error) {
 	zipped, err := gzip.NewReader(during{ctx, r})
 	if err != nil {
-		return nil, unread(ctx, err)
+		return nil, unread(ctx, err, ErrUnread)
 	}
+	return take(ctx, zipped, to, most, 0, ErrUnread)
+}
+
+// UnpackTar is Unpack for a tar without gzip. It has no check sum, so it must have the mark at its end, or nobody could
+// see that it was cut between two entries.
+func UnpackTar(ctx context.Context, r io.Reader, to *Spool, most Most) (*link.Tree, error) {
+	return take(ctx, during{ctx, r}, to, most, 1024, ErrUnreadTar)
+}
+
+// take answers with broken when r cannot be read, or has fewer than mark bytes behind its last entry.
+func take(ctx context.Context, r io.Reader, to *Spool, most Most, mark int64, broken error) (*link.Tree, error) {
 	// Each entry has a header of 512 bytes, fills its last block, and can have a second header for a long name.
-	plain := &atMost{r: zipped, left: most.Bytes + int64(most.Entries+20)*2048 + 2*most.Names}
+	plain := &atMost{r: r, left: most.Bytes + int64(most.Entries+20)*2048 + 2*most.Names}
 	in := tar.NewReader(plain)
 	var folders, others []link.Entry
 	var names int64
 	for n := 0; ; n++ {
+		before := plain.left
 		h, err := in.Next()
 		if errors.Is(err, io.EOF) {
+			if before-plain.left < mark {
+				return nil, broken
+			}
 			break
 		}
 		if err != nil {
-			return nil, unread(ctx, err)
+			return nil, unread(ctx, err, broken)
 		}
 		names += int64(len(h.Name) + len(h.Linkname))
 		if n >= most.Entries || names > most.Names {
@@ -125,7 +152,7 @@ func Unpack(ctx context.Context, r io.Reader, to *Spool, most Most) (*link.Tree,
 			continue // the folder itself
 		}
 		if !link.ValidPath(path) {
-			return nil, refused("a name that is absolute, leads out, is too long or too deep")
+			return nil, ErrPath
 		}
 		e := link.Entry{Path: path}
 		switch h.Typeflag {
@@ -135,27 +162,27 @@ func Unpack(ctx context.Context, r io.Reader, to *Spool, most Most) (*link.Tree,
 			}
 			e.Kind, e.Executable = link.FileEntry, h.Mode&0o100 != 0
 			if e.Size, err = to.Add(path, in); err != nil {
-				return nil, unread(ctx, err)
+				return nil, unread(ctx, err, broken)
 			}
 		case tar.TypeSymlink:
 			e.Kind, e.Target = link.LinkEntry, h.Linkname
 			if !link.ValidTarget(path, h.Linkname) {
-				return nil, refused("a link that can lead out")
+				return nil, ErrLink
 			}
 		case tar.TypeDir:
 			e.Kind = link.FolderEntry
 			folders = append(folders, e)
 			continue
 		case tar.TypeLink:
-			return nil, refused("a hard link")
+			return nil, ErrHardLink
 		default:
-			return nil, refused("something that is no file, folder or link")
+			return nil, ErrKind
 		}
 		others = append(others, e)
 	}
 	// Up to the end, so that the check sum of the whole archive was compared.
 	if _, err := io.Copy(io.Discard, plain); err != nil {
-		return nil, unread(ctx, err)
+		return nil, unread(ctx, err, broken)
 	}
 	return list(folders, others, most.Bytes)
 }
@@ -168,10 +195,10 @@ func list(folders, others []link.Entry, bytes int64) (*link.Tree, error) {
 		if err := t.Add(e); errors.Is(err, link.ErrTooLarge) {
 			return ErrTooLarge
 		} else if err != nil {
-			return refused("a path that comes twice, or one below a file or a link")
+			return ErrTwice
 		}
 		if names.Clash(e.Path) {
-			return refused("two paths that differ in case only")
+			return ErrCase
 		}
 		return nil
 	}
@@ -198,8 +225,8 @@ func list(folders, others []link.Entry, bytes int64) (*link.Tree, error) {
 	return t, nil
 }
 
-// unread says why reading ended: the caller gave up, a limit, or the archive itself.
-func unread(ctx context.Context, err error) error {
+// unread says why reading ended: the caller gave up, a limit, or the archive itself, which is broken.
+func unread(ctx context.Context, err, broken error) error {
 	var disk *os.PathError
 	switch {
 	case ctx.Err() != nil:
@@ -207,7 +234,7 @@ func unread(ctx context.Context, err error) error {
 	case errors.Is(err, ErrTooLarge), errors.Is(err, ErrArchive), errors.As(err, &disk):
 		return err
 	}
-	return refused("it cannot be read as a tar in gzip")
+	return broken
 }
 
 type during struct {
