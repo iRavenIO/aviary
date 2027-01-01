@@ -52,20 +52,19 @@ private struct SignInTerminalScreen: NSViewRepresentable {
 
     /// The columns the pseudo terminal never goes under.
     static let minimumColumns = 200
-    static let font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
 
-    /// The width of 200 columns plus the room of the view's scroller.
+    /// The width of 200 columns plus the room of the view's scroller, on a screen of any scale.
     static var minimumWidth: CGFloat {
-        let cell = ("M" as NSString).size(withAttributes: [.font: font]).width
+        let cell = (PixelTerminalView.cellWidth(TerminalLook.font) * 2).rounded(.up) / 2
         return (cell * CGFloat(minimumColumns)).rounded(.up) + 24
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, way: way) }
 
     func makeNSView(context: Context) -> TerminalView {
-        let view = TerminalView(frame: .zero)
+        let view = PixelTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
-        view.font = Self.font
+        view.setCellFont(TerminalLook.font)
         TerminalLook.apply(to: view)
         model.onOutput = { [weak view] data in
             view?.feed(byteArray: [UInt8](data)[...])

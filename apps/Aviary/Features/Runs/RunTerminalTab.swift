@@ -438,7 +438,7 @@ private struct TerminalScreen: NSViewRepresentable {
     func makeNSView(context: Context) -> FileTerminalView {
         let view = FileTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
-        view.font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
+        view.setCellFont(TerminalLook.font)
         TerminalLook.apply(to: view)
         setPaste(on: view)
         // The guest's OSC 52 sets reach the Mac's clipboard only through this view's gate.
@@ -575,7 +575,7 @@ private struct TerminalScreen: NSViewRepresentable {
 ///
 /// SwiftTerm's mouse, key and wheel handlers cannot be overridden outside its module, so the view
 /// watches those events with a local monitor while it is in a window, before SwiftTerm gets them.
-final class FileTerminalView: TerminalView {
+final class FileTerminalView: PixelTerminalView {
     var onPaste: ((NSPasteboard) -> Bool)?
     /// Takes a drag that ended on the view; nil when the view takes no drags.
     var onDrop: ((NSPasteboard) -> Bool)? {
@@ -803,6 +803,7 @@ final class FileTerminalView: TerminalView {
     static let ground = SwiftUI.Color(nsColor: color("field"))
     /// The size of the terminals' monospaced font, the agent's and the shells' alike.
     static let fontSize: CGFloat = Tokens.textStyle("mono").size
+    static let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
     /// How strong the selection lies on the ground.
     static let selectionStrength: CGFloat = 0.4
 
