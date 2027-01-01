@@ -44,6 +44,17 @@ public enum AccountPolicyFetch: Equatable, Sendable {
     case notSignedIn
 }
 
+/// When the server was last asked for the policy, and why that failed.
+public struct AccountPolicyAsked: Equatable, Sendable {
+    public let at: EpochMicroseconds
+    public let failure: ServerFetchFailure?
+
+    public init(at: EpochMicroseconds, failure: ServerFetchFailure?) {
+        self.at = at
+        self.failure = failure
+    }
+}
+
 /// A problem in words for a person.
 public struct AccountError: Error, Equatable, Sendable {
     public let message: String
@@ -63,21 +74,28 @@ public enum DaemonCall {
     public static func kept(
         within limit: Duration = limit, _ call: @escaping @Sendable () async throws -> Bool
     ) async -> Bool {
-        let waiting = OSAllocatedUnfairLock<CheckedContinuation<Bool, Never>?>(initialState: nil)
-        let finish: @Sendable (Bool) -> Void = { kept in
+        await answer(within: limit, call) ?? false
+    }
+
+    /// Nil on every error and when no answer comes in time.
+    public static func answer<T: Sendable>(
+        within limit: Duration = limit, _ call: @escaping @Sendable () async throws -> T
+    ) async -> T? {
+        let waiting = OSAllocatedUnfairLock<CheckedContinuation<T?, Never>?>(initialState: nil)
+        let finish: @Sendable (T?) -> Void = { answer in
             let next = waiting.withLock { waiting in
                 defer { waiting = nil }
                 return waiting
             }
-            next?.resume(returning: kept)
+            next?.resume(returning: answer)
         }
         return await withCheckedContinuation { continuation in
             waiting.withLock { $0 = continuation }
-            let asked = Task { finish((try? await call()) ?? false) }
+            let asked = Task { finish(try? await call()) }
             Task {
                 try? await Task.sleep(for: limit)
                 asked.cancel()
-                finish(false)
+                finish(nil)
             }
         }
     }
@@ -104,6 +122,10 @@ public protocol AccountSession: Sendable {
     func signOut() async throws
     func deleteAccount(password: String?) async throws
     func fetchPolicy() async -> AccountPolicyFetch
+    /// Nil when nobody is signed in, or the server was not asked yet.
+    func policyAsked() async -> AccountPolicyAsked?
+    /// The Mac woke.
+    func wake() async
 }
 
 /// The server in force, as the daemon tells it.
@@ -297,11 +319,15 @@ public enum AccountText {
 
     /// The policy in force, one line for each fact.
     public static func policy(
-        _ reply: ServerPolicyReply, closes: Int = 0, time: (EpochMicroseconds) -> String
+        _ reply: ServerPolicyReply, closes: Int = 0, asked: EpochMicroseconds? = nil,
+        time: (EpochMicroseconds) -> String
     ) -> [String] {
         var lines: [String] = []
         if let id = reply.id, let version = reply.version {
             lines.append("Policy \(id), version \(version)")
+            if let server = reply.server {
+                lines.append("From \(EventRows.safe(server, limit: mostServerText))")
+            }
             if closes > 0 {
                 lines.append(closes == 1 ? "It closes 1 setting." : "It closes \(closes) settings.")
             }
@@ -320,7 +346,9 @@ public enum AccountText {
         if let refusal = reply.refusal {
             lines.append(EventRows.safe(refusal, limit: mostOwnText))
         }
-        return lines.isEmpty ? ["No policy from a server."] : lines
+        if lines.isEmpty { lines = ["No policy from a server."] }
+        if let asked { lines.append("Last asked \(time(asked))") }
+        return lines
     }
 }
 
@@ -356,6 +384,8 @@ public enum AccountText {
     /// Signed out because the server changed.
     public private(set) var serverChanged = false
     public private(set) var policyProblem: String?
+    /// When the server was last asked for its policy.
+    public private(set) var policyAskedAt: EpochMicroseconds?
     public private(set) var errorText: String?
     public private(set) var note: String?
     /// Set by the notice where a run is started: the window shows Settings, Account.
@@ -405,6 +435,7 @@ public enum AccountText {
         errorText = nil
         note = nil
         policyProblem = nil
+        policyAskedAt = nil
         do {
             let answer = try await client.serverPolicy()
             reply = answer
@@ -465,7 +496,8 @@ public enum AccountText {
             if server?.clientID == nil {
                 phase = .serverNotReady
             } else if let name {
-                await signedIn(name)
+                // The account asks by itself, a moment later.
+                await signedIn(name, fetch: false)
             } else {
                 await showSignedOut()
             }
@@ -492,6 +524,8 @@ public enum AccountText {
 
     private func showSignedOut() async {
         guard let session else { return }
+        policyProblem = nil
+        policyAskedAt = nil
         do {
             let offer = try await session.offer()
             methods = offer.methods
@@ -502,14 +536,14 @@ public enum AccountText {
         }
     }
 
-    private func signedIn(_ name: String) async {
+    private func signedIn(_ name: String, fetch: Bool = true) async {
         phase = .signedIn(name: name)
         serverChanged = false
         if let server {
             defaults.set(server.address, forKey: Self.addressKey)
             defaults.set(server.clientID, forKey: Self.clientKey)
         }
-        await refreshPolicy()
+        if fetch { await refreshPolicy() } else { await policyChanged() }
     }
 
     /// Fetches the policy and reads what the daemon made of it.
@@ -518,7 +552,7 @@ public enum AccountText {
         switch await session.fetchPolicy() {
         case .handed: policyProblem = nil
         case .failed(let reason):
-            policyProblem = "\(AccountText.policyUnreachable) \(AccountText.failure(reason))"
+            policyProblem = Self.problem(reason)
         case .notSignedIn:
             // The session ended at the server: the package has told the daemon.
             forgetKept()
@@ -529,6 +563,10 @@ public enum AccountText {
 
     /// Reads the daemon's answer again; the app's receiver calls it after it handed a document.
     public func policyChanged() async {
+        if case .signedIn = phase, let asked = await session?.policyAsked() {
+            policyAskedAt = asked.at
+            policyProblem = asked.failure.map(Self.problem)
+        }
         if let answer = try? await client.serverPolicy() {
             reply = answer
             if let seen, !loading {
@@ -544,6 +582,15 @@ public enum AccountText {
             }
         }
         await onPolicyChange?()
+    }
+
+    /// The Mac woke: the account asks the server again soon.
+    public func wake() async {
+        await session?.wake()
+    }
+
+    private static func problem(_ reason: ServerFetchFailure) -> String {
+        "\(AccountText.policyUnreachable) \(AccountText.failure(reason))"
     }
 
     /// A session that ended by itself shows as signed out.

@@ -169,7 +169,6 @@ struct AccountSection: View {
         note(name.isEmpty ? "Signed in." : "Signed in as \(name).", tone: Color.av.textPrimary)
         if let problem = model.policyProblem {
             note(problem, tone: Color.av.degraded)
-            button("Fetch again") { Task { await model.refreshPolicy() } }
         }
         if model.confirmingDelete {
             note(AccountText.deleteWarning, tone: Color.av.textPrimary)
@@ -241,11 +240,17 @@ struct AccountSection: View {
         SectionCard("Policy") {
             stack {
                 ForEach(
-                    AccountText.policy(reply, closes: reply.id.map(closed.count(policy:)) ?? 0) {
+                    AccountText.policy(
+                        reply, closes: reply.id.map(closed.count(policy:)) ?? 0,
+                        asked: model.policyAskedAt
+                    ) {
                         Formatting.timestamp($0)
                     }, id: \.self
                 ) { line in
                     note(line, tone: Color.av.textPrimary)
+                }
+                if case .signedIn = model.phase {
+                    button("Check now") { Task { await model.refreshPolicy() } }
                 }
             }
         }

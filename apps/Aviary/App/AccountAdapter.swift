@@ -33,6 +33,18 @@ private struct DaemonReceiver: PolicyReceiver {
         await kept { try await client.forgetServerPolicy() }
     }
 
+    func held() async -> PolicyHeld {
+        let reply = await DaemonCall.answer { try await client.serverPolicy() }
+        guard let reply else { return .none }
+        if reply.unreadable { return .unreadable }
+        return reply.id == nil ? .none : .document
+    }
+
+    func unchanged() async {
+        // Not awaited, as in `kept`.
+        Task { await changed() }
+    }
+
     private static func micro(_ date: Date) -> EpochMicroseconds {
         EpochMicroseconds(date.timeIntervalSince1970 * 1_000_000)
     }
@@ -167,4 +179,13 @@ struct AccountAdapter: AccountSession {
         case .notSignedIn: .notSignedIn
         }
     }
+
+    func policyAsked() async -> AccountPolicyAsked? {
+        guard let asked = await account.policyAsked() else { return nil }
+        return AccountPolicyAsked(
+            at: EpochMicroseconds(asked.at.timeIntervalSince1970 * 1_000_000),
+            failure: asked.failure.flatMap { ServerFetchFailure(rawValue: $0.rawValue) })
+    }
+
+    func wake() async { await account.wake() }
 }
