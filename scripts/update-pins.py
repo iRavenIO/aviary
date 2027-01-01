@@ -7,6 +7,8 @@ newest version of each download, checks it as its publisher allows, and writes t
   scripts/update-pins.py --check   compare only; exit 1 when something is out of date
   scripts/update-pins.py           write the new values (needs gpg, and go for pins.json)
 
+GITHUB_TOKEN, when set, goes with the questions to api.github.com and nowhere else.
+
 What is checked before a value is written:
   Ubuntu       the image is listed in the release folder; the app checks Ubuntu's signature
                at every build
@@ -24,12 +26,14 @@ import gzip
 import hashlib
 import http.client
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -59,18 +63,39 @@ def fail(message):
     raise SystemExit(f"update-pins: {message}")
 
 
+def refused(url, error):
+    if error.code in (403, 429):
+        error.close()
+        fail(f"{urllib.parse.urlsplit(url).netloc} refused the question ({error.code}); try again later, "
+             "or set AVIARY_OLD_PINS=1 to release without this check")
+
+
+def authorize(request):
+    """The token of GitHub, for its API only. Unredirected: urllib does not take it to where a redirect leads."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    address = urllib.parse.urlsplit(request.full_url)
+    if not token or (address.scheme, address.netloc) != ("https", "api.github.com"):
+        return
+    # http.client would print a value that it refuses.
+    if not re.fullmatch(r"[!-~]+", token):
+        fail("GITHUB_TOKEN holds characters that no token has")
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+
+
 def get(url, seconds=60, tries=4):
     """A small file. A connection that breaks is tried again; an answer of the publisher is not.
 
     It is asked for compressed: a server may close a slow connection before a long answer ends."""
     headers = {"User-Agent": "update-pins", "Accept-Encoding": "gzip"}
     request = urllib.request.Request(url, headers=headers)
+    authorize(request)
     for left in reversed(range(tries)):
         try:
             with urllib.request.urlopen(request, timeout=seconds) as answer:
                 data = answer.read()
                 return gzip.decompress(data) if answer.headers.get("Content-Encoding") == "gzip" else data
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as error:
+            refused(url, error)
             raise
         except (OSError, http.client.HTTPException):
             if not left:
@@ -87,11 +112,15 @@ def digest_of(url, kind="sha256"):
     digest, size = hashlib.new(kind), 0
     extra = hashlib.sha256()
     request = urllib.request.Request(url, headers={"User-Agent": "update-pins"})
-    with urllib.request.urlopen(request, timeout=60) as answer:
-        while block := answer.read(1 << 20):
-            digest.update(block)
-            extra.update(block)
-            size += len(block)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            while block := answer.read(1 << 20):
+                digest.update(block)
+                extra.update(block)
+                size += len(block)
+    except urllib.error.HTTPError as error:
+        refused(url, error)
+        raise
     return digest.digest(), extra.hexdigest(), size
 
 
