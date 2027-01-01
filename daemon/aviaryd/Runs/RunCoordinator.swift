@@ -1234,6 +1234,7 @@ public actor RunCoordinator {
         if let reason = end.failureReason {
             try? await parts.records.setFailure(id, reason: reason)
         }
+        if let reason = end.reason { try? await parts.records.setEndReason(id, reason) }
         do {
             try await parts.records.moveToEnd(
                 id, end.state, endedAt: end.endedAt, task: end.task, actor: end.actor)
@@ -1987,6 +1988,15 @@ public actor RunCoordinator {
             agentCredentials: s.launch.credentials)
         plan.mcpCredentials = RunMcpCredentials(s.hostMcp.credentials)
         plan.fold = s.config.agentFold
+        plan.keyScope = RunKeyScope(
+            project: s.project.id, policy: s.config.policy?.document,
+            variables: Set(s.launch.defaultEnvironment.keys).union(s.launch.environment.keys))
+        let document = s.config.policy?.document
+        let effective = s.config.effectiveConfig
+        plan.keyScope?.keepsKeyAnswers =
+            PolicyGate.allowsAccessKind(.key, effective: effective, under: document)
+            && PolicyGate.allowedAnswers(effective: effective, under: document)?
+                .contains(.project) ?? true
         // The secrets of the copied servers go to the gateway's plan only.
         s.hostMcp.credentials = []
         s.gatewayEnvironment = try await parts.gateways.prepare(
@@ -1999,6 +2009,7 @@ public actor RunCoordinator {
                     Task { await self?.gatewayNotice(id, notice) }
                 }))
         s.signInStart = parts.gateways.signInStart(run: id)
+        for text in s.signInStart.notes { note(s, text) }
         try check(s)
 
         // The switch is stored before the VM boots, so the run's first lifecycle
@@ -2558,7 +2569,9 @@ public actor RunCoordinator {
             UnwrittenRunEnd(
                 state: state, endedAt: ended,
                 exitCode: seenExit.map { Self.exitCode($0.code, $0.signal) },
-                failureReason: failure, task: task, actor: actor))
+                failureReason: failure, task: task, actor: actor,
+                reason: HeadlessResult.reason(
+                    result, limit: reachedLimit, stoppedBy: s.stoppedByDaemon ? nil : actor)))
 
         // The last lines of the run say where it goes on, or why it does not.
         let next =
@@ -3401,8 +3414,8 @@ public actor RunCoordinator {
 
     /// The log line of a run that would get the socket but finds no key.
     static let noSSHKeyMessage =
-        "No key is loaded in this Mac's SSH agent. Load one with `ssh-add` and start a new run "
-        + "to use Git over SSH."
+        "No SSH key can be used. Choose one in Settings, Keys, and start a new run to use Git "
+        + "over SSH."
 
     /// Whether the Mac's agent lists a key. One that fails, or does not answer within
     /// `limit`, has none; the start never waits longer.

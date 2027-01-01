@@ -52,7 +52,8 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
             slot: request.slot, label: request.label, kind: request.kind,
             header: request.header ?? "authorization", formatPrefix: "",
             hosts: request.hosts, placeholderPrefix: "avx_ph_", hasSecret: true,
-            createdAt: EpochMicroseconds(1))
+            createdAt: EpochMicroseconds(1), variable: request.variable,
+            projects: request.projects)
         lock.withLock { slots = [summary] }
         return summary
     }

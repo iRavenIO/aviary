@@ -197,6 +197,29 @@ public enum HeadlessResult {
         return clean.contains { !$0.isWhitespace } ? clean : nil
     }
 
+    /// The member of `runs.stats` with the reason of an end.
+    static let reasonMember = "endReason"
+
+    /// The reason the row of any run keeps. `stoppedBy` is nil when the daemon ended the run for
+    /// itself.
+    static func reason(_ finish: RunFinish, limit: Bool, stoppedBy: EventActor?) -> RunEndReason {
+        if limit { return .timeLimit }
+        let reason = reason(finish)
+        return reason == .stopped && (stoppedBy == nil || stoppedBy == .macSystem)
+            ? .daemonStopped : reason
+    }
+
+    /// The reason in the row of an ended run; nil for a run of an older version and for a reason
+    /// that does not fit how it ended.
+    public static func storedReason(_ run: Run) -> RunEndReason? {
+        guard run.state.isEnded, case .object(let stats)? = run.stats,
+            case .string(let text)? = stats[reasonMember],
+            let reason = RunEndReason(rawValue: text),
+            fits(reason, run.state)
+        else { return nil }
+        return reason
+    }
+
     private static func reason(_ finish: RunFinish) -> RunEndReason {
         switch finish {
         case .completed: .exited

@@ -313,6 +313,33 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
         let writes = write || !retry
         if writes { reads.forget() }
         defer { if writes { reads.forget() } }
+        do {
+            return try await Self.askAgainWhenLate(!writes) {
+                try await self.send(limit: customLimit ?? timeout, retry: retry, call)
+            }
+        } catch is CallTimedOut {
+            throw AviaryError(.internal, message: Self.timedOutText)
+        }
+    }
+
+    /// A busy service can be late once, and the next answer comes: only the second late answer in
+    /// a row is an error. A call that changes something is asked once, because the first one may
+    /// have done its work.
+    static func askAgainWhenLate<T: Sendable>(
+        _ again: Bool, _ ask: @Sendable () async throws -> T
+    ) async throws -> T {
+        do {
+            return try await ask()
+        } catch is CallTimedOut where again {
+            try Task.checkCancellation()
+            return try await ask()
+        }
+    }
+
+    private func send<T: Sendable>(
+        limit: TimeInterval, retry: Bool,
+        _ call: @escaping @Sendable (DaemonConnection) async throws -> T
+    ) async throws -> T {
         var attempt = 0
         while true {
             attempt += 1
@@ -321,7 +348,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
                 return DaemonConnection(machServiceName: serviceName, policy: policy)
             }
             do {
-                let value = try await firstOf(limit: customLimit ?? timeout) {
+                let value = try await firstOf(limit: limit) {
                     try await call(conn)
                 }
                 leases.release(conn)
@@ -330,9 +357,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
                 // Retired first, so the release closes it when this call was its last user.
                 leases.retire(conn)
                 leases.release(conn)
-                if error is CallTimedOut {
-                    throw AviaryError(.internal, message: Self.timedOutText)
-                }
+                if error is CallTimedOut { throw error }
                 if retry && reused && attempt == 1 { continue }
                 throw error
             }

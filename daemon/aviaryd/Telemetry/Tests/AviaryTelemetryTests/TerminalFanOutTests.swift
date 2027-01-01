@@ -297,8 +297,9 @@ import Testing
         a.send(bytes: [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
         #expect(await eventually { rig.fanOut.terminalCount == 0 })
         #expect(rig.events.failures.isEmpty)
-        _ = try terminal(rig)
-        #expect(rig.fanOut.terminalCount == 1)
+        // Held to the end: a guest that is released closes its terminal.
+        let next = try terminal(rig)
+        withExtendedLifetime(next) { #expect(rig.fanOut.terminalCount == 1) }
     }
 
     // The replay to a late terminal has no query, and the live output is untouched.

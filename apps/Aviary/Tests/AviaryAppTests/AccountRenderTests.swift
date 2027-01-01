@@ -53,6 +53,12 @@ private struct StandInSession: AccountSession {
     func signOut() async throws {}
     func deleteAccount(password: String?) async throws {}
     func fetchPolicy() async -> AccountPolicyFetch { policy }
+    func policyAsked() async -> AccountPolicyAsked? {
+        var failure: ServerFetchFailure?
+        if case .failed(let reason) = policy { failure = reason }
+        return AccountPolicyAsked(at: 1_790_000_000_000_000, failure: failure)
+    }
+    func wake() async {}
 }
 
 /// Draws Settings, Account in each state with stand-in values to `.build/shots/account/`, light and

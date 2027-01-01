@@ -22,19 +22,12 @@ public enum SubagentLinks {
     public static let sharedWindow = "shared window"
 
     /// One call per `Agent` row of `SubagentList`, in order.
-    public static func calls(events: [Event]) -> [SubagentCall] {
-        let rows = SubagentList.rows(events: events)
+    public static func calls(events: [Event], runActive: Bool = true) -> [SubagentCall] {
+        let rows = SubagentList.rows(events: events, runActive: runActive)
         guard !rows.isEmpty else { return [] }
-        var resultOf: [String: Int] = [:]
-        for event in events where EventRows.isToolResult(event) {
-            if let use = event.toolUseId, resultOf[use] == nil { resultOf[use] = event.id }
-        }
-        let useOf = Dictionary(
-            events.compactMap { event in event.toolUseId.map { (event.id, $0) } },
-            uniquingKeysWith: { first, _ in first })
         let requests = events.filter { $0.kind == .context && ContextLane.of($0) == .subagent }
             .map(\.id).sorted()
-        // The window of each call: ids above the call, up to its result. Each call finds its
+        // The window of each call: ids above the call, up to its end. Each call finds its
         // slice of the sorted requests by binary search, and a difference array counts how many
         // windows hold each request, so the work is linear in the output, not requests times
         // calls.
@@ -50,7 +43,7 @@ public enum SubagentLinks {
         var slices: [Range<Int>] = []
         var delta = [Int](repeating: 0, count: requests.count + 1)
         for row in rows {
-            let end = useOf[row.id].flatMap { resultOf[$0] } ?? Int.max
+            let end = row.endId ?? Int.max
             let low = firstIndex { $0 > row.id }
             let high = max(low, firstIndex { $0 >= end })
             slices.append(low..<high)

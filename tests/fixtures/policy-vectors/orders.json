@@ -77,7 +77,7 @@
 "unwritten": {
   "access.answerTimeoutSeconds": 120,
   "access.answers": ["once", "session", "project"],
-  "access.kinds": ["host", "port", "folder", "root", "ssh", "path"],
+  "access.kinds": ["host", "port", "folder", "root", "ssh", "path", "key"],
   "agents.*.enabled": true,
   "app.unlockMinutes": 5,
   "desktop.idleMinutes": 30,

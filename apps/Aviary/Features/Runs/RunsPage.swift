@@ -27,6 +27,8 @@ struct RunsPage: View {
     private let onCloseOver: () -> Void
     /// Opens or closes the run list, by its key; nil where the window has no such choice.
     private let onToggleRunList: (() -> Void)?
+    /// Opens the page Images; nil where the window has no such page.
+    private let onOpenImages: (() -> Void)?
     /// What the right panel shows, in its column and over the page: the open run's page puts its
     /// session panel here.
     @State private var rightPanel = RightPanelSlot()
@@ -43,6 +45,7 @@ struct RunsPage: View {
         rightPanelShown: Binding<Bool> = .constant(true),
         rightPanelOver: Bool = false, onCloseOver: @escaping () -> Void = {},
         onToggleRunList: (() -> Void)? = nil,
+        onOpenImages: (() -> Void)? = nil,
         traceBuilder: ((RunSummary) -> RunTracePage)? = nil
     ) {
         self.model = model
@@ -51,6 +54,7 @@ struct RunsPage: View {
         self.rightPanelOver = rightPanelOver
         self.onCloseOver = onCloseOver
         self.onToggleRunList = onToggleRunList
+        self.onOpenImages = onOpenImages
         self.now = now
         self.eventsClientOverride = eventsClient
         self.traceBuilder = traceBuilder
@@ -117,6 +121,10 @@ struct RunsPage: View {
                 onOpenAccount: {
                     model.newRunShown = false
                     model.account?.showsAccount = true
+                },
+                sshNotice: { folder in
+                    await SSHKeyModel.notice(
+                        folder: folder, client: model.changesClient as? any SSHKeyClient)
                 })
         }
         .task(id: model.newRunShown) { if model.newRunShown { await model.refreshAgentLists() } }
@@ -363,6 +371,7 @@ struct RunsPage: View {
     /// The session panel goes to the page's right panel column, not into the trace.
     private func traceContent(_ run: RunSummary) -> some View {
         traceGroup(run)
+            .environment(\.showBuild, model.isBuilding ? onOpenImages : nil)
             .environment(\.retryService) { [model] in
                 Task {
                     await model.retryService()

@@ -67,7 +67,7 @@ func (h *harness) check() {
 func (h *harness) exchange(req []byte, status int, ctype string, resp []byte, chunk int) []wire.Event {
 	h.t.Helper()
 	before := len(h.evs)
-	c := h.d.Begin(int64(len(req)), false, h.clk.tick())
+	c := h.d.Begin(int64(len(req)), "", false, h.clk.tick())
 	feed(req, chunk, func(p []byte) { c.RequestData(p, h.clk.tick()) })
 	c.RequestEnd(true, h.clk.tick())
 	c.ResponseHead(status, ctype, false, h.clk.tick())
@@ -278,12 +278,12 @@ func TestRequestLimits(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0)
 	run := func(name string, fn func(h *harness, c *Call)) {
 		h := newHarness(t)
-		c := h.d.Begin(-1, false, at)
+		c := h.d.Begin(-1, "", false, at)
 		if name == "declared" {
-			c = h.d.Begin(MaxRequestBytes+1, false, at)
+			c = h.d.Begin(MaxRequestBytes+1, "", false, at)
 		}
 		if name == "encoded" {
-			c = h.d.Begin(10, true, at)
+			c = h.d.Begin(10, "", true, at)
 		}
 		fn(h, c)
 		c.Close()
@@ -306,7 +306,7 @@ func TestRequestLimits(t *testing.T) {
 	})
 	// A gap from the tee stops the call with one gap note.
 	h := newHarness(t)
-	c := h.d.Begin(-1, false, at)
+	c := h.d.Begin(-1, "", false, at)
 	c.RequestData(body[:5], at)
 	c.Gap(true, at)
 	c.RequestData(body[5:], at)

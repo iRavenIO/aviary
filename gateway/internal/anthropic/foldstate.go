@@ -195,8 +195,8 @@ func (d *Decoder) DropFolds(v FoldView, now time.Time) {
 
 // StartFolded is Start for a request whose forwarded body was folded: the
 // decoder reads the original body and puts f on the context event.
-func (a Adapter) StartFolded(contentLength int64, encoded bool, h httpcanon.Header, f Fold, at time.Time) *Call {
-	info := infoOf(contentLength, encoded, h)
+func (a Adapter) StartFolded(contentLength int64, coding string, encoded bool, h httpcanon.Header, f Fold, at time.Time) *Call {
+	info := infoOf(contentLength, coding, encoded, h)
 	info.Fold = f
 	return a.D.Begin(info, at)
 }

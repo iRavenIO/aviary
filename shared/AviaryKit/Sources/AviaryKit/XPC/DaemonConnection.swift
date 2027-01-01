@@ -759,6 +759,16 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Reads, chooses or removes the SSH key of the runs. Protocol 68.
+    public func sshKey(_ request: SSHKeyRequest, passphrase: Data) async throws -> SSHKeyState {
+        let payload = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.sshKey(request: payload, passphrase: passphrase) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Reads, opens or closes the lock, or sets its minutes. Protocol 66.
     public func actionLock(_ request: ActionLockRequest) async throws -> ActionLockState {
         let payload = try XPCEnvelope.encode(request)

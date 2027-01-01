@@ -392,3 +392,56 @@ func TestInjectorConfigGiven(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHostsOfACredential(t *testing.T) {
+	base := Credential{Slot: "github", Kind: CredentialAuthorization, Placeholder: "avx_ph_github_0123456789abcdef",
+		Secret: NewSecret([]byte("s3cret")), Hosts: []string{"github.com", "api.github.com"}}
+	if err := (InjectorConfig{Credentials: []Credential{base}}).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Credential){
+		"no host":    func(c *Credential) { c.Hosts = nil },
+		"a wildcard": func(c *Credential) { c.Hosts = []string{"*.github.com"} },
+		"a header":   func(c *Credential) { c.Header = "authorization" },
+		"upper case": func(c *Credential) { c.Hosts = []string{"GitHub.com"} },
+		"too many":   func(c *Credential) { c.Hosts = make([]string, MaxCredentialHosts+1) },
+	} {
+		c := base
+		change(&c)
+		if (InjectorConfig{Credentials: []Credential{c}}).Validate() == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestKeyQuestionAndAnswer(t *testing.T) {
+	good := KeyQuestion{Ts: 1, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*KeyQuestion){
+		"no id": func(q *KeyQuestion) { q.ID = 0 }, "no time": func(q *KeyQuestion) { q.Ts = 0 },
+		"no path": func(q *KeyQuestion) { q.Path = "" }, "a line end": func(q *KeyQuestion) { q.Path = "/a\nb" },
+		"a long path": func(q *KeyQuestion) { q.Path = "/" + strings.Repeat("a", MaxKeyQuestionPath) },
+		"a bad slot":  func(q *KeyQuestion) { q.Slot = "A b" },
+	} {
+		q := good
+		change(&q)
+		if q.Validate() == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	for _, a := range []string{KeyOnce, KeyRun, KeyRefuse} {
+		if err := (KeyAnswer{ID: 1, Answer: a}).Validate(); err != nil {
+			t.Error(err)
+		}
+	}
+	if (KeyAnswer{ID: 1, Answer: "always"}).Validate() == nil || (KeyAnswer{Answer: KeyOnce}).Validate() == nil {
+		t.Error("a bad answer was taken")
+	}
+	c := Credential{Slot: "github", Kind: CredentialAuthorization, Placeholder: "avx_ph_0123456789abcdef0123",
+		Secret: NewSecret([]byte("s")), Hosts: []string{"a.example"}, AskHosts: []string{"b.example"}}
+	if c.validate("c") == nil {
+		t.Error("a question for a host that the key does not have was taken")
+	}
+}

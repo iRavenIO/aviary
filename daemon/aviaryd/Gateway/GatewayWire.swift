@@ -71,6 +71,7 @@ public enum GatewayWire {
     public static let maxMethods = 16
     public static let maxPaths = 256
     public static let maxCredentials = 32
+    public static let maxCredentialHosts = 32
     /// The most ranges one `block-ranges` frame holds. A full frame at the longest
     /// text stays near 600 KiB, under `maxFrameBytes`.
     public static let maxBlockRangesPerFrame = 4096
@@ -171,7 +172,8 @@ public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
                 "ca-certificate", "connection", "exchange", "alert", "event", "capture",
                 "ssh-stream", "ssh-session",
             ]
-        case .injector: return ["connection", "alert", "browser-cookie-seen"]
+        case .injector:
+            return ["connection", "alert", "browser-cookie-seen", "key-question", "key-use"]
         }
     }
 }
@@ -307,6 +309,8 @@ public enum GatewayCredentialKind: String, Sendable, Equatable {
     case header
     /// The secret is the password of HTTP basic auth.
     case basic
+    /// A key in the authorization field: alone, after `Bearer` or `token`, or in basic auth.
+    case authorization
 }
 
 /// One credential slot of a run, the Go `wire.Credential`. It never prints its secret.
@@ -320,6 +324,10 @@ public struct GatewayCredential: Sendable, CustomStringConvertible, CustomDebugS
     /// What the VM holds instead of the secret.
     public var placeholder: String
     public var secret: Secret
+    /// The only hosts the secret may go to. Empty: the one host of the rules that name the slot.
+    public var hosts: [String] = []
+    /// The hosts out of `hosts` for which the person is asked first.
+    public var askHosts: [String] = []
 
     public init(
         slot: String, kind: GatewayCredentialKind = .header, header: String = "",
@@ -445,6 +453,8 @@ public enum GatewayControl: Sendable {
     case allowRule(GatewayRule)
     /// Takes the rule with this id out of the live gateway.
     case removeRule(id: String)
+    /// Answers a key question of av-injector.
+    case keyAnswer(id: UInt64, answer: GatewayKeyAnswer)
     /// Switches the live network mode.
     /// `agentRules` are the agent's own rules for the new mode; the helpers replace the rules
     /// of the same ids at the same moment as the mode.
@@ -471,6 +481,7 @@ public enum GatewayControl: Sendable {
         case .injectorConfig: return "injector-config"
         case .allowRule: return "allow-rule"
         case .removeRule: return "remove-rule"
+        case .keyAnswer: return "key-answer"
         case .setMode: return "set-mode"
         case .setCredential: return "set-credential"
         case .setBrowserSecret: return "set-browser-secret"
@@ -635,6 +646,14 @@ extension GatewayWire {
                 sink.string(credential.placeholder)
                 sink.raw(",\"secret\":")
                 credential.secret.withBytes { sink.string(bytes: $0) }
+                if !credential.hosts.isEmpty {
+                    sink.raw(",\"hosts\":")
+                    sink.strings(credential.hosts)
+                }
+                if !credential.askHosts.isEmpty {
+                    sink.raw(",\"askHosts\":")
+                    sink.strings(credential.askHosts)
+                }
                 sink.raw("}")
             }
             sink.raw("],\"allowPrivate\":")
@@ -643,6 +662,10 @@ extension GatewayWire {
         case .allowRule(let rule):
             sink.raw("{\"rule\":")
             emit(rule, into: &sink)
+            sink.raw("}")
+        case .keyAnswer(let id, let answer):
+            sink.raw("{\"id\":\(id),\"answer\":")
+            sink.string(answer.rawValue)
             sink.raw("}")
         case .removeRule(let id):
             sink.raw("{\"id\":")
@@ -917,6 +940,8 @@ enum ControlCheck {
             try ranges("allowPrivate", config.allowPrivate)
         case .allowRule(let rule):
             try self.rule("rule", rule)
+        case .keyAnswer(let id, _):
+            guard id != 0 else { throw Check.invalid("id", "zero") }
         case .removeRule(let id):
             try Check.identifier("id", id, required: true)
         case .setMode(let mode, let agentRules, let mcp):
@@ -1094,9 +1119,23 @@ enum ControlCheck {
             else {
                 throw invalid("\(field).prefix", "longer than 32 bytes or not printable ASCII")
             }
-        case .basic:
+        case .basic, .authorization:
             guard credential.header.isEmpty, credential.prefix.isEmpty else {
-                throw invalid(field, "basic credential with a header or prefix")
+                throw invalid(
+                    field, "\(credential.kind.rawValue) credential with a header or prefix")
+            }
+        }
+        guard credential.kind != .authorization || !credential.hosts.isEmpty else {
+            throw invalid("\(field).hosts", "an authorization credential without a host")
+        }
+        guard Set(credential.askHosts).isSubset(of: credential.hosts) else {
+            throw invalid("\(field).askHosts", "not one of the hosts")
+        }
+        try list("\(field).askHosts", credential.askHosts.count, GatewayWire.maxCredentialHosts)
+        try list("\(field).hosts", credential.hosts.count, GatewayWire.maxCredentialHosts)
+        for (index, host) in credential.hosts.enumerated() {
+            guard CredentialStore.isValid(host: host) else {
+                throw invalid("\(field).hosts[\(index)]", "not a host name")
             }
         }
         try Check.text(
@@ -1285,6 +1324,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
     case exchange(GatewayExchange)
     case dropCounters([GatewayDropCounter])
     case alert(GatewayAlert)
+    case keyQuestion(GatewayKeyQuestion)
+    case keyUse(GatewayKeyUse)
     case event(GatewayEvent)
     case capture(GatewayCapture)
     /// The run CA certificate, in canonical PEM.
@@ -1302,6 +1343,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
         case .exchange: return "exchange"
         case .dropCounters: return "drop-counters"
         case .alert: return "alert"
+        case .keyQuestion: return "key-question"
+        case .keyUse: return "key-use"
         case .event: return "event"
         case .capture: return "capture"
         case .caCertificate: return "ca-certificate"
@@ -1328,7 +1371,7 @@ extension GatewayWire {
     ]
     private static let recordTypes: Set<String> = [
         "connection", "exchange", "drop-counters", "alert", "ca-certificate", "event", "capture",
-        "browser-cookie-seen", "ssh-stream", "ssh-session",
+        "browser-cookie-seen", "ssh-stream", "ssh-session", "key-question", "key-use",
     ]
 
     /// Decodes one record payload read on a record channel. Refuses everything the Go decoder
@@ -1376,6 +1419,9 @@ extension GatewayWire {
         case "exchange": message = .exchange(try RecordDecode.exchange(&bodyReader))
         case "drop-counters": message = .dropCounters(try RecordDecode.dropCounters(&bodyReader))
         case "alert": message = .alert(try RecordDecode.alert(&bodyReader))
+        case "key-question":
+            message = .keyQuestion(try RecordDecode.keyQuestion(&bodyReader))
+        case "key-use": message = .keyUse(try RecordDecode.keyUse(&bodyReader))
         case "event": message = .event(try RecordDecode.event(&bodyReader))
         case "capture": message = .capture(try RecordDecode.capture(&bodyReader))
         case "browser-cookie-seen":
@@ -1417,7 +1463,7 @@ extension GatewayWire {
 }
 
 /// The typed decoders of the record bodies, with the checks of `record.go`.
-private enum RecordDecode {
+enum RecordDecode {
     static let connectionProtocols: Set<String> = ["http", "https", "ssh", "dns", "tcp", "udp"]
     static let visibilities: Set<String> = ["inspected", "metadata-only", "blocked", "dropped"]
     static let statuses: Set<String> = ["completed", "reset", "refused", "blocked", "timed-out"]

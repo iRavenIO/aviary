@@ -94,6 +94,39 @@ import Testing
 
     // MARK: Nobody to ask
 
+    // MARK: Stored keys
+
+    private static func keyRequest() -> AccessRequest {
+        request("GitHub", kind: .key, source: .gateway, reason: "a.example GET /user")
+    }
+
+    /// Security negative test: a guest's frame can't ask for a key, whatever source it names.
+    @Test func onlyTheGatewayAsksForAStoredKey() {
+        let book = AccessRequests(clock: SuspendingTelemetryClock())
+        #expect(Self.isRefused(book.raise(Self.keyRequest(), policy: Self.policy(.open))))
+        var agent = Self.keyRequest()
+        agent.source = .agent
+        #expect(
+            Self.isRefused(
+                book.raiseKey(agent, slot: "k", host: "a.example", policy: Self.policy())))
+    }
+
+    @Test func onceAsksAgainAndDenyHoldsForTheKeyAndTheHost() throws {
+        let book = AccessRequests(clock: SuspendingTelemetryClock())
+        func raise(_ slot: String, _ host: String) -> AccessRequests.Raised {
+            book.raiseKey(Self.keyRequest(), slot: slot, host: host, policy: Self.policy())
+        }
+        func answer(_ answer: AccessAnswer, _ raised: AccessRequests.Raised) throws {
+            let open = try #require(Self.opened(raised))
+            _ = book.answer(run: Self.run, id: open.id, answer)
+        }
+        try answer(.once, raise("k", "a.example"))
+        try answer(.deny, raise("k", "a.example"))
+        #expect(Self.isRefused(raise("k", "a.example")))
+        #expect(Self.opened(raise("k", "b.example")) != nil)
+        #expect(Self.opened(raise("other", "a.example")) != nil)
+    }
+
     private static func raiseEveryKind(_ book: AccessRequests, _ policy: RunPolicyFacts)
         -> [(AccessRequestKind, AccessRequests.Raised)]
     {
@@ -107,6 +140,8 @@ import Testing
             case .root:
                 (kind, book.raise(request("root", kind: kind, reason: "id"), policy: policy))
             case .path: (kind, book.raise(request(".envrc", kind: kind), policy: policy))
+            case .key:
+                (kind, book.raiseKey(keyRequest(), slot: "k", host: "a.example", policy: policy))
             case .ssh:
                 (
                     kind,

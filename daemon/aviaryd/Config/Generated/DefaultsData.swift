@@ -95,7 +95,7 @@ enum DefaultsData {
               "customImages": true
             },
             "access": {
-              "kinds": ["host", "port", "folder", "root", "ssh", "path"],
+              "kinds": ["host", "port", "folder", "root", "ssh", "path", "key"],
               "answers": ["once", "session", "project"],
               "answerTimeoutSeconds": 120
             },

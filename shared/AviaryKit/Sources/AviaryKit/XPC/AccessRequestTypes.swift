@@ -20,6 +20,9 @@ public enum AccessRequestKind: String, Codable, Sendable, Equatable, CaseIterabl
     /// `AccessRequest.isValidPathTarget`. A single write cannot be told apart from the next one,
     /// so no `once` answer is offered.
     case path
+    /// A stored key of the person for a server. The target is the key's name; the reason is the
+    /// host, the method and the path of the request that waits, with a space between them.
+    case key
 
     /// The answers the person may give to a request of this kind, in the order the dialog
     /// shows them. A root or ssh request has no `project` answer; a path
@@ -28,9 +31,15 @@ public enum AccessRequestKind: String, Codable, Sendable, Equatable, CaseIterabl
         switch self {
         case .root, .ssh: [.deny, .once, .session]
         case .path: [.deny, .session, .project]
+        case .key: [.deny, .session, .once, .project]
         case .host, .port, .folder: [.deny, .once, .session, .project]
         }
     }
+}
+
+extension AccessRequestKind {
+    /// An answer "once" is for one use, and the next use is a question of its own.
+    public var asksForEachUse: Bool { self == .ssh || self == .key }
 }
 
 /// Who raised the request: the gateway saw a refused name or request, or the agent asked in words.
@@ -55,6 +64,8 @@ public struct AccessRequest: Codable, Sendable, Equatable {
     public static let rootTarget = "root"
     /// The longest target of an `ssh` request, in bytes of UTF-8.
     public static let maxSSHTargetBytes = 256
+    /// The longest name of a stored key.
+    public static let maxKeyTargetBytes = 256
     /// The longest target of a `path` request, in bytes of UTF-8.
     public static let maxPathTargetBytes = 1_024
 

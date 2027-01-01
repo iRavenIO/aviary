@@ -7,8 +7,10 @@ The Settings page: sign-in, credentials, data, and every configuration key.
 | File | Content |
 |---|---|
 | `SettingsPage.swift` | The page and its tabs |
-| `AccountSection.swift` | The optional account: server, sign-in forms, policy in force |
+| `AccountSection.swift` | The optional account: server, sign-in forms, policy in force, when it was last asked for, "Check now" |
 | `AllSettingsSection.swift` | Every policy or preference key |
+| `SSHKeySection.swift` | The one SSH key that runs may use |
+| `KeysSection.swift` | The keys of the person: add, list, replace, remove |
 | `CredentialsSection.swift` | Stored credentials, grouped |
 | `SignInTerminal.swift` | The terminal of a sign-in setup command |
 | `BrowserSection.swift` | Sign-ins the agent's browser keeps |

@@ -9,11 +9,14 @@ import Foundation
 /// "Command running in background with ID: <id>" (newer versions add "Output is being written
 /// to: <path>"). `BashOutput` (`bash_id`) and `TaskOutput` (`task_id`) read the output;
 /// `KillShell` (`shell_id`), `KillBash` and `TaskStop` stop the task. No other agent's input
-/// says it runs in the background, so no other agent is listed.
+/// says it runs in the background, so no other agent is listed. A subagent in the background gets
+/// its result at once, which says "Async agent launched successfully" and "agentId: <id>".
 public enum BackgroundTools {
     /// The shell tools whose input can ask to run in the background, with the key of the command.
     public static let shellTools: [String: String] = ["Bash": "command"]
-    /// The key of a shell tool's input that asks to run in the background.
+    /// The tools that start a subagent, with the key of its task. One in the background is a task too.
+    public static let agentTools: [String: String] = ["Agent": "prompt", "Task": "prompt"]
+    /// The key of a tool's input that asks to run in the background.
     public static let backgroundKey = "run_in_background"
     /// The tools that read the output of a background task.
     public static let readTools: Set<String> = ["BashOutput", "TaskOutput"]
@@ -23,19 +26,24 @@ public enum BackgroundTools {
     public static let idKeys = ["bash_id", "shell_id", "task_id"]
     /// The words of a start result that come before the task's id.
     public static let launchMarker = "running in background with ID:"
+    /// The words of a subagent's result that say it was only started, and those before its id.
+    public static let agentLaunched = "Async agent launched"
+    public static let agentIdMarker = "agentId:"
+    public static let agentOutputMarker = "output_file:"
     /// The words of a start result that come before the file the output goes to.
     public static let outputMarker = "Output is being written to:"
 }
 
 /// What the run's data says of a background task. `unknown` when it cannot tell.
 public enum BackgroundTaskState: String, Sendable, Equatable, CaseIterable {
-    case running, ended, failed, unknown
+    case running, ended, failed, stopped, unknown
 
     public var word: String {
         switch self {
         case .running: "Running"
         case .ended: "Ended"
         case .failed: "Failed"
+        case .stopped: "Stopped"
         case .unknown: "Not known"
         }
     }
@@ -92,6 +100,8 @@ public struct RunBackgroundTask: Identifiable, Equatable, Sendable {
     /// The command's first line, in one line.
     public let title: String
     public let ts: EpochMicroseconds
+    /// When the task ended; nil while it runs and when the data does not say.
+    public let endTs: EpochMicroseconds?
     public let state: BackgroundTaskState
     public let log: [BackgroundLogEntry]
     /// The log passed its limit and was cut.
@@ -138,20 +148,25 @@ public enum BackgroundTasks {
         for event in sorted where EventRows.isToolResult(event) {
             if let key = event.toolUseId, results[key] == nil { results[key] = event }
         }
+        let ends = TaskEnds(sorted)
         var out: [RunBackgroundTask] = []
         for event in sorted where event.kind == .tool && !EventRows.isToolResult(event) {
             guard let tool = FileTools.toolName(of: event),
                 let commandKey = BackgroundTools.shellTools[tool]
+                    ?? BackgroundTools.agentTools[tool]
             else { continue }
             let input = texts[event.id] ?? FileWrites.inputText(of: event, tool: tool)
             let shell = parseShell(input, commandKey: commandKey)
             let result = event.toolUseId.flatMap { results[$0] }
-            let launch = result.map { text(of: $0, texts: texts).text }.flatMap(parseLaunch)
+            let launch = result.map { text(of: $0, texts: texts).text }.flatMap {
+                parseLaunch($0, ofAgent: BackgroundTools.agentTools[tool] != nil)
+            }
             guard shell.background == true || launch != nil else { continue }
             out.append(
                 task(
                     call: event, tool: tool, shell: shell, result: result, launch: launch,
-                    sorted: sorted, results: results, texts: texts, runActive: runActive))
+                    sorted: sorted, results: results, ends: ends, texts: texts,
+                    runActive: runActive))
         }
         return out
     }
@@ -160,7 +175,8 @@ public enum BackgroundTasks {
 
     private static func task(
         call: Event, tool: String, shell: ShellInput, result: Event?, launch: Launch?,
-        sorted: [Event], results: [String: Event], texts: [Int: String], runActive: Bool
+        sorted: [Event], results: [String: Event], ends: TaskEnds, texts: [Int: String],
+        runActive: Bool
     ) -> RunBackgroundTask {
         var blobIds: [Int] = []
         if texts[call.id] == nil, FileWrites.hasTextBlob(call), shell.isCut {
@@ -214,6 +230,8 @@ public enum BackgroundTasks {
                 }
             }
         }
+        let end = ends.end(ofCall: call.toolUseId, taskId: launch?.id)
+        if let end, state != .failed { state = end.state }
         if state == .running && !runActive { state = .unknown }
         let raw = shell.command ?? ""
         let files = files(
@@ -222,9 +240,20 @@ public enum BackgroundTasks {
         return RunBackgroundTask(
             id: call.id, tool: tool, shellId: (launch?.id).flatMap { $0 },
             command: EventDetail.safeBlock(raw, limit: EventDetail.maxBytes),
-            commandIsCut: shell.isCut, title: title(of: raw), ts: call.ts, state: state,
+            commandIsCut: shell.isCut, title: agentTitle(call, tool: tool) ?? title(of: raw),
+            ts: call.ts, endTs: end?.ts,
+            state: state,
             log: log.entries, logIsCut: log.isCut, files: files,
             blobIds: Array(blobIds.prefix(maxBlobs)))
+    }
+
+    /// "builder: Build it" for a subagent; nil for a shell command.
+    private static func agentTitle(_ call: Event, tool: String) -> String? {
+        guard BackgroundTools.agentTools[tool] != nil else { return nil }
+        let input = FileWrites.inputText(of: call, tool: tool) ?? ""
+        let name = SubagentList.field("subagent_type", in: input) ?? SubagentList.defaultName
+        return ([name] + [SubagentList.field("description", in: input)].compactMap(\.self))
+            .joined(separator: ": ")
     }
 
     /// The first line of a command that has text, in one line.
@@ -338,8 +367,13 @@ public enum BackgroundTasks {
 
     /// What a start result says: the task's id and the file its output goes to. Nil when the
     /// text does not say the command runs in the background.
-    static func parseLaunch(_ text: String) -> Launch? {
-        guard let marker = text.range(of: BackgroundTools.launchMarker) else { return nil }
+    static func parseLaunch(_ text: String, ofAgent isAgent: Bool) -> Launch? {
+        // The answer of a subagent is its own text, which may hold any words.
+        if isAgent, !text.hasPrefix(BackgroundTools.agentLaunched) { return nil }
+        let words = isAgent ? BackgroundTools.agentIdMarker : BackgroundTools.launchMarker
+        guard let marker = text.range(of: words) else {
+            return isAgent ? Launch(id: nil, outputPath: nil) : nil
+        }
         let id = word(after: marker.upperBound, in: text).flatMap { word -> String? in
             let ok =
                 word.count <= 64 && !word.isEmpty
@@ -350,7 +384,8 @@ public enum BackgroundTasks {
             return ok ? word : nil
         }
         var path: String?
-        if let at = text.range(of: BackgroundTools.outputMarker),
+        if let at = text.range(
+            of: isAgent ? BackgroundTools.agentOutputMarker : BackgroundTools.outputMarker),
             let found = word(after: at.upperBound, in: text), found.hasPrefix("/"),
             found.count <= 1000
         {

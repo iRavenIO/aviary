@@ -176,7 +176,7 @@ These keys are in the Global file and in `force`, `defaults` and `allow`. All de
 A call to a feature that is off is refused and names the policy.
 
 `access.kinds` limits which kinds of request the agent may make: `host`, `port`, `folder`,
-`root`, `ssh`, `path`. A kind not listed is denied at once, with an event that names the policy.
+`root`, `ssh`, `path`, `key`. A kind not listed is denied at once, with an event that names the policy.
 `access.answers` limits the answers the access dialog offers besides deny: `once`, `session`,
 `project`. Deny is always offered. An answer that is not offered is refused if sent.
 
@@ -244,6 +244,9 @@ reads changes.
 Somebody who is signed in to a server of Aviary also has its policy ([ADR 0015](adr/0015-policy-from-the-server.md)).
 The app hands the document to the daemon. The daemon judges it and keeps it.
 
+The app asks for it every 15 minutes while you are signed in ([when the app asks](server.md#when-the-app-asks)).
+A run that is going keeps the rules it began with.
+
 A document is taken when it is valid, at most 1 MiB, and its version is higher than the last one taken from
 that server, or it has that version and the same bytes. A refused document changes nothing: the last good one
 holds, and the refusal is kept. The count stays after a sign-out, and another `id` does not start it anew.
@@ -308,7 +311,7 @@ keys apply to each agent id or server name.
 |---|---|---|
 | `access.answerTimeoutSeconds` | force, default, allow | `120` |
 | `access.answers` | list, rule replace | `[once, session, project]` |
-| `access.kinds` | list, rule replace | `[host, port, folder, root, ssh, path]` |
+| `access.kinds` | list, rule replace | `[host, port, folder, root, ssh, path, key]` |
 | `agents.*.enabled` | force, default | `true` |
 | `app.unlockMinutes` | force, default, allow | `5` |
 | `desktop.idleMinutes` | force, default, allow | `30` |

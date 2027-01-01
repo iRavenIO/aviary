@@ -187,6 +187,22 @@ private func text(_ frame: GatewayFrame) -> String {
                 "kind":"header","header":"x-api-key","placeholder":"avx_ph_anthropic_0123456789abcdef",\
                 "secret":"\(secretMarker)"}],"allowPrivate":["192.168.5.0/24","fd00::/8"],"blockRanges":0}}
                 """)
+        // A key of the person carries its own hosts; without one it is not sent.
+        var key = credential
+        key.kind = .authorization
+        key.header = ""
+        #expect(throws: GatewayWireError.self) {
+            try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(credentials: [key])))
+        }
+        key.hosts = ["api.github.com", "github.com"]
+        let keyFrame = text(
+            try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(credentials: [key]))))
+        #expect(keyFrame.contains(#""kind":"authorization","placeholder""#))
+        #expect(keyFrame.contains(#""hosts":["api.github.com","github.com"]}]"#))
+        key.hosts = ["*.github.com"]
+        #expect(throws: GatewayWireError.self) {
+            try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(credentials: [key])))
+        }
         // The number of firewall ranges goes with the config, inside the limit.
         let counted = try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(blockRanges: 7)))
         #expect(text(counted).hasSuffix(#""allowPrivate":[],"blockRanges":7}}"#))
