@@ -366,15 +366,18 @@ struct RootView: View {
         switch mode {
         case .full:
             SidebarView(
-                selection: $navigation.page, counts: sidebarCounts, version: model.appVersion
+                selection: $navigation.page, counts: sidebarCounts, version: model.appVersion,
+                lock: model.actionLock
             )
             .padding(.top, windowButtons.sidebarStrip)
             .frame(width: SidebarLayout.fullWidth)
             .transition(.move(edge: .leading).combined(with: .opacity))
         case .rail:
-            SidebarRail(selection: $navigation.page, counts: sidebarCounts)
-                .padding(.top, windowButtons.sidebarStrip)
-                .transition(.move(edge: .leading).combined(with: .opacity))
+            SidebarRail(
+                selection: $navigation.page, counts: sidebarCounts, lock: model.actionLock
+            )
+            .padding(.top, windowButtons.sidebarStrip)
+            .transition(.move(edge: .leading).combined(with: .opacity))
         case .hidden:
             EmptyView()
         }

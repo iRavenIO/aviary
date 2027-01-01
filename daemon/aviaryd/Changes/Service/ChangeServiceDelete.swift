@@ -14,7 +14,7 @@ extension ChangeService {
     /// project while its run's journal and saved copies go.
     public func deleteRun(_ request: DeleteRunRequest) async throws(AviaryError) -> DeleteRunReply {
         // The administrator's authorisation is checked before anything is read.
-        try refuseUnauthorised(request)
+        try await refuseUnauthorised(request)
         guard let run = RunID(rawValue: request.runId) else {
             throw AviaryError(.notFound, message: "The run does not exist.")
         }

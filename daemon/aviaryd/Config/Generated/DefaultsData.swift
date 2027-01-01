@@ -5,7 +5,7 @@ enum DefaultsData {
     static let json = #"""
         {
           "tree": {
-            "app": {"launchAtLogin": true, "menuBarIcon": true, "terminalApp": "terminal", "banner": true},
+            "app": {"launchAtLogin": true, "menuBarIcon": true, "terminalApp": "terminal", "banner": true, "unlockMinutes": 5},
             "run": {
               "profile": "open-network",
               "filesystem": {

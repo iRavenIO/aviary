@@ -25,6 +25,9 @@ public enum InstallLogKind: String, Sendable, CaseIterable {
     case markMade = "mark-made"
     /// Migration 21: a person accepted an older log after a restore.
     case restoreAccepted = "restore-accepted"
+    /// Migration 23: the lock before the actions that need a password was opened or closed, or its
+    /// minutes were changed.
+    case lock
 }
 
 /// One stored entry.

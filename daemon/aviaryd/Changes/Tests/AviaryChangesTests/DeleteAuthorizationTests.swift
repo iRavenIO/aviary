@@ -48,7 +48,7 @@ extension DeleteRunRequest {
         ChangeService(
             data: f.data, database: f.database, helper: nil, forbidden: [],
             clock: { Date().epochMicroseconds }, faults: ApplyFaults(),
-            deleteAuthorization: checker)
+            lock: ActionLock(checker: checker))
     }
 
     private func state(_ f: ServiceFixture) async throws -> (runs: Int, stones: Int) {

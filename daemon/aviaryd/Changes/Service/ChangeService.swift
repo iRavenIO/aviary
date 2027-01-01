@@ -24,7 +24,7 @@ public actor ChangeService {
     let clock: @Sendable () -> EpochMicroseconds
     let faults: ApplyFaults
     /// Checks the administrator's authorisation of a delete.
-    let deleteAuthorization: any DeleteAuthorizationChecking
+    let lock: ActionLock
     /// Where a failed write of an event is reported. Nil in a test that needs none.
     let eventLoss: EventLossReporter?
     /// The mark of an own long write, opened while a run is deleted.
@@ -120,12 +120,13 @@ public actor ChangeService {
         forbidden: [FolderIdentity],
         clock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
         applyGate: LiveApplyGate = LiveApplyGate(), macSyncGate: MacSyncGate = MacSyncGate(),
+        lock: ActionLock = ActionLock(),
         eventLoss: EventLossReporter? = nil, longWrite: LongWriteMark? = nil
     ) {
         self.init(
             data: data, database: database, helper: helper, forbidden: forbidden, clock: clock,
             faults: ApplyFaults(), applyGate: applyGate, macSyncGate: macSyncGate,
-            deleteAuthorization: SystemDeleteAuthorization(), eventLoss: eventLoss,
+            lock: lock, eventLoss: eventLoss,
             longWrite: longWrite)
     }
 
@@ -135,12 +136,12 @@ public actor ChangeService {
         forbidden: [FolderIdentity], clock: @escaping @Sendable () -> EpochMicroseconds,
         faults: ApplyFaults, applyGate: LiveApplyGate = LiveApplyGate(),
         macSyncGate: MacSyncGate = MacSyncGate(),
-        deleteAuthorization: any DeleteAuthorizationChecking = SystemDeleteAuthorization(),
+        lock: ActionLock = ActionLock(),
         eventLoss: EventLossReporter? = nil, longWrite: LongWriteMark? = nil
     ) {
         self.longWrite = longWrite
         self.eventLoss = eventLoss
-        self.deleteAuthorization = deleteAuthorization
+        self.lock = lock
         self.data = data
         self.database = database
         self.helper = helper

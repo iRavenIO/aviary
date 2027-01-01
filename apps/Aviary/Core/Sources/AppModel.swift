@@ -141,7 +141,8 @@ public final class AppModel {
     /// The change calls, for the Review window; nil when the app has no daemon to ask.
     @ObservationIgnored public let changesClient: (any ChangesClient)?
     /// Asks for an administrator's authorisation before a delete.
-    @ObservationIgnored let deleteAuthorizer: any DeleteAuthorizing
+    /// The lock before every action that needs an administrator's password.
+    public let actionLock: ActionLockModel
     /// The change chips of the Runs list.
     public let changes: RunChangesModel
     /// The shell terminals of the runs, kept while the app runs.
@@ -205,7 +206,8 @@ public final class AppModel {
     ) {
         self.supervisor = supervisor
         self.client = client
-        self.deleteAuthorizer = deleteAuthorizer
+        self.actionLock = ActionLockModel(
+            client: changesClient as? any ActionLockClient, authorizer: deleteAuthorizer, now: now)
         self.changesClient = changesClient
         self.changes = RunChangesModel(client: changesClient)
         self.shells = RunShells(client: changesClient as? any ShellClient)
@@ -665,6 +667,7 @@ public final class AppModel {
                 autoRebuild = pictures.autoRebuild
                 await checkBaseImage()
             }
+            if withImages { await actionLock.refresh() }
         } catch {
             guard canPoll else { return }
             let answered = lastAnswer.map { now().timeIntervalSince($0) < 60 } == true
@@ -806,7 +809,7 @@ public final class AppModel {
         // An administrator's name and password, asked once by the system dialog for the
         // whole chain. Cancel sends nothing and shows no error.
         let grant: DeleteAuthorizationGrant
-        switch await deleteAuthorizer.authorize() {
+        switch await actionLock.authorize() {
         case .granted(let granted): grant = granted
         case .cancelled: return false
         case .failed(let text):

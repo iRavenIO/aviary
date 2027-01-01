@@ -759,6 +759,16 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Reads, opens or closes the lock, or sets its minutes. Protocol 66.
+    public func actionLock(_ request: ActionLockRequest) async throws -> ActionLockState {
+        let payload = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.actionLock(request: payload) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Every policy or preference key with its folded value and source. Protocol 52.
     public func configKeys() async throws -> ConfigKeysReply {
         try await call { proxy, call in

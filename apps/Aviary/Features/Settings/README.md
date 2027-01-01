@@ -15,6 +15,7 @@ The Settings page: sign-in, credentials, data, and every configuration key.
 | `ClaudeDesktopSection.swift` | The switch for Claude Desktop |
 | `DataSection.swift` | Ended runs and the space they use |
 | `LogMarksSection.swift` | Whether the log holds its newest seal, and the way on after a restore |
+| `PasswordSection.swift` | How long one password is good |
 
 ## How to use it
 

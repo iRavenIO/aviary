@@ -32,9 +32,9 @@ import Testing
     }
 
     @Test func schemaVersionIsTwentyTwo() {
-        #expect(SchemaVersion.current == 22)
+        #expect(SchemaVersion.current == 23)
         #expect(Migration0001.version == 1)
-        #expect(Migration0022.version == SchemaVersion.current)
+        #expect(Migration0023.version == SchemaVersion.current)
     }
 
     @Test func everyTableAndColumnExists() throws {

@@ -17,6 +17,7 @@ import Testing
         #expect(tree["vm"]?["freeSpaceStartGB"]?.int == 5)
         #expect(tree["access"]?["answerTimeoutSeconds"]?.int == 120)
         #expect(tree["desktop"]?["idleMinutes"]?.int == 30)
+        #expect(tree["app"]?["unlockMinutes"]?.int == ActionLockState.defaultMinutes)
         #expect(tree["images"]?["sessionIdleMinutes"]?.int == 120)
         #expect(standard.heartbeatSeconds == 60 && standard.standbyIdleSeconds == 60)
         #expect(standard.freeSpacePauseGB == 2 && standard.freeSpaceStartGB == 5)

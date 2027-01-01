@@ -1459,17 +1459,20 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
         public var launchAtLogin: Bool?
         public var menuBarIcon: Bool?
         public var terminalApp: ConfigGlobal.App.TerminalApp?
+        public var unlockMinutes: Int?
 
         public init(
             banner: Bool? = nil,
             launchAtLogin: Bool? = nil,
             menuBarIcon: Bool? = nil,
-            terminalApp: ConfigGlobal.App.TerminalApp? = nil
+            terminalApp: ConfigGlobal.App.TerminalApp? = nil,
+            unlockMinutes: Int? = nil
         ) {
             self.banner = banner
             self.launchAtLogin = launchAtLogin
             self.menuBarIcon = menuBarIcon
             self.terminalApp = terminalApp
+            self.unlockMinutes = unlockMinutes
         }
 
         /// Schema: config-global-v1.schema.json#/properties/app/properties/terminalApp.
@@ -3765,6 +3768,21 @@ public enum ConfigKeyTable {
             group: "App",
             help: "Not used in this version. A run's shell opens in the Aviary app itself."
         ),
+        ConfigKeyInfo(
+            path: "app.unlockMinutes",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: 5,
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .lower,
+            orderReason: "The password is asked for again sooner.",
+            title: "Keep unlocked for",
+            group: "App",
+            help: "Sets the minutes that one password keeps Aviary's lock open. 0 asks each time."
+        ),
         ConfigKeyInfo(path: "desktop", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(
             path: "desktop.idleMinutes",
@@ -5257,6 +5275,21 @@ public enum ConfigKeyTable {
             title: "Terminal app",
             group: "App",
             help: "Not used in this version. A run's shell opens in the Aviary app itself."
+        ),
+        ConfigKeyInfo(
+            path: "defaults.app.unlockMinutes",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: 5,
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .lower,
+            orderReason: "The password is asked for again sooner.",
+            title: "Keep unlocked for",
+            group: "App",
+            help: "Sets the minutes that one password keeps Aviary's lock open. 0 asks each time."
         ),
         ConfigKeyInfo(
             path: "defaults.desktop",
@@ -7064,6 +7097,21 @@ public enum ConfigKeyTable {
             title: "Terminal app",
             group: "App",
             help: "Not used in this version. A run's shell opens in the Aviary app itself."
+        ),
+        ConfigKeyInfo(
+            path: "force.app.unlockMinutes",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: 5,
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .lower,
+            orderReason: "The password is asked for again sooner.",
+            title: "Keep unlocked for",
+            group: "App",
+            help: "Sets the minutes that one password keeps Aviary's lock open. 0 asks each time."
         ),
         ConfigKeyInfo(
             path: "force.desktop",

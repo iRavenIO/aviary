@@ -10,6 +10,7 @@
   {"class":"preference","key":"app.launchAtLogin","levels":"G"},
   {"class":"preference","key":"app.menuBarIcon","levels":"G"},
   {"class":"preference","key":"app.terminalApp","levels":"G"},
+  {"applies":"mac","class":"policy","key":"app.unlockMinutes","levels":"G","number":true,"order":"lower","order_why":"The password is asked for again sooner.","part":"run"},
   {"applies":"mac","class":"policy","key":"desktop.idleMinutes","levels":"G","number":true,"order":"lower","order_why":"An idle Desktop run ends sooner.","part":"agent"},
   {"applies":"both","class":"policy","key":"failClosed","levels":"","order":[[true,false]],"order_why":"On: a run is paused until a person resumes it when its log fails.","part":"run"},
   {"applies":"mac","class":"policy","key":"features.browser","levels":"G","order":[[false,true]],"order_why":"Off refuses every call of the feature.","part":"agent"},

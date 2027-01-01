@@ -98,7 +98,7 @@ func TestARestoreWhileTheOldSenderStillLives(t *testing.T) {
 	if err := old.Close(); !errors.Is(err, ErrTakenOver) {
 		t.Error(err)
 	}
-	if _, err := Open(t.Context(), p.options); err != nil {
+	if _, err := p.try(p.options); err != nil {
 		t.Error("the old volume is a restored one now, and starts as a new sender again:", err)
 	}
 }
@@ -256,7 +256,7 @@ func TestAVolumeThatWasPutBack(t *testing.T) {
 		p, c, _ := setUp(t)
 		must(0, c.Close())
 		must(0, os.WriteFile(string(p.options.Marks.(FileMarks)), []byte("{}"), 0o600))
-		if _, err := Open(t.Context(), p.options); err == nil {
+		if _, err := p.try(p.options); err == nil {
 			t.Error("it started with a mark that says nothing")
 		}
 	})
@@ -487,7 +487,7 @@ func TestABackupThatIsNotWhole(t *testing.T) {
 		options := p.options
 		options.Dir, options.Marks = to, FileMarks(filepath.Join(t.TempDir(), "mark"))
 		if _, half := os.Stat(filepath.Join(to, fileHalf)); half == nil {
-			if _, err := Open(t.Context(), options); !errors.Is(err, ErrHalfRestored) {
+			if _, err := p.try(options); !errors.Is(err, ErrHalfRestored) {
 				t.Errorf("%s: a core started on half a restore: %v", name, err)
 			}
 		}

@@ -1901,6 +1901,9 @@ enum SchemaChecks {
             case "terminalApp":
                 guard c.permits(entry, child, [.global]) else { continue }
                 c.oneOf(entry.value, child, ["terminal", "iterm2"], hint: "use terminal or iterm2")
+            case "unlockMinutes":
+                guard c.permits(entry, child, [.global]) else { continue }
+                c.integer(entry.value, child, minimum: 0, maximum: 60, hint: nil)
             default:
                 c.unknownKey(entry, child, known: Self.keysGlobalApp)
             }
@@ -1908,7 +1911,13 @@ enum SchemaChecks {
     }
 
     /// The keys of the object `checkGlobalApp` checks.
-    static let keysGlobalApp: [String] = ["banner", "launchAtLogin", "menuBarIcon", "terminalApp"]
+    static let keysGlobalApp: [String] = [
+        "banner",
+        "launchAtLogin",
+        "menuBarIcon",
+        "terminalApp",
+        "unlockMinutes",
+    ]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///

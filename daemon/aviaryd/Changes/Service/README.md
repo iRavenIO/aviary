@@ -18,6 +18,7 @@ The methods of the daemon for the Changes of a run. It checks every id against t
 | `ChangeServiceDiskUse.swift` | Measure its size |
 | `ChangeServiceSupport.swift` | Shared helpers |
 | `DeleteAuthorization.swift` | Check the administrator right for a delete |
+| `ActionLock.swift` | The one lock before the actions that need a password (ADR 0016) |
 | `RunProjectIdentity.swift` | Which folder the run was started on |
 
 ## Depends on / used by
