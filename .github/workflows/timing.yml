@@ -24,7 +24,7 @@ jobs:
   go:
     name: Go (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +42,19 @@ jobs:
           done
           { echo '```'; grep -E '^(ok|FAIL)|--- FAIL| took |compared in' "$RUNNER_TEMP/go.log"; echo '```'; } |
             tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+      - name: A test of the whole path 200 times, on all cores at once
+        run: |
+          cd go/together
+          GOWORK=off go test -c -o "$RUNNER_TEMP/together.test" .
+          copies=$(nproc); result=0; began=()
+          for copy in $(seq "$copies"); do
+            "$RUNNER_TEMP/together.test" -test.timeout 15m -test.failfast -test.count=$((200 / copies)) \
+              -test.run TestAHostOnTheListAndOneThatIsNot > "$RUNNER_TEMP/repeat-$copy.log" 2>&1 & began+=($!)
+          done
+          for copy in "${began[@]}"; do wait "$copy" || result=1; done
+          { echo '```'; tail -qn 1 "$RUNNER_TEMP"/repeat-*.log; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$result" = 0 ] || cat "$RUNNER_TEMP"/repeat-*.log
           exit "$result"
 
   swift:
