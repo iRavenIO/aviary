@@ -215,6 +215,9 @@ public actor Account {
             self.direct = nil
             proof = nil
             return .signedIn(try await signedIn(user, client, asked))
+        case .other("new_password"):
+            // The library gives this step no call, so the sign-in page takes the new password.
+            throw AccountProblem.ownPasswordNeeded
         case .firstFactor, .other:
             throw AccountProblem.unexpected
         }
