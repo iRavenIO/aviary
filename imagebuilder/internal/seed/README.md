@@ -30,8 +30,8 @@ cd imagebuilder && go doc ./internal/seed
 
 - A pinned download changes only by a commit.
 - `make update-pins` finds the newest versions, checks them and writes them here and in the agent
-  definitions; `make check-pins` only compares, and `make release` refuses old ones. Build an image
-  and test it before the commit.
+  definitions; `make check-pins` only compares, and `make release` refuses old ones; on GitHub the release
+  workflow checks before it asks for a Mac. Build an image and test it before the commit.
 - After a change of `pins.go` by hand run `go test ./internal/seed -update`: it writes
   [`templates/pins.json`](../../templates/README.md), and a test fails until it is done. The daemon
   puts that file into the image key, so a new checksum alone marks an installed image as out of
