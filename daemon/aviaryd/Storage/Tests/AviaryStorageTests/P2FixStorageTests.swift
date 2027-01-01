@@ -276,14 +276,20 @@ import Testing
         let counts = Counts()
         counts.queue([1])
         let gate = LogHealthTimerLateGate()
+        let begun = Mutex(false)
         let timer = LogHealthTimer(
             clock: clock, interval: .seconds(5), stallLimit: .seconds(10),
-            liveRuns: { counts.nextLive() }, checkDisk: {}, probe: { await gate.wait() },
+            liveRuns: { counts.nextLive() }, checkDisk: {},
+            probe: {
+                begun.withLock { $0 = true }
+                await gate.wait()
+            },
             onStall: { _ in }, onProbeTime: { counts.probeTime($0) })
         await timer.evaluate()
         #expect(await stallEventually { clock.sleeperCount == 1 })
         clock.advance(to: .seconds(5))
-        #expect(await stallEventually { clock.sleeperCount == 1 })
+        // The sleeper that just woke may still be counted, so the probe itself says that it began.
+        #expect(await stallEventually { begun.withLock { $0 } })
         clock.advance(to: .seconds(12))
         gate.release()
         #expect(await stallEventually { counts.probeTimes.count == 1 })

@@ -180,6 +180,7 @@ func TestUploadsThatNobodyFinishes(t *testing.T) {
 	}
 	other := want
 	other.By.ID = "carol"
+	idle := c.uploads.idle
 	c.uploads.idle = time.Millisecond
 	must(c.Upload(t.Context(), name(50), other, 0, strings.NewReader("01"), fine))
 	for until := time.Now().Add(30 * time.Second); must(c.Uploaded(t.Context(), name(50), other)) != 0; time.Sleep(time.Millisecond) {
@@ -190,6 +191,7 @@ func TestUploadsThatNobodyFinishes(t *testing.T) {
 	if _, err := c.Upload(t.Context(), name(50), other, 2, strings.NewReader("23456789"), fine); !errors.Is(err, ErrPosition) {
 		t.Error(err)
 	}
+	c.uploads.idle = idle
 	// The core ends while 16 are open, one of them in the middle of a part.
 	in, feed := io.Pipe()
 	done := make(chan error, 1)
