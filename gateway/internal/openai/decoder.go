@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"hash"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +42,8 @@ func (Adapter) MaxResponseBytes() int { return MaxResponseBytes }
 
 // Start starts a call from the request head: the declared body length (-1
 // when unknown) and whether the body has a content-encoding.
-func (a Adapter) Start(contentLength int64, encoded bool, at time.Time) *Call {
-	return a.D.Begin(contentLength, encoded, at)
+func (a Adapter) Start(contentLength int64, coding string, encoded bool, at time.Time) *Call {
+	return a.D.Begin(contentLength, coding, encoded, at)
 }
 
 // Decoder is the state of one run: the threads, the chain hashes of the
@@ -104,6 +106,7 @@ const (
 type Call struct {
 	d      *Decoder
 	start  time.Time
+	coding string // the content-encoding of the request body, or ""
 	held   int64
 	closed bool
 	off    bool // nothing more is decoded
@@ -135,8 +138,8 @@ type Call struct {
 }
 
 // Begin starts a call. at is the time of the request.
-func (d *Decoder) Begin(contentLength int64, encoded bool, at time.Time) *Call {
-	c := &Call{d: d, start: at}
+func (d *Decoder) Begin(contentLength int64, coding string, encoded bool, at time.Time) *Call {
+	c := &Call{d: d, start: at, coding: coding}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch {
@@ -193,8 +196,39 @@ func (c *Call) RequestEnd(complete bool, at time.Time) {
 		c.fail(wire.EventOriginRequest, "the request body ended early", at)
 		return
 	}
-	c.decodeRequest(at)
+	if c.openRequest(at) {
+		c.decodeRequest(at)
+	}
 	c.drop(&c.req)
+}
+
+// openRequest puts the opened body in the place of a compressed one.
+func (c *Call) openRequest(at time.Time) bool {
+	if c.coding == "" {
+		return true
+	}
+	sent := c.req
+	c.req = nil
+	defer c.drop(&sent)
+	r, piece := streamread.Open(c.coding, sent), make([]byte, 32<<10)
+	for {
+		n, err := r.Read(piece)
+		if len(c.req)+n > MaxRequestBytes {
+			c.fail(wire.EventOriginRequest, "the opened request body is longer than the limit", at)
+			return false
+		}
+		if !c.appendHeld(&c.req, piece[:n]) {
+			c.gap(wire.EventOriginRequest, "the decoder holds too much data", at)
+			return false
+		}
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		if err != nil {
+			c.fail(wire.EventOriginRequest, "the request body has the content-encoding "+c.coding+", and "+err.Error(), at)
+			return false
+		}
+	}
 }
 
 // Gap says the tee dropped bytes of the request or the answer. The call

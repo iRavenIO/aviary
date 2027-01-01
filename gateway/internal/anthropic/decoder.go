@@ -1,7 +1,9 @@
 package anthropic
 
 import (
+	"errors"
 	"hash"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -94,7 +96,9 @@ func (d *Decoder) Invalid() int {
 type Info struct {
 	// ContentLength is the declared length of the request body, or -1.
 	ContentLength int64
-	// Encoded is true when the request has a content-encoding.
+	// Coding is the content-encoding of the request body that the decoder opens, or "".
+	Coding string
+	// Encoded is true when the request has a content-encoding that is not opened.
 	Encoded bool
 	// Beta is the value of the anthropic-beta header, or "".
 	Beta string
@@ -134,6 +138,7 @@ const (
 type Call struct {
 	d      *Decoder
 	start  time.Time
+	coding string // the content-encoding of the request body, or ""
 	window int64
 	class  string // one of wire.RequestClasses, or ""
 	fold   Fold
@@ -191,7 +196,7 @@ type blockState struct {
 
 // Begin starts a call. at is the time of the request.
 func (d *Decoder) Begin(info Info, at time.Time) *Call {
-	c := &Call{d: d, start: at, window: ContextWindow}
+	c := &Call{d: d, start: at, window: ContextWindow, coding: info.Coding}
 	if wire.IsRequestClass(info.RequestClass) {
 		c.class = info.RequestClass
 	}
@@ -257,8 +262,39 @@ func (c *Call) RequestEnd(complete bool, at time.Time) {
 		c.fail(wire.EventOriginRequest, "the request body ended early", at)
 		return
 	}
-	c.decodeRequest(at)
+	if c.openRequest(at) {
+		c.decodeRequest(at)
+	}
 	c.drop(&c.req)
+}
+
+// openRequest puts the opened body in the place of a compressed one.
+func (c *Call) openRequest(at time.Time) bool {
+	if c.coding == "" {
+		return true
+	}
+	sent := c.req
+	c.req = nil
+	defer c.drop(&sent)
+	r, piece := streamread.Open(c.coding, sent), make([]byte, 32<<10)
+	for {
+		n, err := r.Read(piece)
+		if len(c.req)+n > MaxRequestBytes {
+			c.fail(wire.EventOriginRequest, "the opened request body is longer than the limit", at)
+			return false
+		}
+		if !c.appendHeld(&c.req, piece[:n]) {
+			c.gap(wire.EventOriginRequest, "the decoder holds too much data", at)
+			return false
+		}
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		if err != nil {
+			c.fail(wire.EventOriginRequest, "the request body has the content-encoding "+c.coding+", and "+err.Error(), at)
+			return false
+		}
+	}
 }
 
 // Gap says the tee dropped bytes of the request or the answer. The call

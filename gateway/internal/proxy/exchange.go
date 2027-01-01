@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"github.com/iRavenIO/aviary/gateway/internal/httpcanon"
 	"github.com/iRavenIO/aviary/gateway/internal/modelcheck"
 	"github.com/iRavenIO/aviary/gateway/internal/policy"
+	"github.com/iRavenIO/aviary/gateway/internal/streamread"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
 )
 
@@ -212,21 +214,25 @@ func cleanReason(s string) string {
 func (ex *exchange) forward() bool {
 	s, req, d := ex.st.s, ex.req, ex.d
 	defer ex.releaseBody()
-	// A compressed body on a schema rule is refused by name before any
-	// byte of it is read: the check reads the bytes
-	// as sent, and the server would read them decompressed.
-	if d.Schema != "" && encodedBody(req.Header) {
-		ex.block(http.StatusForbidden,
-			"Aviary blocked this model API request: a request body with a content-encoding cannot be checked. Send it uncompressed.\n",
-			"model API check: content-encoding not allowed")
-		return false
+	// A body on a schema rule that the gateway cannot open is refused by
+	// name before any byte of it is read: the check would read other bytes
+	// than the server.
+	coding := ""
+	if d.Schema != "" {
+		var err error
+		if coding, err = bodyCoding(req.Header); err != nil {
+			ex.block(http.StatusForbidden,
+				cleanText("Aviary blocked this model API request: the content-encoding of its body cannot be checked ("+err.Error()+"). Send it with gzip or uncompressed.")+"\n",
+				"model API check: content-encoding not allowed: "+cleanText(err.Error()))
+			return false
+		}
 	}
 	if req.ExpectContinue && req.ContentLength != 0 {
 		ex.a.continue100()
 	}
 	buffered := false
 	if d.Schema != "" {
-		if !ex.checkModelRequest() {
+		if !ex.checkModelRequest(coding) {
 			return false
 		}
 		buffered = true
@@ -392,6 +398,17 @@ func encodedBody(h httpcanon.Header) bool {
 	return false
 }
 
+// bodyCoding returns the coding of a request body that the gateway can open.
+func bodyCoding(h httpcanon.Header) (string, error) {
+	var values []string
+	for _, f := range h {
+		if strings.EqualFold(f.Name, "content-encoding") {
+			values = append(values, f.Value)
+		}
+	}
+	return streamread.Coding(values)
+}
+
 func (ex *exchange) placeholderMisuse() {
 	ex.block(http.StatusForbidden, blockedBody(ex.rec.Host, ReasonPlaceholder), ReasonPlaceholder)
 	ex.alert(wire.AlertPlaceholderMisuse, "", "a placeholder was sent to a host whose rule names no credential")
@@ -399,7 +416,10 @@ func (ex *exchange) placeholderMisuse() {
 
 // checkModelRequest buffers the body up to the rule's limit and runs the
 // model API check. It returns false when it answered.
-func (ex *exchange) checkModelRequest() bool {
+//
+// A body with a coding is opened for the check alone: the server gets the bytes
+// that were sent.
+func (ex *exchange) checkModelRequest(coding string) bool {
 	s, req, d := ex.st.s, ex.req, ex.d
 	sc := s.cfg.Schemas.Schema(d.Schema)
 	if sc == nil {
@@ -422,7 +442,7 @@ func (ex *exchange) checkModelRequest() bool {
 	if known == httpcanon.UnknownLength {
 		known = -1
 	}
-	body, held, err := readBudgeted(req.Body, known, limit, s.bodies, s.cfg.BodyWait)
+	body, held, err := readBudgeted(req.Body, known, limit, s.bodies, s.cfg.BodyWait, 0)
 	if errors.Is(err, errNoBudget) {
 		ex.answerUnavailable(ReasonBodyBudget)
 		ex.st.end(wire.StatusRefused, ReasonBodyBudget)
@@ -444,8 +464,30 @@ func (ex *exchange) checkModelRequest() bool {
 		ex.st.end(wire.StatusRefused, reason)
 		return false
 	}
-	res := s.cfg.Schemas.Check(d.Schema, headerMap(req.Header),
-		modelcheck.Credentials{PlaceholderPrefix: PlaceholderPrefix, HeaderNames: CredentialHeaders}, body)
+	checked, header := body, headerMap(req.Header)
+	if coding != "" {
+		opened, openedHeld, err := readBudgeted(streamread.Open(coding, body), -1, limit, s.bodies, s.cfg.BodyWait, held)
+		switch {
+		case errors.Is(err, errNoBudget):
+			ex.releaseBody()
+			ex.answerUnavailable(ReasonBodyBudget)
+			ex.st.end(wire.StatusRefused, ReasonBodyBudget)
+			return false
+		case errors.Is(err, errBodyTooLong):
+			ex.block(http.StatusForbidden, tooLongBody(ex.rec.Host, limit), string(policy.ReasonBodyTooLarge))
+			return false
+		case err != nil:
+			ex.block(http.StatusForbidden,
+				"Aviary blocked this model API request: its body has the content-encoding "+coding+", and "+err.Error()+".\n",
+				"model API check: content-encoding "+coding+": "+err.Error())
+			return false
+		}
+		ex.bodyHeld += openedHeld
+		checked = opened
+		maps.DeleteFunc(header, func(name string, _ []string) bool { return strings.EqualFold(name, "content-encoding") })
+	}
+	res := s.cfg.Schemas.Check(d.Schema, header,
+		modelcheck.Credentials{PlaceholderPrefix: PlaceholderPrefix, HeaderNames: CredentialHeaders}, checked)
 	if !res.Allowed {
 		ex.block(http.StatusForbidden, cleanText(res.Message())+"\n", "model API check: "+cleanText(res.Message()))
 		if res.Reason == modelcheck.ReasonForeignCredential {
@@ -453,7 +495,7 @@ func (ex *exchange) checkModelRequest() bool {
 		}
 		return false
 	}
-	if d.Credential == "" && containsPlaceholder(body) {
+	if d.Credential == "" && containsPlaceholder(checked) {
 		ex.placeholderMisuse()
 		return false
 	}
@@ -463,7 +505,10 @@ func (ex *exchange) checkModelRequest() bool {
 		req.BodyDeclared = true
 	}
 	// The fold is chosen now; forward swaps the body after the tee has
-	// started with the original's length.
+	// started with the original's length. A compressed body goes on as it came.
+	if coding != "" {
+		return true
+	}
 	if f, ok := ex.foldRequest(body); ok {
 		ex.folded = f
 		ex.foldView = &f.view
