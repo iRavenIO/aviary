@@ -9,7 +9,7 @@ server-sent events and one for compressed request bodies.
 |---|---|
 | `json.go` | `Lexer` and `Limits` |
 | `sse.go` | `SSE` and its `Sink` |
-| `body.go` | `Coding` and `Open`: a request body sent with gzip, with a limit on what it opens to |
+| `body.go` | `Coding` and `Open`: a request body sent with gzip, zstd or brotli, with a limit on what it opens to. `Window`: the memory it needs for that |
 | `*_test.go` | Unit and fuzz tests |
 
 ## How to use it
@@ -22,15 +22,16 @@ cd gateway && go doc ./internal/streamread
 
 ## Depends on / used by
 
-- Uses the Go standard library only.
+- Uses `github.com/klauspost/compress/zstd` and `github.com/andybalholm/brotli`: the Go standard library opens neither.
 - Used by `anthropic`, `openai`, `fold` and `proxy`.
 
 ## Rules here
 
 - Every byte is untrusted.
 - Each caller passes its own limits.
-- `Open` fails where another program could read something else: two encodings, a second member, bytes after the end, a
-  wrong checksum. The model check then refuses the request. zstd and brotli are not opened.
+- `Open` fails where another program could read something else: a second member or frame, bytes after the end, a wrong
+  checksum. `Coding` fails for two encodings and for one that is not known. The model check then refuses the request.
+- A zstd body is one frame with a window of 8 MiB at most (RFC 9659).
 
 ## Tests
 

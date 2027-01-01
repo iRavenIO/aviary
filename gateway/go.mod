@@ -3,8 +3,10 @@ module github.com/iRavenIO/aviary/gateway
 go 1.26.0
 
 require (
+	github.com/andybalholm/brotli v1.3.0
 	github.com/containers/gvisor-tap-vsock v0.9.0
 	github.com/insomniacslk/dhcp v0.0.0-20240710054256-ddd8a41251c9
+	github.com/klauspost/compress v1.21.0
 	github.com/miekg/dns v1.1.73
 	github.com/sirupsen/logrus v1.10.2
 	golang.org/x/net v0.62.0

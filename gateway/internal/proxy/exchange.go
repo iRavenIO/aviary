@@ -222,7 +222,7 @@ func (ex *exchange) forward() bool {
 		var err error
 		if coding, err = bodyCoding(req.Header); err != nil {
 			ex.block(http.StatusForbidden,
-				cleanText("Aviary blocked this model API request: the content-encoding of its body cannot be checked ("+err.Error()+"). Send it with gzip or uncompressed.")+"\n",
+				cleanText("Aviary blocked this model API request: the content-encoding of its body cannot be checked ("+err.Error()+"). Send it with gzip, zstd or br, or uncompressed.")+"\n",
 				"model API check: content-encoding not allowed: "+cleanText(err.Error()))
 			return false
 		}
@@ -466,7 +466,7 @@ func (ex *exchange) checkModelRequest(coding string) bool {
 	}
 	checked, header := body, headerMap(req.Header)
 	if coding != "" {
-		opened, openedHeld, err := readBudgeted(streamread.Open(coding, body), -1, limit, s.bodies, s.cfg.BodyWait, held)
+		opened, openedHeld, err := openBudgeted(coding, body, limit, s.bodies, s.cfg.BodyWait, held)
 		switch {
 		case errors.Is(err, errNoBudget):
 			ex.releaseBody()

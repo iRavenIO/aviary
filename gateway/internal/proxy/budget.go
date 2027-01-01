@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/iRavenIO/aviary/gateway/internal/streamread"
 )
 
 // Body budget.
@@ -29,7 +31,8 @@ import (
 // whether it has ended.
 //
 // Worst case memory held for request bodies by one av-proxy: BodyBudgetBytes
-// (64 MiB), whatever the number of streams. While a buffer doubles, the old
+// (64 MiB), whatever the number of streams. The window of a compressed body
+// takes budget too while the body is opened. While a buffer doubles, the old
 // and the new buffer both count, so the cap holds during the copy too. A
 // released buffer stays in the heap until the garbage collector runs, so
 // the process may briefly hold up to about twice that before collection. The
@@ -289,6 +292,19 @@ func readBudgeted(r io.Reader, known, limit int64, b *budget, wait time.Duration
 			return nil, 0, err
 		}
 	}
+}
+
+// openBudgeted reads the body that was sent with coding, as readBudgeted does.
+// The window of the coding takes budget for as long as it reads; held is what
+// the caller holds for body.
+func openBudgeted(coding string, body []byte, limit int64, b *budget, wait time.Duration, held int64) ([]byte, int64, error) {
+	deadline := time.Now().Add(wait)
+	window := streamread.Window(coding, body)
+	if err := b.acquireHolding(window, held, wait); err != nil {
+		return nil, 0, err
+	}
+	defer b.release(window)
+	return readBudgeted(streamread.Open(coding, body), -1, limit, b, time.Until(deadline), held+window)
 }
 
 // atEnd reads past a body that has reached its limit. It returns nil at the

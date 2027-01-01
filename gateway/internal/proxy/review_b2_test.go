@@ -244,8 +244,8 @@ func TestModelBodyBudgetFull(t *testing.T) {
 func TestModelBodyContentEncoding(t *testing.T) {
 	for name, hdr := range map[string]string{
 		"gzip twice": "Content-Encoding: gzip, gzip\r\n",
-		"upper":      "Content-Encoding: BR\r\n",
-		"list":       "Content-Encoding: identity, zstd\r\n",
+		"upper":      "Content-Encoding: DEFLATE\r\n",
+		"list":       "Content-Encoding: identity, compress\r\n",
 		"two fields": "Content-Encoding: identity\r\nContent-Encoding: deflate\r\n",
 	} {
 		t.Run(name, func(t *testing.T) {
