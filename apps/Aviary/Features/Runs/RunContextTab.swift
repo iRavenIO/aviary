@@ -13,6 +13,7 @@ struct RunContextTab: View {
     var files: ContextFilesModel? = nil
     /// True for a run that ended without ever starting.
     var neverStarted = false
+    var runActive = true
     /// A request picked on the chart from the start (render tests); nil lets the pointer pick.
     var selectedRequest: Int? = nil
     /// The run's tool choice; nil with no daemon, and the section is left out.
@@ -106,7 +107,7 @@ struct RunContextTab: View {
     // MARK: Over time
 
     private func overTimePart(_ series: ContextSeries) -> some View {
-        let calls = SubagentLinks.calls(events: events)
+        let calls = SubagentLinks.calls(events: events, runActive: runActive)
         let timeline = ContextTimeline(series: series, subagentNames: SubagentLinks.names(calls))
         return VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             section(ContextTabText.overTime) {

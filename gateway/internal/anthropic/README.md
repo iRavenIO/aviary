@@ -10,6 +10,7 @@ a copy of each request and answer.
 | `adapter.go`, `limits.go` | Which requests it decodes, and its bounds |
 | `decoder.go`, `normalise.go`, `sse.go` | The decoder, request hashing and the answer stream |
 | `sizes.go` | Sizes of the parts of a request (context split) |
+| `taskend.go` | The end of a background task, as the harness tells it to the model |
 | `foldstate.go` | What the turn fold needs from the decoder |
 | `*_test.go` | Unit, fuzz and benchmark tests |
 | `testdata/` | Recorded requests and answers for the tests |

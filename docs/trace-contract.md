@@ -23,7 +23,7 @@ A step of the agent is an event. The kinds an adapter writes:
 | `assistant` | Text or thinking of the model | `turn`, `model`, `part` (`text` or `thinking`) |
 | `tool` | One tool call and its result; `toolUseId` joins them | `turn`, `tool`, `input` (cut), `durationMs`, `exitCode` |
 | `context` | The use of the model's window after a model call | see section 3 |
-| `system` | A note of the agent itself (compaction, a retry, a limit) | `note` |
+| `system` | A note of the agent itself (compaction, a retry, a limit) | `note`. With `task-ended`, a task or a subagent in the background has ended: `taskId`, `taskState` (`done`, `failed` or `stopped`), and `toolUseId` names the call that started it |
 
 One kind is written by the host itself, not by an adapter:
 

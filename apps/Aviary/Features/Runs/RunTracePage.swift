@@ -478,7 +478,9 @@ struct RunTracePage: View {
                     wideEnough {
                         RunContextTab(
                             events: feed.events, loaded: feed.hasLoaded, files: contextFiles,
-                            neverStarted: neverStarted, tools: contextTools,
+                            neverStarted: neverStarted,
+                            runActive: runActive,
+                            tools: contextTools,
                             sift: contextSift)
                     }
                 } else {

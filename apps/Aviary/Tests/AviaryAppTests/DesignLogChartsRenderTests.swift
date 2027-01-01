@@ -101,10 +101,12 @@ import Testing
                 ])
             VStack(spacing: Tokens.Spacing.s) {
                 SubagentPanelRow(
-                    name: "Explore the receipt printer package", detail: nil, isRunning: true,
+                    name: "Explore the receipt printer package", detail: nil, state: "Running",
+                    symbol: Tokens.Icons.State.running.symbol, tint: Color.av.stateRunning,
                     effort: SessionTopEffort(level: 2, count: 5, word: "Medium"), model: "haiku")
                 SubagentPanelRow(
-                    name: "Review", detail: nil, isRunning: false,
+                    name: "Review", detail: nil, state: "Done",
+                    symbol: Tokens.Icons.State.done.symbol, tint: Color.av.stateCompleted,
                     effort: SessionTopEffort(level: nil, count: 5, word: "Default"),
                     model: "claude-sonnet-4-6-20260101")
             }

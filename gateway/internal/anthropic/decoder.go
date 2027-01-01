@@ -802,11 +802,13 @@ func (c *Call) userEvents(m msg, at time.Time) error {
 			if isReminder(b.text) {
 				c.send(ev{kind: wire.EventKindSystem, origin: wire.EventOriginRequest, status: wire.EventStatusOK,
 					summary: string(b.text), text: b.text, strs: kv("note", "reminder")}, at, false)
+				c.taskEnds(b.text, at)
 				return nil
 			}
 			c.th.turn++
 			c.send(ev{kind: wire.EventKindUser, origin: wire.EventOriginRequest, status: wire.EventStatusOK,
 				summary: string(b.text), text: b.text}, at, false)
+			c.taskEnds(b.text, at)
 		case "tool_result":
 			if b.idBad || b.id == "" {
 				c.fail(wire.EventOriginRequest, "a tool result has no usable tool_use_id", at)
@@ -846,6 +848,7 @@ func (c *Call) contextEvents(m msg, at time.Time) error {
 		}
 		c.send(ev{kind: wire.EventKindSystem, origin: wire.EventOriginRequest, status: wire.EventStatusOK,
 			summary: string(b.text), text: b.text, strs: kv("note", "reminder")}, at, false)
+		c.taskEnds(b.text, at)
 		return nil
 	})
 }
