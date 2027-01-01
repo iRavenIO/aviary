@@ -3405,8 +3405,8 @@ public actor RunCoordinator {
 
     /// The log line of a run that would get the socket but finds no key.
     static let noSSHKeyMessage =
-        "No key is loaded in this Mac's SSH agent. Load one with `ssh-add` and start a new run "
-        + "to use Git over SSH."
+        "No SSH key can be used. Choose one in Settings, Keys, and start a new run to use Git "
+        + "over SSH."
 
     /// Whether the Mac's agent lists a key. One that fails, or does not answer within
     /// `limit`, has none; the start never waits longer.

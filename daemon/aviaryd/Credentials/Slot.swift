@@ -23,6 +23,9 @@ public struct SlotName: Sendable, Hashable, CustomStringConvertible {
         self.rawValue = rawValue
     }
 
+    /// A name of Aviary's own, written in the code.
+    init(reserved: String) { rawValue = reserved }
+
     public static func isValid(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
         guard let first = bytes.first, bytes.count <= maximumLength else { return false }

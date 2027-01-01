@@ -40,6 +40,9 @@ public struct CredentialStore: Sendable {
         slot: SlotName, label: String, kind: CredentialKind, hosts: [String],
         placeholderPrefix: String = Placeholder.defaultPrefix, use: KeyUse? = nil, secret: Secret
     ) async throws {
+        guard slot != SSHKeyStore.slot else {
+            throw AviaryError(.invalidState, message: "This name belongs to Aviary.")
+        }
         try Self.validate(label: label)
         try kind.validate()
         try Self.validate(hosts: hosts)
@@ -154,7 +157,8 @@ public struct CredentialStore: Sendable {
                 try await database.write { db in
                     let rows = Set(
                         try String.fetchAll(db, sql: "SELECT id FROM credentials"))
-                    for slot in try secrets.storedSlots() where !rows.contains(slot.rawValue) {
+                    for slot in try secrets.storedSlots()
+                    where !rows.contains(slot.rawValue) && slot != SSHKeyStore.slot {
                         if try secrets.delete(slot: slot) { removed.append(slot) }
                     }
                 }
