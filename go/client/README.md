@@ -59,6 +59,8 @@ A place with `key_file` is a core of a cluster, reached at `server` or through `
 - **In a session only the pinned core is heard.** It proves its seal keys on each connection, for the key that this
   connection uses, before a call leaves the client. A relay sees bytes. The token opens the way through the Kubernetes API
   and does not reach the core.
+- The token is read from its file again for each new connection, so the caller writes a new one into it before the old one ends.
+  An open session goes on without it. When the token has ended first, the client tries again for some seconds.
 - A relay over plain HTTP is taken on the loopback address only, for `kubectl proxy`, and gets no token.
 
 ## Depends on, used by

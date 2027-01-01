@@ -123,7 +123,7 @@ func (c *Client) json(r *http.Request, want int, into any) (json.RawMessage, err
 func passing(err error) bool {
 	var said *Error
 	if errors.As(err, &said) {
-		return said.Status == http.StatusTooManyRequests && said.Code == "rate_limited" || said.Status >= 500
+		return said.Status == http.StatusTooManyRequests && said.Code == "rate_limited" || said.Status >= 500 || said.later
 	}
 	var cert *tls.CertificateVerificationError
 	var asked *url.Error

@@ -35,4 +35,5 @@ One test goes through the code with which the API server passes an upgrade on.
 
 ## Not finished
 
-It is not tested whether a session lives for hours through the proxy of a real cluster.
+A session over the end of its token is tested in [`go/together`](../../together/README.md), for eleven minutes. It is not tested
+whether one lives for hours through the proxy of a real cluster.
