@@ -9,13 +9,14 @@ import SwiftUI
 
 /// The tabs of Settings.
 enum SettingsTab: String, Hashable, Sendable, CaseIterable {
-    case general, account, credentials, network, desktop, browser, data, all
+    case general, account, credentials, keys, network, desktop, browser, data, all
 
     var title: String {
         switch self {
         case .general: "General"
         case .account: "Account"
         case .credentials: "Credentials"
+        case .keys: "Keys"
         case .network: "Network"
         case .desktop: "Claude Desktop"
         case .browser: "Browser"
@@ -28,7 +29,8 @@ enum SettingsTab: String, Hashable, Sendable, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .account: "person.crop.circle"
-        case .credentials: "key"
+        case .credentials: "person.badge.key"
+        case .keys: "key"
         case .network: Tokens.Icons.Thing.network.symbol
         case .desktop: "desktopcomputer"
         case .browser: Tokens.Icons.Thing.browser.symbol
@@ -44,6 +46,7 @@ enum SettingsTab: String, Hashable, Sendable, CaseIterable {
 struct SettingsPage: View {
     let model: AppModel
     @State private var credentials: CredentialsGroups
+    @State private var keys: KeysModel
     @State private var tab: SettingsTab
     private let loginItem: any LoginItemControl
     private let defaults: UserDefaults
@@ -65,7 +68,7 @@ struct SettingsPage: View {
         model: AppModel, loginItem: any LoginItemControl = LiveLoginItemControl(),
         defaults: UserDefaults = .standard, tab: SettingsTab = .general,
         desktop: ClaudeDesktopModel? = nil, browserSignIns: BrowserSignInsModel? = nil,
-        allSettings: AllSettingsModel? = nil,
+        allSettings: AllSettingsModel? = nil, keys: KeysModel? = nil,
         home: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     ) {
         self.model = model
@@ -79,6 +82,9 @@ struct SettingsPage: View {
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
             initialValue: CredentialsGroups(client: model.changesClient as? any CredentialsClient))
+        _keys = State(
+            initialValue: keys
+                ?? KeysModel(client: model.changesClient as? any CredentialsClient))
 
         // The program the connection runs is the one in this app.
         _desktop = State(
@@ -151,6 +157,8 @@ struct SettingsPage: View {
                 SectionCard("Account") { EmptyNote(AllSettingsText.unavailable) }
             }
         case .credentials: CredentialsSection(groups: credentials)
+        case .keys:
+            KeysSection(model: keys, projects: Array(Set(model.runs.map(\.projectId))))
         case .network: networkCard
         case .desktop:
             ClaudeDesktopSection(
