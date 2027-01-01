@@ -161,6 +161,13 @@ extension FakeDaemon {
         reply(made.payload, made.error)
     }
 
+    func actionLock(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<LogMarksReply, AviaryError>.failure(
+                AviaryError(.invalidState, message: "Not in this test.")))
+        reply(made.payload, made.error)
+    }
+
     func takeServerPolicy(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         serverPolicy(reply: reply)
     }

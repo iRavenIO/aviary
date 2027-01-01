@@ -463,6 +463,13 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
 
+    /// `actionLock(ActionLockRequest) -> ActionLockState`: reads, opens or closes the lock before
+    /// the actions that need an administrator's password, or sets its minutes. Protocol 66.
+    func actionLock(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
     /// `configKeys() -> ConfigKeysReply`: every key of class policy or preference with its value
     /// folded from the default, the policy's default, Global and the policy. Needs no
     /// run. Read only. Protocol 52.

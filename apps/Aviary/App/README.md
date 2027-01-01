@@ -8,6 +8,7 @@ item, and handles what macOS sends to the app.
 | File | Content |
 |---|---|
 | `AviaryApp.swift` | `@main`: the window and menu bar scenes; starts and stops the model |
+| `LockWatcher.swift` | Closes the lock when the screen locks or the Mac sleeps |
 | `MainWindowFrame.swift` | Gives the main window its saved size and place and keeps them |
 | `AccountAdapter.swift` | Joins the account package (`shared/AviaryAccount`) to the account model, and hands the policy to the daemon |
 | `StatusItemController.swift` | The menu bar item; keeps the Dock icon in step with open windows and the Dock setting |

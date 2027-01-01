@@ -64,7 +64,7 @@ mv "$HOME/.aviary-preview-before-update" "$HOME/.aviary-preview"
 
 What you did after the copy is then only in the folders named "newer". Aviary also notices that the log is
 older than the last one it sealed. Open Settings, Data and choose **Go on from this log**. macOS asks for an
-administrator's password.
+administrator's password, unless the lock in the sidebar is open.
 
 ## Remove the app and keep your work
 
