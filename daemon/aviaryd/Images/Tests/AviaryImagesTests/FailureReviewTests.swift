@@ -196,7 +196,7 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         trigger: .manual, state: state)
 }
 
-@Suite(.timeLimit(.minutes(1))) struct FailureReviewTests {
+@Suite(.timeLimit(.minutes(5))) struct FailureReviewTests {
     // MARK: Findings
 
     /// Only a clean power-off

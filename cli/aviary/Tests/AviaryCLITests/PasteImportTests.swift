@@ -133,7 +133,7 @@ func fakeImport(
         let box = PasteSandbox()
         let begin = Date()
         #expect(PasteFiles.open([box.file("a"), box.fifo("p")]) == nil)
-        #expect(Date().timeIntervalSince(begin) < 2)
+        #expect(Date().timeIntervalSince(begin) < 60)
         let big = box.file("big.bin", "")
         #expect(truncate(big, off_t(FileImportLimits.maxFileBytes + 1)) == 0)
         #expect(PasteFiles.open([big]) == nil)

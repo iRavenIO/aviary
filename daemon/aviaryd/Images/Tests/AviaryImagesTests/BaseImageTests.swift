@@ -358,7 +358,7 @@ private func goldenRequest() throws -> GoldenBuildRequest {
 
 // MARK: Base build
 
-@Suite(.timeLimit(.minutes(1))) struct BaseImageTests {
+@Suite(.timeLimit(.minutes(5))) struct BaseImageTests {
     @Test func theStepsRunInOrderAndTheBaseBecomesCurrent() async throws {
         let h = try await BaseHarness()
         let outcome = try await h.builder.build(h.request())
@@ -818,7 +818,7 @@ final class LineSink: Sendable {
 }
 
 extension BaseImageTests {
-    @Suite(.timeLimit(.minutes(1))) struct HelperRunnerTests {
+    @Suite(.timeLimit(.minutes(5))) struct HelperRunnerTests {
         static let sha = String(repeating: "d", count: 64)
 
         @Test func fetchReadsTheMarkerFromDescriptorOne() async throws {
@@ -995,7 +995,7 @@ extension BaseImageTests {
 
         @Test func aCancelStopsTheHelper() async throws {
             let scripts = try ScriptFolder()
-            let helper = try scripts.script("avx-imagebuilder", "exec /bin/sleep 30")
+            let helper = try scripts.script("avx-imagebuilder", "exec /bin/sleep 600")
             let started = ContinuousClock.now
             let task = Task {
                 try await scripts.tool(helper)
@@ -1004,7 +1004,7 @@ extension BaseImageTests {
             try await Task.sleep(for: .milliseconds(300))
             task.cancel()
             await #expect(throws: AviaryError.self) { _ = try await task.value }
-            #expect(ContinuousClock.now - started < .seconds(20))
+            #expect(ContinuousClock.now - started < .seconds(120))
         }
 
         @Test func aMissingHelperIsReported() {

@@ -1,3 +1,4 @@
+import AviaryTestSupport
 import CryptoKit
 import Foundation
 import Testing
@@ -23,7 +24,7 @@ extension CanonicalJSONTests {
             _ = try CanonicalJSON.parseStrict(Data(text.utf8))
         }
         // The old way copied 1 MB a hundred thousand times.
-        #expect(spent < .seconds(120))
+        #expect(!checksTime || spent < .seconds(120))
         #expect(throws: CanonicalJSON.StrictViolation.null(path: "$.a[1].b")) {
             try CanonicalJSON.parseStrict(Data(#"{"a":[1,{"b":null}]}"#.utf8))
         }

@@ -277,8 +277,8 @@ enum ImageFixtures {
         }
         let start = Date()
         #expect(
-            try await world.image(["logs", "-f", ImageFixtures.buildId], pollInterval: 5) == 0)
-        #expect(Date().timeIntervalSince(start) < 4)
+            try await world.image(["logs", "-f", ImageFixtures.buildId], pollInterval: 120) == 0)
+        #expect(Date().timeIntervalSince(start) < 100)
         #expect(world.stdout == text)
     }
 

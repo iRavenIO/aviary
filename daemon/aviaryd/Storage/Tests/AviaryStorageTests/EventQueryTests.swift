@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Testing
@@ -323,7 +324,7 @@ import Testing
         let reply = try #require(
             try await page(f, EventsRequest(runId: runA.rawValue, tail: 2000), run: runA))
         #expect(reply.events.count == 2000 && reply.lastId == 10_000)
-        #expect(ContinuousClock.now - start < .seconds(60))
+        #expect(!checksTime || ContinuousClock.now - start < .seconds(60))
         await f.remove()
     }
 

@@ -7,7 +7,7 @@ import Testing
 
 /// A log failure is written as a `system` event of each live run, after the
 /// reserve file is released, even when the disk reports no free space.
-@Suite(.timeLimit(.minutes(1))) struct LogFailureEventTests {
+@Suite(.timeLimit(.minutes(5))) struct LogFailureEventTests {
     @Test func theFailureIsAnEventOfEachLiveRunAndNotOfAnEndedOne() async throws {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-log-failure-\(UUID().uuidString)", isDirectory: true)

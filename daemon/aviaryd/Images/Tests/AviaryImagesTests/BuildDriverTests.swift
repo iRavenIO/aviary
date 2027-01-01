@@ -34,7 +34,7 @@ private func status(_ h: BuildHarness, key: String) async throws -> ImageStatus 
     ).status
 }
 
-@Suite(.timeLimit(.minutes(1))) struct BuildDriverTests {
+@Suite(.timeLimit(.minutes(5))) struct BuildDriverTests {
     // MARK: Success
 
     @Test func theSuccessPathFillsEveryManifestField() async throws {
@@ -718,7 +718,7 @@ private func status(_ h: BuildHarness, key: String) async throws -> ImageStatus 
     }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct GuestAnswersTests {
+@Suite(.timeLimit(.minutes(5))) struct GuestAnswersTests {
     @Test func aDeadlineThatHasPassedEndsTheWaitAtOnce() async {
         let answers = GuestAnswers(clock: TestClock())
         guard case .timedOut = await answers.next(timeout: .zero) else {

@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -380,7 +381,7 @@ import Testing
         }
         let elapsed = clock.now - started
         #expect(first.summary.total == 10_000)
-        #expect(elapsed < .seconds(120), "first page and diff took \(elapsed)")
+        #expect(!checksTime || elapsed < .seconds(120), "first page and diff took \(elapsed)")
 
         let events = Mutex<[ApplyProgress]>([])
         let result = try await f.service.apply(

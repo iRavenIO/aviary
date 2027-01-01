@@ -19,6 +19,9 @@ import (
 	"github.com/iRavenIO/aviary/helpers/av-diff/internal/wire"
 )
 
+// The time is checked only with AVIARY_TIMING=1 (tests/README.md).
+var checksTime = os.Getenv("AVIARY_TIMING") == "1"
+
 var fixed = time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
 
 type trees struct {
@@ -518,7 +521,7 @@ func TestTenThousandChangedFiles(t *testing.T) {
 	if raceOn {
 		limit = 5 * time.Minute
 	}
-	if took > limit {
+	if checksTime && took > limit {
 		t.Fatalf("took %v, over %v", took, limit)
 	}
 }

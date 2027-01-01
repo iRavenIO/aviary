@@ -17,7 +17,7 @@ private final class HealClock: CommitClock, @unchecked Sendable {
 }
 
 /// A log that failed only for a write that did not return heals by itself.
-@Suite(.timeLimit(.minutes(1))) struct LogHealTests {
+@Suite(.timeLimit(.minutes(5))) struct LogHealTests {
     private final class Fixture: Sendable {
         let home: URL
         let clock = HealClock()

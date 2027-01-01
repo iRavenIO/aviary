@@ -36,6 +36,13 @@ sandbox scripts and the diff one). The VM scenarios run with `make m1-integratio
 `m2-integration`, `m2b-integration`, `m3-integration` and `m4-integration`, each with
 `AVIARY_ALLOW_VM=1`. Later scenarios are run one by one.
 
+## Time
+
+A required test gives the same answer on a slow machine and on a fast one. A test that asks "does it
+stop at all" has a limit of 60 seconds or more, and the wrong behaviour takes much longer than that.
+A test that asks "is it fast enough" checks the time only with `AVIARY_TIMING=1`, which the workflow
+[`timing`](../.github/workflows/timing.yml) sets every Monday; it blocks nothing.
+
 ## Booting a VM
 
 - Without `AVIARY_ALLOW_VM=1` a booting scenario refuses to start.

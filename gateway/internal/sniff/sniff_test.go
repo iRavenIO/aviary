@@ -6,10 +6,14 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The time is checked only with AVIARY_TIMING=1 (tests/README.md).
+var checksTime = os.Getenv("AVIARY_TIMING") == "1"
 
 // captureHello returns the first TLS record a real crypto/tls client sends.
 func captureHello(t testing.TB, serverName string) []byte {
@@ -300,7 +304,7 @@ func TestSniffTimeout(t *testing.T) {
 	if !errors.Is(err, ErrTimeout) || res.Kind != KindOther {
 		t.Fatalf("%v %v", res.Kind, err)
 	}
-	if time.Since(start) > 2*time.Second {
+	if checksTime && time.Since(start) > 2*time.Second {
 		t.Fatal("timeout not kept")
 	}
 	// A slow client that sends a partial hello and stops.
