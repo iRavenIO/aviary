@@ -30,7 +30,9 @@ type decoder interface {
 type decodeInfo struct {
 	// ContentLength is the declared length of the body, or -1.
 	ContentLength int64
-	// Encoded is true when the body has a content-encoding.
+	// Coding is the content-encoding of the body that the decoder opens, or "".
+	Coding string
+	// Encoded is true when the body has a content-encoding that is not opened.
 	Encoded bool
 	// Header holds the request's header fields with lower-case names.
 	Header httpcanon.Header
@@ -107,7 +109,7 @@ func (s decoderSet) pick(schema, host, method, path string) decoder {
 type anthropicDecoder struct{ anthropic.Adapter }
 
 func (a anthropicDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
-	return a.StartFolded(info.ContentLength, info.Encoded, info.Header, info.Fold, at)
+	return a.StartFolded(info.ContentLength, info.Coding, info.Encoded, info.Header, info.Fold, at)
 }
 
 // openaiDecoder fits the Responses adapter to the interface. It passes no
@@ -115,7 +117,7 @@ func (a anthropicDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
 type openaiDecoder struct{ openai.Adapter }
 
 func (a openaiDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
-	return a.Start(info.ContentLength, info.Encoded, at)
+	return a.Start(info.ContentLength, info.Coding, info.Encoded, at)
 }
 
 // chatgptDecoder is the Responses decoder on the endpoint of the ChatGPT

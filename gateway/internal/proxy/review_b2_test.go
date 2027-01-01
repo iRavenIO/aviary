@@ -86,7 +86,7 @@ func (r *slowReader) Read(p []byte) (int, error) {
 func TestReadBudgetedUnknownLength(t *testing.T) {
 	data := bytes.Repeat([]byte("a"), 300<<10)
 	b := newBudget(1 << 20)
-	body, held, err := readBudgeted(&slowReader{data: data, step: 4096}, -1, 1<<20, b, time.Second)
+	body, held, err := readBudgeted(&slowReader{data: data, step: 4096}, -1, 1<<20, b, time.Second, 0)
 	if err != nil || !bytes.Equal(body, data) {
 		t.Fatalf("read: %v", err)
 	}
@@ -99,17 +99,17 @@ func TestReadBudgetedUnknownLength(t *testing.T) {
 	if err := b.acquire(900<<10, time.Second); err != nil {
 		t.Fatal(err)
 	}
-	_, held, err = readBudgeted(&slowReader{data: data, step: 4096}, -1, 1<<20, b, 50*time.Millisecond)
+	_, held, err = readBudgeted(&slowReader{data: data, step: 4096}, -1, 1<<20, b, 50*time.Millisecond, 0)
 	if !errors.Is(err, errNoBudget) || held != 0 || b.held() != 900<<10 {
 		t.Fatalf("err %v, held %d, budget %d", err, held, b.held())
 	}
 	b.release(900 << 10)
 
 	// Longer than the limit, declared or not.
-	if _, _, err := readBudgeted(bytes.NewReader(data), int64(len(data)), 1000, b, time.Second); !errors.Is(err, errBodyTooLong) {
+	if _, _, err := readBudgeted(bytes.NewReader(data), int64(len(data)), 1000, b, time.Second, 0); !errors.Is(err, errBodyTooLong) {
 		t.Fatalf("declared: %v", err)
 	}
-	if _, _, err := readBudgeted(&slowReader{data: data, step: 4096}, -1, 1000, b, time.Second); !errors.Is(err, errBodyTooLong) {
+	if _, _, err := readBudgeted(&slowReader{data: data, step: 4096}, -1, 1000, b, time.Second, 0); !errors.Is(err, errBodyTooLong) {
 		t.Fatalf("unknown: %v", err)
 	}
 	if b.held() != 0 {
@@ -145,7 +145,7 @@ func TestReadBudgetedGrowDeadlock(t *testing.T) {
 	for range 2 {
 		go func() {
 			r := &gatedReader{slowReader: slowReader{data: data, step: 8192}, group: &group}
-			_, held, err := readBudgeted(r, -1, 2*bodyFirstBuffer-1, b, time.Hour)
+			_, held, err := readBudgeted(r, -1, 2*bodyFirstBuffer-1, b, time.Hour, 0)
 			b.release(held)
 			got <- err
 		}()
@@ -184,7 +184,7 @@ func TestReadBudgetedConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			body, held, err := readBudgeted(&slowReader{data: data, step: 8192}, -1, 512<<10, b, time.Hour)
+			body, held, err := readBudgeted(&slowReader{data: data, step: 8192}, -1, 512<<10, b, time.Hour, 0)
 			if h := b.held(); h > size {
 				t.Errorf("budget holds %d", h)
 			}
@@ -239,11 +239,11 @@ func TestModelBodyBudgetFull(t *testing.T) {
 	}
 }
 
-// A compressed body on a schema rule is refused by name, before any
+// A body with an encoding that the gateway does not open is refused by name, before any
 // body budget is taken.
 func TestModelBodyContentEncoding(t *testing.T) {
 	for name, hdr := range map[string]string{
-		"gzip":       "Content-Encoding: gzip\r\n",
+		"gzip twice": "Content-Encoding: gzip, gzip\r\n",
 		"upper":      "Content-Encoding: BR\r\n",
 		"list":       "Content-Encoding: identity, zstd\r\n",
 		"two fields": "Content-Encoding: identity\r\nContent-Encoding: deflate\r\n",

@@ -92,7 +92,7 @@ func TestReadBudgetedAtTheLimit(t *testing.T) {
 					}
 					b := newBudget(BodyBudgetBytes)
 					r := &edgeReader{n: int(n), err: end, together: together}
-					body, held, err := readBudgeted(r, -1, limit, b, time.Hour)
+					body, held, err := readBudgeted(r, -1, limit, b, time.Hour, 0)
 					var want error
 					switch {
 					case over > 0:
@@ -232,7 +232,7 @@ func TestReadBudgetedRandomBodies(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				body, held, err := readBudgeted(&slowReader{data: data, step: step}, -1, limit, b, time.Hour)
+				body, held, err := readBudgeted(&slowReader{data: data, step: step}, -1, limit, b, time.Hour, 0)
 				if h := b.held(); h > size {
 					t.Errorf("budget holds %d", h)
 				}
