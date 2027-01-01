@@ -161,7 +161,9 @@ import Testing
                 guard let h = try? FileHandle(forUpdating: url) else { return }
                 let end = (try? h.seekToEnd()) ?? 1
                 try? h.seek(toOffset: end - 1)
-                try? h.write(contentsOf: Data([0xAA]))
+                let last = (try? h.read(upToCount: 1))?.first ?? 0
+                try? h.seek(toOffset: end - 1)
+                try? h.write(contentsOf: Data([last ^ 0xFF]))
                 try? h.close()
             }
         }
