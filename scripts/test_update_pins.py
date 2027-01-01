@@ -1,4 +1,4 @@
-"""Tests of the questions of update-pins.py, against a stand-in server. Run: python3 -I scripts/test_update_pins.py"""
+"""Tests of the questions of update-pins.py, against a server on this machine. Run: python3 -I scripts/test_update_pins.py"""
 import http.client
 import http.server
 import importlib.util
@@ -16,7 +16,7 @@ spec.loader.exec_module(pins)
 API = "https://api.github.com/repos/a/b/releases/latest"
 
 
-class StandIn(http.server.BaseHTTPRequestHandler):
+class PinServer(http.server.BaseHTTPRequestHandler):
     """Plays every host: `answers` says by address what comes back, and `asked` keeps what was sent."""
 
     def do_GET(self):
@@ -36,7 +36,7 @@ class StandIn(http.server.BaseHTTPRequestHandler):
 
 class Questions(unittest.TestCase):
     def setUp(self):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PinServer)
         server.asked, server.answers = [], {}
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
