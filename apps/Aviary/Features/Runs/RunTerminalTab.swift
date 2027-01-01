@@ -31,6 +31,7 @@ struct RunTerminalTab: View {
     /// closed; nil draws none.
     let shells: RunShells?
     @Environment(\.retryService) private var retryService
+    @Environment(\.showBuild) private var showBuild
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
@@ -153,7 +154,7 @@ struct RunTerminalTab: View {
     private var toolbar: some View {
         let status = TerminalStatus.of(
             run, phase: model.phase, available: available,
-            problem: model.stopError ?? model.pauseError)
+            problem: model.stopError ?? model.pauseError, building: showBuild != nil)
         return HStack(spacing: Tokens.Spacing.m) {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
                 Image(systemName: status.symbol)
@@ -166,6 +167,12 @@ struct RunTerminalTab: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            if run.state == .queued, let showBuild {
+                Button("Show the build", action: showBuild)
+                    .buttonStyle(.secondaryPill)
+                    .help("Open Images, where the build and its log stand")
+                    .fixedSize()
+            }
             actions.fixedSize()
         }
         .frame(minHeight: Tokens.Control.height)
@@ -328,7 +335,8 @@ struct TerminalStatus: Equatable {
 
     /// `problem` is why a stop or a pause failed; it stands before everything else.
     static func of(
-        _ run: RunSummary, phase: RunTerminalModel.Phase, available: Bool, problem: String? = nil
+        _ run: RunSummary, phase: RunTerminalModel.Phase, available: Bool, problem: String? = nil,
+        building: Bool = false
     ) -> TerminalStatus {
         if let problem { return failed(problem) }
         if !Formatting.isActive(run.state) {
@@ -358,7 +366,9 @@ struct TerminalStatus: Equatable {
         case .queued:
             return TerminalStatus(
                 symbol: Tokens.Icons.State.waiting.symbol, tone: "textSecondary",
-                text: "The run waits for its turn.")
+                text: building
+                    ? "The Linux image is being built. The first time this takes several minutes."
+                    : "The run waits for its turn.")
         case .starting:
             return TerminalStatus(
                 symbol: "circle.dotted", tone: "textSecondary", text: "The machine is starting.")

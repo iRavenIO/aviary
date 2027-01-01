@@ -292,6 +292,29 @@ import Testing
             "terminal-details", scheme, width: 470, height: 420)
     }
 
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func aQueuedRunLeadsToTheBuildOfItsImage(scheme: ColorScheme) async throws {
+        var run = Self.runs(long: false)[0]
+        run.state = .queued
+        func text(_ building: Bool) -> String {
+            TerminalStatus.of(run, phase: .idle, available: true, building: building).text
+        }
+        #expect(
+            text(true)
+                == "The Linux image is being built. The first time this takes several minutes.")
+        #expect(text(false) == "The run waits for its turn.")
+        var starting = run
+        starting.state = .starting
+        #expect(
+            TerminalStatus.of(starting, phase: .idle, available: true, building: true).text
+                == "The machine is starting.")
+        try await draw(
+            RunTerminalTab(run: run, client: Terminals(refusal: nil))
+                .environment(\.showBuild) {}
+                .padding(Tokens.Spacing.m),
+            "terminal-image-build", scheme, width: 494, height: 420)
+    }
+
     @Test func theTerminalBarSaysWhatTheRunDoes() {
         let live = ModelFixture.sampleRuns[0]
         let ended = ModelFixture.sampleRuns[2]
