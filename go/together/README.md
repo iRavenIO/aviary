@@ -36,6 +36,7 @@ Kubernetes. Each program has its own tests beside it; here is what only shows wh
 | `TestTheNextKeeperOfTheOperator` | The keeper is killed. The second keeper as the operator makes it, run by the real program, writes the end once, and the operator reads it |
 | `TestTheInjectorTakesTheLoginOfAClone` | The real injector takes the arguments and the login that the operator gives it for a private clone. The clone itself is not tested |
 | `TestARunOnAnAPIServer` | `front.Create` with files and `front.Access`; the operator's loop, with its own account, makes the pods; `aviary-run follow` ends with the program's status, and `stop` ends a second run. The kubelet and the machine are stand-ins, and the core reads a copy of what the operator writes |
+| `TestASessionOnAnAPIServerOutlivesItsToken` | A run is followed through the proxy of a real API server and the real relay. The token that opened the sessions ends, and they go on both ways. After a break the client comes back with the next token, and no line of the output is lost or doubled. Without its access the session ends. With `AVIARY_TIMING=1` it waits ten minutes for the real end of a token, once a week on GitHub; else it deletes the account |
 | `TestTheCoreIsKilledInTheMiddle` | The same with 600 records in a quick row from the test itself: none is lost, none is there twice, the log is sealed, and [`go/client`](../client/README.md) finds it good with the fingerprint that `make-keys` printed |
 
 In containers on Linux:

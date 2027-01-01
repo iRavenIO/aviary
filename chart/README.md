@@ -113,6 +113,28 @@ rules:
 Who created a run can remove its results without that right, with `use` alone: `aviary-run remove-results <run>`. The records
 stay, and the bodies they name stay with them. A backup of the core's volume keeps its copies until the backup is deleted.
 
+### How long a right still works after it was taken away
+
+A session to a run is opened with the caller's token for the Kubernetes API, and from then on it lives by its `RunAccess`.
+Measured against a real API server (`TestASessionOnAnAPIServerOutlivesItsToken`):
+
+| What ends | New connections | A session that is open |
+|---|---|---|
+| The time of the token | Refused about 70 seconds later: the API server allows a minute and remembers a token for 10 seconds | Goes on, in both directions, until its access ends |
+| The account of the token | Refused after about 15 seconds | Goes on, in both directions, until its access ends |
+| The right `use`, or the right on `relay:session` | No new access, or no way to the relay | Goes on as well |
+| The `RunAccess` is deleted, or its `validMinutes` are over | Refused | Ends within about 20 seconds: the core looks every 15 |
+
+The row on rights was not measured on its own: the core asks the Kubernetes API for no right while a session is open.
+
+So a person whose right was taken away can use an open session until the access ends, 24 hours after it was made at most. To end it at
+once, delete that person's `RunAccess` objects:
+
+```sh
+kubectl get runaccesses -n team -o custom-columns=NAME:.metadata.name,BY:.spec.createdBy
+kubectl delete runaccess -n team <name>
+```
+
 ### Keys for runs
 
 A run can name a Kubernetes Secret: a key that the gateway puts into requests, or the login of a private clone. Every

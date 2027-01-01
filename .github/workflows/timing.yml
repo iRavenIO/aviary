@@ -24,7 +24,7 @@ jobs:
   go:
     name: Go (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +41,16 @@ jobs:
             (cd "$package" && go test -count=1 -v .) >> "$RUNNER_TEMP/go.log" 2>&1 || result=1
           done
           { echo '```'; grep -E '^(ok|FAIL)|--- FAIL| took |compared in' "$RUNNER_TEMP/go.log"; echo '```'; } |
+            tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+      - name: A session over the end of its ten minute token
+        run: |
+          scripts/fetch-envtest.sh "$RUNNER_TEMP/envtest"
+          cd go/together
+          result=0
+          GOWORK=off KUBEBUILDER_ASSETS="$(echo "$RUNNER_TEMP"/envtest/*-linux-amd64)" \
+            go test -timeout 20m -count=1 -tags envtest -run OutlivesItsToken -v . > "$RUNNER_TEMP/token.log" 2>&1 || result=1
+          { echo '```'; grep -E '^(ok|FAIL)|^ *--- |token_test.go' "$RUNNER_TEMP/token.log"; echo '```'; } |
             tee -a "$GITHUB_STEP_SUMMARY"
           exit "$result"
 

@@ -188,6 +188,64 @@ func TestASessionWithACore(t *testing.T) {
 	}
 }
 
+// The token of a caller ends while a run goes on. The next connection takes what the file has then, also when somebody writes
+// it a moment late.
+func TestATokenThatEnds(t *testing.T) {
+	keys := stand.TestKeys(t, fixtures, 0)
+	c := newCore(t, keys)
+	p := c.behind(t, c.place(t, keys), c.address)
+	good, refused := stand.Token, 0
+	passes := relayTo(t, c.address)
+	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		taken := r.Header.Get("Authorization") == "Bearer "+good
+		if !taken {
+			if refused++; refused == 2 {
+				_ = os.WriteFile(p.TokenFile, []byte(good), 0o600)
+			}
+		}
+		c.mu.Unlock()
+		if !taken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		r.Header.Set("Authorization", "Bearer "+stand.Token)
+		passes(w, r)
+	}))
+	front.StartTLS()
+	t.Cleanup(front.Close)
+	p.Relay = front.URL + "/api/v1/namespaces/aviary-system/services/relay:session/proxy"
+	if err := os.WriteFile(p.CAFile, []byte(pemOf(front.Certificate().Raw)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := p.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.pause = time.Millisecond
+	defer client.Close()
+	if _, err := client.Get(soon(t), stand.Run); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	good = "the-next-one"
+	c.mu.Unlock()
+	if _, err := client.Get(soon(t), stand.Run); err != nil || refused != 0 {
+		t.Error("the open session did not outlive its token:", err, refused)
+	}
+	client.Close()
+	if _, err := client.Get(soon(t), stand.Run); err != nil || refused != 2 {
+		t.Error("with the new token:", err, refused)
+	}
+	// A token that was never good is not asked with again.
+	c.mu.Lock()
+	good, refused = "another-one", 2
+	c.mu.Unlock()
+	if err := ask(t, p); err == nil || refused != 3 {
+		t.Error("a wrong token:", err, refused)
+	}
+}
+
 // swapper ends the TLS of a client itself and has the real proof of the core, which everybody with a key can read.
 func swapper(t *testing.T, c *aCore, p Place) (address string, heard func() int) {
 	t.Helper()

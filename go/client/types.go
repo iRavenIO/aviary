@@ -156,6 +156,8 @@ type Error struct {
 	Message   string          `json:"message"`
 	RequestID string          `json:"request_id"`
 	Details   json.RawMessage `json:"details"`
+
+	later bool // another try can go well
 }
 
 func (e *Error) Error() string {

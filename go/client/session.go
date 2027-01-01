@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	// The proof of a core is checked in one place, for keepers and clients. It needs nothing beyond go/record.
@@ -126,6 +127,8 @@ type relay struct {
 	at    string
 	http  http.RoundTripper
 	token func() (string, error)
+	// opened: the API server took the token once, so a later 401 can be one that has just ended.
+	opened atomic.Bool
 }
 
 func (p Place) relay() (*relay, error) {
@@ -150,7 +153,7 @@ func (p Place) relay() (*relay, error) {
 	if here {
 		line.Proxy = nil
 	}
-	return &relay{strings.TrimSuffix(at.String(), "/") + "/core", line, p.token()}, nil
+	return &relay{at: strings.TrimSuffix(at.String(), "/") + "/core", http: line, token: p.token()}, nil
 }
 
 var errRelay = errors.New("the relay of the place is an address that begins with https://, or with http:// and the loopback address of this machine")
@@ -182,12 +185,14 @@ func (y *relay) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	if w.StatusCode != http.StatusSwitchingProtocols || !ok || !strings.EqualFold(w.Header.Get("Upgrade"), relayProtocol) {
 		_ = w.Body.Close()
 		cancel()
-		return nil, &Error{Code: "no_way", Message: fmt.Sprintf("The relay did not open a way to the core: %d %s", w.StatusCode, http.StatusText(w.StatusCode)), Status: w.StatusCode}
+		return nil, &Error{Code: "no_way", Message: fmt.Sprintf("The relay did not open a way to the core: %d %s", w.StatusCode, http.StatusText(w.StatusCode)), Status: w.StatusCode,
+			later: w.StatusCode == http.StatusUnauthorized && y.token != nil && y.opened.Load()}
 	}
 	if !stop() {
 		_ = both.Close()
 		return nil, context.Cause(ctx)
 	}
+	y.opened.Store(true)
 	return &way{ReadWriteCloser: both, end: cancel}, nil
 }
 
