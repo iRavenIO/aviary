@@ -44,9 +44,7 @@ func rangeLimit(names []string, least, most *float64) Limit {
 	return Limit{names: names, form: formRange, min: least, max: most}
 }
 
-func patternLimit(names, patterns []string) Limit {
-	at := spotAt(names)
-	hosts := at.is("run.network.allow") || at.is("run.network.tlsPassthrough") || at.is("mcp.servers.*.hosts")
+func patternLimit(names, patterns []string, hosts bool) Limit {
 	return Limit{names: names, form: formPatterns, patterns: patterns, set: newPatternSet(patterns, hosts)}
 }
 

@@ -24,7 +24,7 @@ func (p *Policy) Lock(path Path) (Lock, bool) {
 	}
 	var lock Lock
 	_, forced := p.forced(names)
-	key := spotAt(names).key()
+	key := p.table.at(names).key()
 	lock.Locked = forced && (key == nil || key.Merge != MergeAdd && key.Merge != MergeCeiling)
 	limit, limited := p.limits.find(names)
 	switch {
@@ -53,6 +53,9 @@ func wholeEnd(end *float64, round func(float64) float64) *int64 {
 func (p *Policy) forced(names []string) (Value, bool) {
 	if v := p.force.under(names...); v.kind != Absent {
 		return v, true
+	}
+	if !p.table.ours() {
+		return Value{}, false
 	}
 	name, _ := p.force.under("run", "profile").Text()
 	given, known := profileOf(name)

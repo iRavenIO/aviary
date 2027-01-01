@@ -25,8 +25,10 @@ a nil policy closes everything. Only `NoPolicy()` stands for a place without one
 | `gate.go` | `MaySet`, `MayWrite`, `MayAddRule` and the other questions of a living run | 6 |
 | `keys.go`, `schema.go`, `schema_gen.go` | `Keys`: the key table; the check of a value against the schemas | 7 |
 | `order.go` | `Key.Stricter`: the stricter one of two values | 7 |
-| `merge.go` | `MergeLayers`, `ConflictError` | ADR 0014 |
+| `merge.go` | `MergeLayers`, `MergeOptions`, `ConflictError` | ADR 0014, 0020 |
+| `table.go` | `NewTable`, `Table.Read`: documents of another kind, with keys of another product | ADR 0021 |
 | `vectors_test.go`, `gate_test.go`, `merge_test.go` | Every vector with its whole answer | 8 |
+| `table_test.go`, `example_test.go` | A second kind of document, and tables that are refused | ADR 0021 |
 | `strict_test.go`, `yaml_test.go` | Attacks, silent places, the cost of large files, the fuzz test | |
 | `schema_test.go` | Makes `schema_gen.go` from `schemas/`, and fails when they differ | |
 | `make_unicode.py` | Makes `unicode_gen.go` | |
@@ -60,6 +62,8 @@ if err := all.MaySet(policy.KeyPath("run", "network", "mode"), value); err != ni
 
 After a change of a living run fold again and use only the outcome: the gate judges the key that is
 set, and not what a profile then sets.
+
+Another product reads documents of its own kind: `ExampleNewTable` in `example_test.go` shows a table, two documents and their merge.
 
 ## Depends on / used by
 

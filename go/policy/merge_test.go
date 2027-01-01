@@ -20,6 +20,14 @@ type mergeFile struct {
 		// Tree, where a case has one, is what a fold of the merged policy gives with no level.
 		Tree json.RawMessage `json:"tree"`
 	} `json:"cases"`
+	// Closing has merges with the option CloseKeys.
+	Closing []struct {
+		vectorCase
+		Layers []struct {
+			Source string `json:"source"`
+			Policy string `json:"policy"`
+		} `json:"layers"`
+	} `json:"closing"`
 	// Orders has for each key with an order two values, and which one is stricter.
 	Orders []struct {
 		Key      string          `json:"key"`
@@ -90,6 +98,129 @@ func TestMergeVectors(t *testing.T) {
 				t.Errorf("the other way round: %v, not %v", turned, err)
 			}
 		})
+	}
+}
+
+func orders(layers []Layer) [][]Layer {
+	if len(layers) < 2 {
+		return [][]Layer{layers}
+	}
+	var out [][]Layer
+	for i, first := range layers {
+		for _, rest := range orders(slices.Delete(slices.Clone(layers), i, i+1)) {
+			out = append(out, append([]Layer{first}, rest...))
+		}
+	}
+	return out
+}
+
+func TestAConflictClosesTheKeyWhereTheCallerAsksForIt(t *testing.T) {
+	var file mergeFile
+	readVector(t, "merge/merge.json", &file)
+	if len(file.Closing) != 11 {
+		t.Errorf("%d cases; this test knows 11", len(file.Closing))
+	}
+	for _, c := range file.Closing {
+		t.Run(c.Name, func(t *testing.T) {
+			var layers []Layer
+			for _, l := range c.Layers {
+				layers = append(layers, Layer{Source: l.Source, Policy: policyOf(t, &l.Policy)})
+			}
+			if _, err := MergeLayers(layers...); (err == nil) != (c.Name == "one-says-it") {
+				t.Errorf("without the option: %v", err)
+			}
+			for _, turned := range orders(layers) {
+				p, err := MergeOptions{CloseKeys: true}.Merge(turned...)
+				var no *ConflictError
+				if errors.As(err, &no) {
+					refused := []answerMap{}
+					for _, r := range mergeAnswer(t, p, err)["refused"].([]answerMap) {
+						refused = append(refused, answerMap{"key": r["key"]})
+					}
+					same(t, answerMap{"refused": refused}, c.Answer)
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				closed := []string{}
+				for _, one := range p.Closed() {
+					closed = append(closed, one.Path.String())
+					if one.Between[0].Source == one.Between[1].Source || one.Reason == "" {
+						t.Errorf("%v", one)
+					}
+				}
+				same(t, answerMap{"closed": closed, "force": p.Force()}, c.Answer)
+				for _, l := range turned {
+					narrower(t, p, l.Policy)
+				}
+			}
+		})
+	}
+}
+
+// narrower holds each key that a layer forces against the merged policy.
+func narrower(t *testing.T, merged, layer *Policy) {
+	t.Helper()
+	var reader meaning
+	for _, w := range reader.keys(layer.Force(), "") {
+		have := merged.Force().under(w.names...)
+		if best, ok := spotAt(w.names).key().Stricter(have, w.value); !ok || !best.Equal(have) {
+			t.Errorf("%s holds %s, and a layer forces %s", joined(w.names), have.shown(), w.value.shown())
+		}
+	}
+}
+
+// Every pair of values of every key with chains, and three layers in every order.
+func TestAClosedKeyIsNeverLooser(t *testing.T) {
+	closed := 0
+	for _, k := range Keys() {
+		if k.Class != ClassPolicy || k.Order != OrderChains {
+			continue
+		}
+		names := strings.Split(strings.ReplaceAll(k.Path, "*", "x"), ".")
+		var values []Value
+		for _, chain := range k.Chains {
+			for _, v := range chain {
+				if !slices.ContainsFunc(values, v.Equal) {
+					values = append(values, v)
+				}
+			}
+		}
+		forcing := func(id string, v Value) Layer {
+			data, err := json.Marshal(answerMap{"schema": 1, "kind": "Policy", "id": id, "version": 1,
+				"force": withValue(Value{}, names, v, Limit{})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := Read(data)
+			if err != nil {
+				return Layer{}
+			}
+			return Layer{Source: id, Policy: p}
+		}
+		for _, a := range values {
+			for _, b := range values {
+				for _, c := range values {
+					layers := []Layer{forcing("a", a), forcing("b", b), forcing("c", c)}
+					if slices.ContainsFunc(layers, func(l Layer) bool { return l.Policy == nil }) {
+						continue
+					}
+					p, err := MergeOptions{CloseKeys: true}.Merge(layers...)
+					if err != nil {
+						t.Errorf("%s: %v", k.Path, err)
+						continue
+					}
+					closed += len(p.Closed())
+					for _, l := range layers {
+						narrower(t, p, l.Policy)
+					}
+				}
+			}
+		}
+	}
+	if closed == 0 {
+		t.Error("no pair was in conflict")
 	}
 }
 

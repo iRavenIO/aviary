@@ -84,7 +84,9 @@ func (k Key) AppliesIn(place Place) bool {
 }
 
 // Keys gives the whole table, sorted by path.
-func Keys() []Key {
+func Keys() []Key { return aviary.Keys() }
+
+func (s *schema) keys() []Key {
 	var keys []Key
 	var walk func(s *schema)
 	walk = func(s *schema) {
@@ -103,7 +105,7 @@ func Keys() []Key {
 			walk(s.open)
 		}
 	}
-	walk(settingsSchema)
+	walk(s)
 	slices.SortFunc(keys, func(a, b Key) int { return strings.Compare(a.Path, b.Path) })
 	return keys
 }
@@ -149,9 +151,5 @@ func (s spot) is(path string) bool { return s.key() != nil && s.key().Path == pa
 
 // spotAt goes down a path of names.
 func spotAt(names []string) spot {
-	at := root
-	for _, name := range names {
-		at = at.step(name)
-	}
-	return at
+	return aviary.at(names)
 }

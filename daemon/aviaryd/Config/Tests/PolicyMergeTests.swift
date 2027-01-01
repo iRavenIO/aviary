@@ -93,6 +93,64 @@ import Testing
         print("policy merge vectors: \(passed) of \(cases.count) passed")
     }
 
+    @Test func aConflictClosesTheKeyWhereTheCallerAsksForIt() throws {
+        let file = PolicyVectors.folder.appendingPathComponent("merge/merge.json")
+        guard case .object(let root) = try VectorJSON.read(try Data(contentsOf: file)),
+            case .array(let cases)? = root["closing"]
+        else {
+            Issue.record("merge.json has no cases")
+            return
+        }
+        #expect(cases.count == 11)
+        for case .object(let item) in cases {
+            let name = item["name"]?.text ?? "?"
+            guard case .array(let written)? = item["layers"], let expected = item["answer"] else {
+                Issue.record("\(name): no layers or answer")
+                continue
+            }
+            let layers = written.compactMap { entry -> PolicyLayer? in
+                guard case .object(let layer) = entry, let source = layer["source"]?.text else {
+                    return nil
+                }
+                return Self.layer(source, layer["policy"]?.text)
+            }
+            for turned in Self.orders(of: layers) {
+                #expect(try Self.closed(turned) == expected, "\(name)")
+            }
+            let strict = (try? PolicyMerge.merge(layers)) == nil
+            #expect(strict == (name != "one-says-it"), "\(name), without the option")
+        }
+    }
+
+    private static func closed(_ layers: [PolicyLayer]) throws -> JSONValue {
+        do {
+            let merged = try PolicyMerge.merge(layers, closesKeys: true)
+            let document = try #require(merged.document)
+            guard case .object(let policy) = try PolicyAnswers.policy(document) else {
+                return .null
+            }
+            for key in merged.closed { #expect(key.first.source != key.second.source) }
+            return .object([
+                "closed": VectorJSON.strings(merged.closed.map(\.key)),
+                "force": policy["force"] ?? .null,
+            ])
+        } catch let refusal as PolicyMergeRefusal {
+            guard case .conflicts(let conflicts) = refusal else { throw refusal }
+            return .object([
+                "refused": .array(conflicts.map { .object(["key": .string($0.key)]) })
+            ])
+        }
+    }
+
+    private static func orders(of layers: [PolicyLayer]) -> [[PolicyLayer]] {
+        guard layers.count > 1 else { return [layers] }
+        return layers.indices.flatMap { i in
+            var rest = layers
+            let first = rest.remove(at: i)
+            return orders(of: rest).map { [first] + $0 }
+        }
+    }
+
     private static func refused(_ answer: JSONValue) -> Bool {
         if case .object(let members) = answer { return members["refused"] != nil }
         return false

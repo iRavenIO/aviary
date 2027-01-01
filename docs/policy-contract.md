@@ -101,6 +101,11 @@ A warning is no fault. The policy is valid, its answers do not change, and the p
 - A limit whose values the key takes and rule 7 refuses, all of them, such as `run.guest.user: [root]`.
   Not checked for a key with `*`.
 - The bound of a range that a refused key falls back to, when the key does not take it.
+- A limit that can make a value looser. The key has an order (section 7), and nothing in `defaults` names it. The value that stands in is the
+  built-in one when the limit allows it, else the first allowed one. The warning comes when the limit has a stricter value than that
+  one, and a stricter one is outside too: `run.network.mode: [open, blocked]` turns `allowlist` into `open`. A range has a
+  stricter value outside when it is closed on the strict side, such as `vm.freeSpaceStartGB: {max: 50}`. Each document is
+  looked at by itself, also before a merge.
 
 | Form | Written as | For |
 |---|---|---|

@@ -48,7 +48,26 @@ type Member struct {
 	Value Value
 }
 
-func boolOf(flag bool) Value                { return Value{kind: Bool, flag: flag} }
+func boolOf(flag bool) Value { return Value{kind: Bool, flag: flag} }
+
+// BoolValue makes a value, for the rows of a [Table].
+func BoolValue(flag bool) Value { return Value{kind: Bool, flag: flag} }
+
+// NumberValue makes a value of a finite number.
+func NumberValue(number float64) Value { return numberOf(number) }
+
+// TextValue makes a value.
+func TextValue(text string) Value { return textOf(text) }
+
+// TextsValue makes a list.
+func TextsValue(texts ...string) Value {
+	items := make([]Value, len(texts))
+	for i, text := range texts {
+		items[i] = textOf(text)
+	}
+	return listOf(items)
+}
+
 func numberOf(number float64) Value         { return Value{kind: Number, num: number + 0} }
 func textOf(text string) Value              { return Value{kind: Text, text: text} }
 func listOf(items []Value) Value            { return Value{kind: List, inner: &inner{items: items}} }

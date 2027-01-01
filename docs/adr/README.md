@@ -19,3 +19,5 @@ Numbers 0001 to 0007 have no file.
 | [0017](0017-keys-of-the-person.md) | Keys of the person | accepted |
 | [0018](0018-one-ssh-key-for-runs.md) | One SSH key for the runs | accepted |
 | [0019](0019-ask-before-a-key-is-used.md) | Ask before a key is used | accepted |
+| [0020](0020-a-conflict-closes-one-key.md) | A conflict between policies can close one key | accepted |
+| [0021](0021-key-tables-of-other-products.md) | Key tables of other products | accepted |

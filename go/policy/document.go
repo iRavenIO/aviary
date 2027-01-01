@@ -13,6 +13,8 @@ import (
 // goroutines may use one. Only [Read] and NoPolicy make one: a nil Policy and the zero Policy say that
 // something went wrong, and every method then gives the answer that opens nothing.
 type Policy struct {
+	// table is nil for a policy of no place.
+	table    *Table
 	state    state
 	id       string
 	version  int64
@@ -26,6 +28,7 @@ type Policy struct {
 	// leftOut has the keys of a merged policy whose presets were all outside a limit. The fold gives
 	// each the first allowed value when no level gave it one.
 	leftOut [][]string
+	closed  []Conflict
 }
 
 type state uint8
@@ -42,6 +45,17 @@ func NoPolicy() *Policy { return &Policy{state: none, force: mapOf(), defaults: 
 
 // usable is false for a Policy that nothing made.
 func (p *Policy) usable() bool { return p != nil && p.state != unread }
+
+// answers is true for a policy that the fold and the gate can ask: one of Aviary.
+func (p *Policy) answers() bool { return p.usable() && p.table.ours() }
+
+// Kind is the kind of the document, and empty for [NoPolicy].
+func (p *Policy) Kind() string {
+	if p == nil || p.table == nil {
+		return ""
+	}
+	return p.table.kind
+}
 
 // Exists says whether there is a policy. It is false for [NoPolicy], and true for a nil Policy, which
 // stands for a policy nobody could read.
@@ -104,18 +118,30 @@ func (p *Policy) Warnings() []Fault {
 	return slices.Clone(p.warnings)
 }
 
+// Closed names the keys on which the policies of a merge disagreed and which hold their strictest value for it: see
+// [MergeOptions]. It is for the person, who sees a closed key that no single policy closes.
+func (p *Policy) Closed() []Conflict {
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.closed)
+}
+
 // Read reads the bytes of a policy file. A file with a fault gives an [InvalidError] with every fault
 // of the first step that found one, and no policy.
-func Read(file []byte) (*Policy, error) {
+func Read(file []byte) (*Policy, error) { return aviary.Read(file) }
+
+// Read is the function [Read] for the documents of this kind. A document of another kind is refused.
+func (t *Table) Read(file []byte) (*Policy, error) {
 	root, err := readYAML(file)
 	if err != nil {
 		return nil, err
 	}
-	if err := invalid(StepSchema, checkForm(root)); err != nil {
+	if err := invalid(StepSchema, t.checkForm(root)); err != nil {
 		return nil, err
 	}
 	digest := sha512.Sum384(file)
-	p := &Policy{state: valid, digest: hex.EncodeToString(digest[:]), force: mapOf(), defaults: mapOf()}
+	p := &Policy{table: t, state: valid, digest: hex.EncodeToString(digest[:]), force: mapOf(), defaults: mapOf()}
 	p.id, _ = root.Get("id").Text()
 	version, _ := root.Get("version").Number()
 	p.version = int64(version)
@@ -125,7 +151,7 @@ func Read(file []byte) (*Policy, error) {
 	if defaults := root.Get("defaults"); defaults.kind == Map {
 		p.defaults = defaults
 	}
-	m := meaning{policy: p}
+	m := meaning{table: t, policy: p}
 	m.check(root.Get("allow"))
 	if err := invalid(StepMeaning, m.faults); err != nil {
 		return nil, err
@@ -139,7 +165,7 @@ func Read(file []byte) (*Policy, error) {
 func ReadSettings(file []byte) (Value, error) { return readYAML(file) }
 
 // checkForm is the step schema.
-func checkForm(root Value) []Fault {
+func (t *Table) checkForm(root Value) []Fault {
 	if root.kind != Map {
 		return []Fault{{Line: root.Line(), Reason: "the file is " + root.kind.name() + "; a policy is a map"}}
 	}
@@ -148,12 +174,12 @@ func checkForm(root Value) []Fault {
 	var faults []Fault
 	for _, m := range root.members() {
 		if name := m.Name; name == "force" || name == "defaults" {
-			faults = settingsSchema.check(m.Value, KeyPath(name), faults)
+			faults = t.settings.check(m.Value, KeyPath(name), faults)
 		} else {
 			rest.inner.members = append(rest.inner.members, m)
 		}
 	}
-	faults = policySchema.check(rest.at(root.Line()), Path{}, faults)
+	faults = t.form.check(rest.at(root.Line()), Path{}, faults)
 	if number, ok := root.Get("schema").Number(); ok && number == 0 {
 		faults = append(faults, Fault{Path: KeyPath("schema"), Line: root.Get("schema").Line(), Reason: "0 is not 1, the schema this version reads"})
 	}
@@ -162,6 +188,7 @@ func checkForm(root Value) []Fault {
 
 // meaning is the third step (contract, section 2). The numbers in the comments are those of its rules.
 type meaning struct {
+	table    *Table
 	policy   *Policy
 	faults   []Fault
 	warnings []Fault
@@ -180,14 +207,18 @@ type written struct {
 	names []string
 	path  Path
 	table string
+	key   *Key
 	value Value
 }
 
 func (m *meaning) check(allow Value) {
 	forced := m.keys(m.policy.force, "force")
 	preset := m.keys(m.policy.defaults, "defaults")
-	m.allow(allow, forced)
+	m.allow(allow, forced, preset)
 	m.presets(preset)
+	if !m.table.ours() {
+		return
+	}
 	for _, f := range unusableBuild(m.policy.force) {
 		m.fault(KeyPath("force").join(f.Path), f.Line, f.Reason)
 	}
@@ -231,7 +262,7 @@ func (m *meaning) keys(section Value, name string) []written {
 			key := below.key()
 			switch {
 			case key != nil && key.Class == ClassPolicy:
-				found = append(found, written{names: names, path: path, table: key.Path, value: member.Value})
+				found = append(found, written{names: names, path: path, table: key.Path, key: key, value: member.Value})
 			case key != nil:
 				m.fault(path, member.Value.Line(), reasonPreference)
 			case len(member.Value.members()) > 0:
@@ -241,12 +272,12 @@ func (m *meaning) keys(section Value, name string) []written {
 			}
 		}
 	}
-	walk(section, root, nil, KeyPath(name))
+	walk(section, m.table.root(), nil, KeyPath(name))
 	return found
 }
 
 // allow reads the limits (rules 3, 4, 5 and 8).
-func (m *meaning) allow(allow Value, forced []written) {
+func (m *meaning) allow(allow Value, forced, preset []written) {
 	exact, tables := map[string]bool{}, map[string]bool{}
 	for _, w := range forced {
 		exact[joined(w.names)], tables[w.table] = true, true
@@ -254,7 +285,7 @@ func (m *meaning) allow(allow Value, forced []written) {
 	for _, member := range allow.members() {
 		path, line := KeyPath("allow").limit(member.Name), member.Value.Line()
 		names := strings.Split(member.Name, ".")
-		at := spotAt(names)
+		at := m.table.at(names)
 		key := at.key()
 		switch {
 		case slices.Contains(names, ""):
@@ -273,15 +304,14 @@ func (m *meaning) allow(allow Value, forced []written) {
 		}
 		if limit, ok := m.form(names, member.Value, path, at); ok {
 			limit.line = line
-			m.values(limit, path, at)
+			if m.values(limit, path, at) && !slices.ContainsFunc(preset, func(w written) bool {
+				return w.table == key.Path && (joined(w.names) == joined(names) || slices.Contains(names, "*"))
+			}) {
+				m.loosens(limit, path, *key)
+			}
 			m.policy.limits.add(limit)
 		}
 	}
-}
-
-// takesPatterns is true for the lists whose entries a limit judges.
-func takesPatterns(key *Key) bool {
-	return key.Merge == MergeCeiling || key.Path == "access.kinds" || key.Path == "access.answers" || key.Path == "run.agent.args"
 }
 
 // form reads one of the three forms of a limit (rule 5).
@@ -292,7 +322,7 @@ func (m *meaning) form(names []string, v Value, path Path, at spot) (Limit, bool
 	}
 	line, key := v.Line(), at.key()
 	switch members := v.members(); {
-	case v.kind == List && takesPatterns(key):
+	case v.kind == List && m.table.takesPatterns(key):
 		return m.patterns(names, v, path)
 	case v.kind == List && at.schema.kind == List:
 		return fail(path, line, "this list takes no limit")
@@ -308,7 +338,7 @@ func (m *meaning) form(names []string, v Value, path Path, at spot) (Limit, bool
 		}
 		return valueLimit(names, v.items()), true
 	case len(members) == 1 && (members[0].Name == "hosts" || members[0].Name == "paths" || members[0].Name == "names"):
-		if !takesPatterns(key) {
+		if !m.table.takesPatterns(key) {
 			return fail(path, line, "this key takes no patterns; it is no list that a limit can judge")
 		}
 		if members[0].Value.kind != List {
@@ -349,12 +379,12 @@ func (m *meaning) patterns(names []string, list Value, path Path) (Limit, bool) 
 		}
 		patterns = append(patterns, item.text)
 	}
-	return patternLimit(names, patterns), true
+	return patternLimit(names, patterns, m.table.hosts(names)), true
 }
 
 // values holds the values of a limit against what the key takes (rule 8). Of a range only the end that
-// a refused key falls back to is looked at.
-func (m *meaning) values(limit Limit, path Path, at spot) {
+// a refused key falls back to is looked at. It is true when the key takes all of them.
+func (m *meaning) values(limit Limit, path Path, at spot) bool {
 	asked := limit.values
 	if first, ok := limit.first(); ok && limit.form == formRange {
 		asked = []Value{first.at(limit.line)}
@@ -366,16 +396,56 @@ func (m *meaning) values(limit Limit, path Path, at spot) {
 			taken = false
 		}
 	}
-	if !taken || limit.form != formValues || slices.Contains(limit.names, "*") {
-		return
+	if !taken || !m.table.ours() || limit.form != formValues || slices.Contains(limit.names, "*") {
+		return taken
 	}
 	// Each value fits the key. It can still be that this version runs with none of them.
 	for _, v := range asked {
 		if len(unusable(withValue(Value{}, limit.names, v, limit))) == 0 {
-			return
+			return true
 		}
 	}
 	m.warn(path, limit.line, "no run of this version can start with a value of this limit")
+	return true
+}
+
+// loosens warns when a value that is stricter than the whole limit, or than a part of it, gives way to a looser one:
+// the built-in value, or the first allowed one when the built-in value is outside. The caller has looked that no
+// preset stands in.
+func (m *meaning) loosens(limit Limit, path Path, key Key) {
+	instead, ok := limit.first()
+	if !ok {
+		return
+	}
+	end, out := "", "; set the value that shall stand in under defaults"
+	switch {
+	case limit.Allows(key.Unwritten):
+		instead, end = key.Unwritten, ", the built-in value"
+	case limit.form == formValues:
+		out += ", or write the strictest value first"
+	case limit.min != nil:
+		end = ", its min"
+	default:
+		end = ", its max"
+	}
+	tighter := func(v Value) bool {
+		strict, ok := key.Stricter(v, instead)
+		return ok && strict.Equal(v) && !v.Equal(instead)
+	}
+	inside, outside := slices.ContainsFunc(limit.values, tighter), key.Order == OrderLower || key.Order == OrderHigher
+	if limit.form == formRange {
+		bound := limit.min
+		if key.Order == OrderHigher {
+			bound = limit.max
+		}
+		inside = bound != nil && tighter(numberOf(*bound))
+	}
+	for _, chain := range key.Chains {
+		outside = outside || slices.ContainsFunc(chain, func(v Value) bool { return !limit.Allows(v) && tighter(v) })
+	}
+	if inside && outside {
+		m.warn(path, limit.line, "a stricter value outside this limit gives way to "+instead.shown()+end+", which is looser"+out)
+	}
 }
 
 // presets holds the values of defaults against their limits (rule 6).
