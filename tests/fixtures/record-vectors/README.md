@@ -93,6 +93,8 @@ Both need the Swift build and Go, and no network. `scripts/check-vectors.sh go` 
 
 - Written and checked by `cli/aviary/Tests/AviaryCLITests/RecordVectors/`, which uses the daemon's
   store, the seal, the verifier and the export code of the product.
+- [`record-vectors-go/`](../record-vectors-go/README.md) has the logs that only the Go code writes, made with the keys of
+  `test-keys.json`.
 - Read by the tests of the Go package [`go/record`](../../../go/record/README.md), which gives its own
   answers and compares them with these.
 

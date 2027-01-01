@@ -22,7 +22,9 @@ const (
 	kindProcess    = "process"
 	kindSystem     = "system"
 	originHostVM   = "host.vm"
+	originRuntime  = "runtime"
 	trustHost      = "host"
+	trustAgent     = "agent"
 	outcomeError   = "error"
 	maxSummary     = 200
 	cutSummary     = 64
@@ -36,7 +38,7 @@ var (
 	kinds = strings.Fields("system user context assistant tool process file net dns blocked " +
 		"checkpoint apply gap alert lifecycle advisor browser loss")
 	origins = strings.Fields("host.gateway host.share host.vm host.monitor guest.sensor " +
-		"guest.terminal agent.hook agent.otel")
+		"guest.terminal agent.hook agent.otel runtime")
 	trusts     = strings.Fields("host guest guest-root agent")
 	outcomes   = strings.Fields("ok error blocked running")
 	blobFaults = strings.Fields("no-store missing unreadable digest-mismatch no-digest")
@@ -167,6 +169,8 @@ func (e Event) check() error {
 		return refuse("tool_use_id is not UTF-8")
 	case e.Attrs.kind != Absent && e.Attrs.kind != Null && e.Attrs.kind != Object:
 		return refuse("attrs is not an object")
+	case e.Origin == originRuntime && e.Trust != trustAgent:
+		return refuse("what a runtime says of itself has the trust agent")
 	}
 	if e.Actor != nil {
 		if e.Trust != trustHost {

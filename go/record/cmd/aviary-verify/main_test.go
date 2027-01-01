@@ -80,6 +80,15 @@ func TestWhatIsNotChecked(t *testing.T) {
 }
 
 // The file is written by somebody else. It must not reach the terminal of the person who checks it.
+func TestTheLogOfAService(t *testing.T) {
+	status, out, _ := call(t, maxFile, "--file", vectors+"../record-vectors-go/relayed.jsonl")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if status != exitPassed || !strings.HasPrefix(lines[0], "Stream of a service \"") ||
+		!strings.HasPrefix(lines[len(lines)-1], "Stream of a service \"") || !strings.Contains(out, "2 of them are relayed") {
+		t.Errorf("%d %s", status, out)
+	}
+}
+
 func TestNothingInTheFileReachesTheTerminal(t *testing.T) {
 	evil := `\u001b]0;x\u0007\u001b[2J\r\n\u202E\u009b31m`
 	folder := t.TempDir()

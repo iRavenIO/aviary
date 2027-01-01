@@ -19,6 +19,7 @@ keys of his own. A verdict says something about a sender only when the key ids c
 | `write.go` | `Canonical` and `Plain`: the bytes of a value | 2 |
 | `hash.go` | `HashOf` for the chain, `DigestOf` for content | 3 |
 | `event.go` | `Event.Make`: the record of an event, and what moves to a blob | 4 |
+| `service.go` | `ServiceEvent.Make`: the record of a service about its own acts | 4.6 |
 | `actor.go` | `Actor`: who caused an event, and how it is shown | 5 |
 | `forms.go` | The attributes of markers, losses and notes | 6 |
 | `record.go` | `Read`: a stored record | 4, 10 |
@@ -28,7 +29,7 @@ keys of his own. A verdict says something about a sender only when the key ids c
 | `seal.go` | `Seal` | 8 |
 | `install.go` | `InstallEntry`, and the check of the installation log | 9, 11 |
 | `verify.go` | `Log.Verify`: the whole verdict | 11 |
-| `export.go` | `ReadExport`, `Export.Trusted`, `Export.Verify`, `ExportContent.Write` | 10 |
+| `export.go` | `ReadExport`, `Export.Trusted`, `Export.TrustedService`, `Export.Verify`, `ExportContent.Write` | 10 |
 | `envelope.go` | `Envelope`: what a keeper of logs is sent beside a body | 12 |
 | `store.go` | `Store`: what a log is kept in, as the writer sees it | |
 | `writer.go` | `Writer`: runs, events, markers, losses, the end of a run | 3, 4, 6 |
@@ -36,6 +37,7 @@ keys of his own. A verdict says something about a sender only when the key ids c
 | `installation.go` | The entries of the installation log, deletion, check and export of a run | 9, 10 |
 | [`cmd/`](cmd/README.md) | The program | |
 | `vectors_test.go` | Every vector with its whole answer | 16 |
+| `service_test.go` | The vectors that this module writes, the limits of a service's record, what a runtime may say | 4.1, 16.10 |
 | `change_test.go` | 3,000 changed export files, and the comparison with the Swift program | 13 |
 | `verify_test.go`, `review_test.go` | Attacks on seals, tombstones, keys and prefixes; limits and cost | 8 to 13 |
 | `record_test.go`, `chain_test.go`, `fuzz_test.go` | Rules beside the vectors, and fuzz tests | |
@@ -62,6 +64,17 @@ if !ok {
 if verdict.Deleted {
 	// A seal proves that the run was deleted. Nobody can say any more what was in it.
 }
+```
+
+A service that is no run logs its own acts (section 4.6 of the contract):
+
+```go
+made, err := record.ServiceEvent{DeviceID: sender, EventID: id, Stream: stream, Seq: seq, Prev: prev,
+	Ts: now, SeenTs: now, Action: "user.sign-in", Outcome: "ok", Trust: record.TrustService, Source: "sign-in"}.Make()
+// Store made.Bytes, and give made.Hash to the next one as Prev. Seal the newest hash with record.Seal.
+
+verdict, ok := export.TrustedService(record.PolicyHybrid, stream, mlDSAKeyID, ecdsaKeyID)
+// verdict.Relayed records are the word of another system.
 ```
 
 A program that writes a log uses a `Writer` over a store, such as
@@ -147,6 +160,7 @@ AVIARY_VERIFY_PROGRAM="$PWD/../../.build/debug/aviary" go test -run TestSwiftGiv
   the caller.
 - Nothing knows an event that was sent twice. Whoever takes events from a keeper has to see to that.
 - The time between two heartbeats is not looked at, only their number.
+- The `Writer` keeps runs only. A service chains what `ServiceEvent.Make` gives by itself, and signs with `Seal.Sign`.
 - The columns of a database have no vector but `prev_hash`; `Stored.Compare` is tested here only.
 - The forms of section 7 of the contract (`exec`, shells, files, control) have no functions of their own.
   An event takes their attributes as a `Value`.

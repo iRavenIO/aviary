@@ -1,0 +1,343 @@
+{
+  "cases": [
+    {
+      "faults": [
+        {
+          "count": 4,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 4
+        }
+      ],
+      "file": "service.jsonl",
+      "losses": {},
+      "name": "service",
+      "policy": "hybrid",
+      "records": 4,
+      "sealed_through": 4,
+      "warnings": [],
+      "what": "a service's log of its own acts"
+    },
+    {
+      "faults": [
+        {
+          "count": 4,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 4
+        }
+      ],
+      "file": "relayed.jsonl",
+      "losses": {},
+      "name": "relayed",
+      "policy": "hybrid",
+      "records": 4,
+      "sealed_through": 4,
+      "warnings": [],
+      "what": "two records were fetched from another system"
+    },
+    {
+      "faults": [
+        {
+          "count": 4,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 4
+        }
+      ],
+      "file": "changed.jsonl",
+      "losses": {},
+      "name": "changed",
+      "policy": "hybrid",
+      "records": 4,
+      "sealed_through": 4,
+      "warnings": [],
+      "what": "the second record of a service was changed"
+    },
+    {
+      "faults": [
+        {
+          "count": 3,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "seq",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 4
+        }
+      ],
+      "file": "removed.jsonl",
+      "losses": {},
+      "name": "removed",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 4,
+      "warnings": [],
+      "what": "the second record of a service was taken away"
+    },
+    {
+      "faults": [
+        {
+          "count": 3,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "seal",
+          "seq": 4
+        },
+        {
+          "count": 1,
+          "kind": "unsealed-tail",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 3
+        }
+      ],
+      "file": "cut.jsonl",
+      "losses": {},
+      "name": "cut",
+      "policy": "hybrid",
+      "records": 3,
+      "warnings": [],
+      "what": "the last record of a service was taken away"
+    },
+    {
+      "faults": [
+        {
+          "count": 4,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "unsealed-tail",
+          "seq": 4
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 4
+        }
+      ],
+      "file": "unsealed-tail.jsonl",
+      "losses": {},
+      "name": "unsealed-tail",
+      "policy": "hybrid",
+      "records": 4,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "the last record of a service is behind the seal"
+    },
+    {
+      "faults": [
+        {
+          "count": 2,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 2
+        }
+      ],
+      "file": "another-trust.jsonl",
+      "losses": {},
+      "name": "another-trust",
+      "policy": "hybrid",
+      "records": 2,
+      "sealed_through": 2,
+      "warnings": [],
+      "what": "a record of a service says trust host"
+    },
+    {
+      "faults": [
+        {
+          "count": 2,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 2
+        }
+      ],
+      "file": "relayed-without-a-source-id.jsonl",
+      "losses": {},
+      "name": "relayed-without-a-source-id",
+      "policy": "hybrid",
+      "records": 2,
+      "sealed_through": 2,
+      "warnings": [],
+      "what": "a relayed record does not name its source's record"
+    },
+    {
+      "faults": [
+        {
+          "count": 2,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 2
+        }
+      ],
+      "file": "a-loss-is-none.jsonl",
+      "losses": {},
+      "name": "a-loss-is-none",
+      "policy": "hybrid",
+      "records": 2,
+      "sealed_through": 2,
+      "warnings": [],
+      "what": "a service's record with the kind and trust of a loss of a run"
+    },
+    {
+      "faults": [
+        {
+          "count": 2,
+          "kind": "schema",
+          "seq": 1
+        },
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 3
+        }
+      ],
+      "file": "run-event-in-a-service.jsonl",
+      "losses": {},
+      "name": "run-event-in-a-service",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "an event of a run in the log of a service"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "schema",
+          "seq": 2
+        }
+      ],
+      "file": "service-event-in-a-run.jsonl",
+      "losses": {},
+      "name": "service-event-in-a-run",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "a record of a service in the log of a run"
+    },
+    {
+      "faults": [],
+      "file": "runtime.jsonl",
+      "losses": {},
+      "name": "runtime",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "a runtime reports of itself"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "not-ended",
+          "seq": 2
+        }
+      ],
+      "file": "runtime-says-it-ended.jsonl",
+      "losses": {},
+      "name": "runtime-says-it-ended",
+      "policy": "hybrid",
+      "records": 2,
+      "sealed_through": 2,
+      "warnings": [],
+      "what": "a runtime writes an end marker, and the host none"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "no-start",
+          "seq": 1
+        }
+      ],
+      "file": "runtime-says-it-started.jsonl",
+      "losses": {},
+      "name": "runtime-says-it-started",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "a runtime writes a start marker, and the host none"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "columns",
+          "seq": 2
+        }
+      ],
+      "file": "runtime-says-a-loss.jsonl",
+      "losses": {},
+      "name": "runtime-says-a-loss",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "a runtime writes a loss"
+    },
+    {
+      "faults": [],
+      "file": "another-origin.jsonl",
+      "losses": {},
+      "name": "another-origin",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 3,
+      "warnings": [],
+      "what": "an origin that no version knows"
+    }
+  ]
+}

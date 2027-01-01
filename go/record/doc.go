@@ -23,6 +23,9 @@
 // other thing that a key may sign. The [Prefix] is one of a closed list, and the caller chooses it from
 // what it expects.
 //
+// A service that is no run logs its own acts with [ServiceEvent]. Its log is checked by the same functions, and
+// [Export.TrustedService] is the question for it.
+//
 // Sending: [Envelope.Check] holds what was sent beside a body against the body.
 //
 // Writing a log: a [Writer] keeps the log of one sender in a [Store]. Each of its methods is one

@@ -1,6 +1,7 @@
 package record
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -13,6 +14,8 @@ const heartbeatLimit = 150_000_000
 type Options struct {
 	// RunID is the run that every record must name.
 	RunID string
+	// Schema is the one that every record must have: Schema when it is empty, or SchemaService.
+	Schema string
 	// DeviceID is the sender that every record must name. Empty: the first one that a record names.
 	DeviceID string
 	// Database says that the records come from a database that keeps a hash beside each record. A
@@ -47,6 +50,8 @@ type Result struct {
 	Faults Faults
 	// Markers has the faults of step 8. They come after the steps of the seals and the heads.
 	Markers Faults
+	// Relayed is how many records of a service are the word of another system.
+	Relayed int
 	// Records is how many there were.
 	Records int
 	// Losses counts the loss records for each what. The name "" has those that do not say it.
@@ -84,6 +89,7 @@ type Chain struct {
 
 // NewChain begins the check of a run.
 func NewChain(options Options) *Chain {
+	options.Schema = cmp.Or(options.Schema, Schema)
 	c := &Chain{
 		options: options,
 		result: Result{Losses: map[string]int{}, Heads: map[int64]Hash{}, Sender: options.DeviceID,
@@ -155,15 +161,25 @@ func (c *Chain) Add(stored Stored) (Record, error) {
 	}
 	c.previous = next
 
-	if schema, ok := record.Get("schema").Text(); ok && schema != Schema && schema != SchemaMissing {
+	if schema, ok := record.Get("schema").Text(); ok && schema != c.options.Schema && schema != SchemaMissing {
 		c.sender(record)
-		c.fault(FaultSchema, seq, "this version does not know the record's schema")
+		detail := "this version does not know the record's schema"
+		if schema == Schema || schema == SchemaService {
+			detail = "the record's schema is not the one of this log"
+		}
+		c.fault(FaultSchema, seq, detail)
 		return record, err
 	}
 	if wrong := c.wrong(record, err, stored.Compare); wrong != "" {
 		c.fault(FaultColumns, seq, wrong)
 	}
-	if err == nil {
+	switch {
+	case err != nil:
+	case c.options.Schema == SchemaService:
+		if record.Get("trust").is(TrustRelayed) {
+			c.result.Relayed++
+		}
+	default:
 		c.markers.add(record, seq, &c.result)
 	}
 	return record, err
@@ -187,7 +203,7 @@ func (c *Chain) wrong(record Record, unread error, compare func(Record) string) 
 	}
 	c.sender(record)
 	switch {
-	case !record.Get("schema").is(Schema):
+	case !record.Get("schema").is(c.options.Schema):
 		return "schema"
 	case !record.Get("run_id").is(c.options.RunID):
 		return "run_id"
@@ -202,7 +218,11 @@ func (c *Chain) wrong(record Record, unread error, compare func(Record) string) 
 	if _, ok := record.Get("ts").Whole(); !ok {
 		return "ts"
 	}
-	for _, name := range []string{"event_id", "kind", "origin", "trust", "outcome", "summary"} {
+	names := []string{"event_id", "kind", "origin", "trust", "outcome", "summary"}
+	if c.options.Schema == SchemaService {
+		names = names[:1]
+	}
+	for _, name := range names {
 		if record.Get(name).kind != Text {
 			return name
 		}
@@ -210,20 +230,32 @@ func (c *Chain) wrong(record Record, unread error, compare func(Record) string) 
 	if link := record.Get("prev_hash"); link.kind != Absent && link.kind != Text {
 		return "prev_hash"
 	}
-	if record.Get("kind").is(kindLoss) && !record.fromHost() {
-		return "trust of a loss"
+	special := record.wrongEvent
+	if c.options.Schema == SchemaService {
+		special = record.wrongService
 	}
-	if marker := record.Attr("marker"); marker.kind == Text && record.fromHost() &&
-		record.Get("kind").is(kindLifecycle) && !record.Get("origin").is(originHostVM) {
-		return "origin of a marker"
-	}
-	if record.marker() == "start" {
-		if beat := record.Attr("heartbeatSeconds"); beat.kind != Absent && !validHeartbeat(beat) {
-			return "heartbeatSeconds"
-		}
+	if name := special(); name != "" {
+		return name
 	}
 	if compare != nil {
 		return compare(record)
+	}
+	return ""
+}
+
+// wrongEvent names what a loss or a marker of a run has wrong, or "".
+func (r Record) wrongEvent() string {
+	if r.Get("kind").is(kindLoss) && !r.fromHost() {
+		return "trust of a loss"
+	}
+	if marker := r.Attr("marker"); marker.kind == Text && r.fromHost() &&
+		r.Get("kind").is(kindLifecycle) && !r.Get("origin").is(originHostVM) {
+		return "origin of a marker"
+	}
+	if r.marker() == "start" {
+		if beat := r.Attr("heartbeatSeconds"); beat.kind != Absent && !validHeartbeat(beat) {
+			return "heartbeatSeconds"
+		}
 	}
 	return ""
 }
@@ -239,6 +271,9 @@ func (c *Chain) Result() Result {
 	}
 	if !c.chained {
 		out.Legacy, out.Faults = true, nil
+		return out
+	}
+	if c.options.Schema == SchemaService {
 		return out
 	}
 	out.ClosedByCore = c.markers.byCore

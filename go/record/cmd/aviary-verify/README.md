@@ -1,6 +1,6 @@
 # aviary-verify
 
-Checks one export file of an Aviary run. It is for somebody who was given such a file and has no Aviary:
+Checks one export file of an Aviary run, or of the log of a service (`odin-event/v1`). It is for somebody who was given such a file and has no Aviary:
 it needs no daemon, no Mac and no network, and it writes nothing but its answer. On a Mac with Aviary,
 `aviary verify --file` prints the same,
 but for the last line when no `--key` is given: that program can ask the Mac for its keys.
@@ -66,6 +66,9 @@ Run "run_01HZ0000000000000000000000": FAILED
 A status of 0 without `--key` does not say whose log it is. It never says which run it is: a script should
 name the keys and compare the run in the first line with the one it means. `--policy pq` asks for the ML-DSA-87 signature alone. The words
 after a fault's place explain it to a person and can change.
+
+For the log of a service the first and the last line begin with `Stream of a service` in place of `Run`. A note says how many
+records are relayed, which are the word of another system. The program on a Mac does not know this schema and finds a fault.
 
 ## Depends on / used by
 

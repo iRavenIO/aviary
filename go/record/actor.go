@@ -50,8 +50,7 @@ func (a Actor) Check() error {
 }
 
 func checkActorID(name, id string) error {
-	if id == "" || len(id) > maxActorID || !utf8.ValidString(id) ||
-		strings.ContainsFunc(id, func(c rune) bool { return c < 0x20 || c == 0x7F }) {
+	if !plainText(id, maxActorID) {
 		return refuse("%s of the actor is not 1 to %d bytes of text", name, maxActorID)
 	}
 	return nil
@@ -80,10 +79,11 @@ const (
 	ActorKnown
 )
 
-// Actor reads who caused the event. It never guesses: only ActorKnown comes with an actor.
+// Actor reads who caused the event. It never guesses: only ActorKnown comes with an actor. In a relayed record of a
+// service he is the word of the source.
 func (r Record) Actor() (Actor, ActorState) {
 	value := r.members.Get("actor")
-	if value.kind == Absent || !r.fromHost() {
+	if value.kind == Absent || !r.fromHost() && !r.Get("schema").is(SchemaService) {
 		return Actor{}, ActorNotRecorded
 	}
 	var actor Actor
