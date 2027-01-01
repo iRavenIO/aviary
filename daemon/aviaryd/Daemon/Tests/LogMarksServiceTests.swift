@@ -41,7 +41,7 @@ import Testing
 
         var service: LiveLogSeals {
             var service = LiveLogSeals(database: database, holder: holder)
-            service.authorization = FakeAuthorization()
+            service.lock = ActionLock(checker: FakeAuthorization())
             return service
         }
 

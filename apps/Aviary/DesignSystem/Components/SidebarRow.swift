@@ -116,15 +116,18 @@ public struct SidebarRow: View {
     let selected: Bool
     let badge: Int
     let badgeWord: String
+    let note: String?
     let focused: Bool
     let namespace: Namespace.ID
     let action: () -> Void
 
     /// `badgeWord` says what the count counts, for VoiceOver: "active", "to review". `focused`
-    /// draws the ring of the keyboard; the list that holds the rows has the focus.
+    /// draws the ring of the keyboard; the list that holds the rows has the focus. `note` is a
+    /// short word at the end of the row, such as a time left.
     public init(
         title: String, symbol: String, selected: Bool, badge: Int = 0,
-        badgeWord: String = "active", focused: Bool = false, namespace: Namespace.ID,
+        badgeWord: String = "active", note: String? = nil, focused: Bool = false,
+        namespace: Namespace.ID,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -132,6 +135,7 @@ public struct SidebarRow: View {
         self.selected = selected
         self.badge = badge
         self.badgeWord = badgeWord
+        self.note = note
         self.focused = focused
         self.namespace = namespace
         self.action = action
@@ -150,8 +154,8 @@ public struct SidebarRow: View {
                     // shows as the rail when the window has no room for it.
                     .fixedSize()
                 Spacer(minLength: 0)
-                if badge > 0 {
-                    Text("\(badge)")
+                if let end = note ?? (badge > 0 ? "\(badge)" : nil) {
+                    Text(verbatim: end)
                         .avTextStyle("caption")
                         .monospacedDigit()
                         .foregroundStyle(Color.av.textSecondary)

@@ -427,9 +427,18 @@ enum LiveServeServices {
             ForbiddenFolders(
                 homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                 dataFolder: setup.folder.root.path))
+        let lockLoader = store.loader
+        let lockResolver = RunConfigResolver(loader: lockLoader)
+        let noteLock: @Sendable (ActionLockNote) async throws -> Void = { change in
+            try await LiveActionLock.log(change, in: database)
+        }
+        let actionLock = ActionLock(
+            minutes: {
+                LiveActionLock.minutes(in: lockLoader.load(), resolver: lockResolver)
+            }, note: noteLock)
         let changes = ChangeService(
             data: setup.folder, database: database, helper: diffHelper,
-            forbidden: changeForbidden, eventLoss: live.eventLoss,
+            forbidden: changeForbidden, lock: actionLock, eventLoss: live.eventLoss,
             longWrite: live.longWrite)
         // A deleted run's folder can be large: it goes after the delete has answered, one at
         // a time. What a stop leaves is removed by the sweep at the next start.
@@ -753,6 +762,10 @@ enum LiveServeServices {
             projectId: { ProjectLookup.find(folder: $0, in: store.loader.load())?.projectID },
             definitions: { [resources = setup.resources] in resources.allAgentDefinitions() })
 
+        var logSeals = LiveLogSeals(
+            database: database, holder: sealKeyHolder, longWrite: live.longWrite)
+        logSeals.lock = actionLock
+
         var services = ServeServices(
             runs: coordinator,
             reader: EndedRunReader(
@@ -850,8 +863,9 @@ enum LiveServeServices {
             hostFiles: .live,
             allow: allow, mcp: mcp,
             runTools: LiveRunTools(database: database, store: runToolStore),
-            logSeals: LiveLogSeals(
-                database: database, holder: sealKeyHolder, longWrite: live.longWrite),
+            logSeals: logSeals,
+            actionLock: LiveActionLock(
+                lock: actionLock, store: store, root: setup.configRoot, note: noteLock),
             changes: changes,
             events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in

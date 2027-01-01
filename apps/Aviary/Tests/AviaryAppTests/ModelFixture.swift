@@ -187,7 +187,7 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
         return run
     }
 
-    func deleteRun(_ runId: String, authorization: Data) async throws -> DeleteRunReply {
+    func deleteRun(_ runId: String, authorization: Data?) async throws -> DeleteRunReply {
         try check()
         lock.withLock { runs.removeAll { $0.id == runId } }
         return DeleteRunReply(runId: runId)
