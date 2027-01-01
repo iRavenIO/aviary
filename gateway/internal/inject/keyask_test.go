@@ -68,7 +68,17 @@ func TestAKeyWaitsForThePerson(t *testing.T) {
 	if status(t, out) != 200 {
 		t.Errorf("answer %q", out)
 	}
-	e.checkNoSecret(e.stop())
+	end := e.stop()
+	var uses []string
+	for _, m := range e.recordList() {
+		if u, ok := m.(wire.KeyUse); ok {
+			uses = append(uses, u.Slot+" "+u.Host)
+		}
+	}
+	if len(uses) != 2 || uses[0] != keySlot+" "+apiHost || uses[1] != keySlot+" "+gitHost {
+		t.Errorf("uses %q", uses)
+	}
+	e.checkNoSecret(end)
 }
 
 func TestARefusedKeyIsNotAskedForAgain(t *testing.T) {

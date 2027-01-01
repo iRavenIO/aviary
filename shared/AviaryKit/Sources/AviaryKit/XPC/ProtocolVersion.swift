@@ -32,7 +32,8 @@ public enum ProtocolVersion {
     // 66: `actionLock`; `deleteRun` and `acceptRestore` go on without an authorisation while it is open.
     // 67: `setCredential` and `listCredentials` carry a variable and projects.
     // 68: `sshKey`.
-    public static let current = 68
+    // 69: the access kind `key`.
+    public static let current = 69
 
     /// The text, in Aviary's name.
     public static let mismatchMessage = "Restart Aviary to finish updating"

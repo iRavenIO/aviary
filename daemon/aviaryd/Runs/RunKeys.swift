@@ -10,6 +10,8 @@ public struct RunKeyScope: Sendable, Equatable {
     public var policy: PolicyDocument?
     /// The variables that the agent's start sets itself.
     public var variables: Set<String>
+    /// Whether the policy lets an answer "always for this project" about a key count.
+    public var keepsKeyAnswers = true
 
     public init(
         project: String, policy: PolicyDocument? = nil, variables: Set<String> = []
@@ -28,6 +30,8 @@ enum RunKeys {
         var use: KeyUse
         /// The hosts of this run the key may go to: those of the key that the policy leaves open.
         var hosts: [String]
+        /// The hosts for which the person is not asked.
+        var allowedHosts: Set<String> = []
     }
 
     struct Outcome: Equatable {
@@ -160,6 +164,7 @@ enum RunKeys {
             made.prefix = key.slot.kind.formatPrefix
         }
         made.hosts = key.hosts
+        made.askHosts = key.hosts.filter { !key.allowedHosts.contains($0) }
         return made
     }
 

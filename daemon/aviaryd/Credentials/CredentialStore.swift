@@ -32,6 +32,8 @@ public struct CredentialStore: Sendable {
         self.now = now
     }
 
+    var grants: AviaryDatabase { database }
+
     // MARK: set
 
     /// Creates or replaces a slot. A replacement keeps `createdAt` and `lastUsedAt`.
@@ -55,6 +57,7 @@ public struct CredentialStore: Sendable {
         try await change(slot: slot, action: "set") { db in
             if let use { try Self.checkNoOther(db, slot: slot, hosts: hosts, use: use) }
             try secrets.write(slot: slot, secret: secret)
+            try Self.forgetGrants(db, slot: slot)
             try db.execute(
                 sql: """
                     INSERT INTO credentials
@@ -102,6 +105,7 @@ public struct CredentialStore: Sendable {
     public func remove(slot: SlotName) async throws {
         try await change(slot: slot, action: "remove") { db in
             let hadItem = try secrets.delete(slot: slot)
+            try Self.forgetGrants(db, slot: slot)
             try db.execute(
                 sql: "DELETE FROM credentials WHERE id = ?", arguments: [slot.rawValue])
             if db.changesCount == 0 && !hadItem {

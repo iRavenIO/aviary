@@ -9,6 +9,7 @@ dials the real network. One process serves one run.
 |---|---|
 | `inject.go` | `Config`, `Server`, limits, control messages |
 | `exchange.go`, `slots.go` | One request and its upstream connection; credential slots |
+| `keyask.go` | The question to the person before a key of theirs is used |
 | `given.go` | The slots whose values come from files of the keeper pod, on a cluster |
 | `clone.go` | The login of the run's own clone of a private repository, on a cluster |
 | `mask.go` | Masks secrets in answers |

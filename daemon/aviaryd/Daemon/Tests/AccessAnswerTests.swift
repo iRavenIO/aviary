@@ -275,6 +275,32 @@ private struct World {
         #expect(!world.events.all.map(\.summary).joined().contains("me@example.com"))
     }
 
+    @Test(arguments: AccessAnswer.allCases)
+    func theQuestionAboutAKeyIsInTheRecordWithItsName(answer: AccessAnswer) async throws {
+        let world = World()
+        let question = GatewayKeyQuestion(
+            ts: 1, id: 1, slot: "github", host: "api.github.com", method: "GET", path: "/user")
+        async let given = world.access.askKey(run: runID, label: "GitHub", question)
+        while world.access.book.open(run: runID.rawValue).isEmpty { await Task.yield() }
+        let request = try #require(world.access.book.open(run: runID.rawValue).first)
+        #expect(request.target == "GitHub" && request.reason == "api.github.com GET /user")
+        while world.steps.isEmpty { await Task.yield() }
+        _ = try await world.access.answer(run: runID, id: request.id, answer: answer)
+        #expect(await given == answer)
+        #expect(world.rules.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:" + answer.rawValue])
+        let records = world.events.all.compactMap { AccessRequestEvent(event: $0) }
+        #expect(
+            records.map(\.target) == ["GitHub for api.github.com", "GitHub for api.github.com"])
+    }
+
+    @Test func theFirstUseOfAKeyIsAnEventOfTheRun() async throws {
+        let world = World()
+        await world.access.usedKey(
+            run: runID, label: "GitHub", GatewayKeyUse(ts: 1, slot: "github", host: "github.com"))
+        #expect(world.events.all.map(\.summary) == ["Key GitHub was used for github.com"])
+    }
+
     @Test func aSignatureIsAnEventOfTheRun() async throws {
         let world = World()
         await world.access.signedSSH(
@@ -1444,13 +1470,18 @@ private struct World {
             GuestAccessRequest(id: "g", kind: kind, target: "/Users/test/x", port: 0, reason: "r")
         case .path:
             GuestAccessRequest(id: "g", kind: kind, target: ".envrc", port: 0, reason: "r")
-        case .root, .ssh:
+        case .root, .ssh, .key:
             GuestAccessRequest(id: "g", kind: kind, target: "root", port: 0, reason: "r")
         }
     }
 
     /// Asks for `kind` by the way its requests come. True when it was allowed.
     private static func ask(_ kind: AccessRequestKind, _ access: LiveAccessRequests) async -> Bool {
+        if kind == .key {
+            let question = GatewayKeyQuestion(
+                ts: 1, id: 1, slot: "k", host: "a.example", method: "GET", path: "/")
+            return await access.askKey(run: runID, label: "Key", question) != .deny
+        }
         guard kind == .ssh else {
             return await access.answerForAgent(run: runID, asked(kind)) != .deny
         }
@@ -1499,7 +1530,7 @@ private struct World {
             switch kind {
             case .folder: .deny
             case .path: .session
-            case .host, .port, .root, .ssh: .once
+            case .host, .port, .root, .ssh, .key: .once
             }
         _ = try await world.access.answer(run: runID, id: open.id, answer: answer)
         #expect(await allowed == (answer != .deny))

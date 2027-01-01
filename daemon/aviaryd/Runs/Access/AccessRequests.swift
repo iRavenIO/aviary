@@ -164,7 +164,19 @@ public final class AccessRequests: Sendable {
         // A signature is asked only by the daemon's relay (`raiseSSH`), never by a
         // guest's frame or the gateway.
         if request.kind == .ssh { return .refused("only the daemon's relay asks for the key") }
+        if request.kind == .key { return .refused("only the gateway asks for a stored key") }
         return open(request, keyedBy: nil, policy: policy)
+    }
+
+    /// The question of av-injector about a key of the person. The book keys it by the slot and
+    /// the host, and no earlier "once" answers it.
+    public func raiseKey(
+        _ request: AccessRequest, slot: String, host: String, policy: RunPolicyFacts
+    ) -> Raised {
+        guard request.kind == .key, request.source == .gateway else {
+            return .refused("not a request of the gateway")
+        }
+        return open(request, keyedBy: "key|\(slot)|\(host)", policy: policy)
     }
 
     /// The question of the daemon's SSH relay. The book keys it by the key's
@@ -235,7 +247,8 @@ public final class AccessRequests: Sendable {
             switch request.source {
             case .agent:
                 // "allowed just now" never answers for a signature.
-                if request.kind != .ssh, book.allowed.contains(where: { $0.exact == exact }) {
+                if !request.kind.asksForEachUse, book.allowed.contains(where: { $0.exact == exact })
+                {
                     return (.allowed("the person allowed this target just now"), false)
                 }
             case .gateway:
@@ -341,6 +354,11 @@ public final class AccessRequests: Sendable {
             guard !request.target.isEmpty,
                 request.target.utf8.count <= AccessRequest.maxSSHTargetBytes, request.reason != nil
             else { return "the ssh request is not complete" }
+            return nil
+        case .key:
+            guard request.port == nil, !request.target.isEmpty,
+                request.target.utf8.count <= AccessRequest.maxKeyTargetBytes, request.reason != nil
+            else { return "the key request is not complete" }
             return nil
         case .path:
             // The Desktop run asks to change files in an absolute folder,
@@ -481,6 +499,7 @@ public final class AccessRequests: Sendable {
         case .folder: "folder|\(request.target)"
         case .root: "root"
         case .ssh: "ssh|\(request.target)"
+        case .key: "key|\(request.target)"
         case .path: "path|\(request.target)"
         }
     }
@@ -492,6 +511,7 @@ public final class AccessRequests: Sendable {
         case .folder: "folder|\(request.target)"
         case .root: "root"
         case .ssh: "ssh|\(request.target)"
+        case .key: "key|\(request.target)"
         case .path: "path|\(request.target)"
         }
     }
@@ -548,7 +568,7 @@ public final class AccessRequests: Sendable {
                 // `once` is this one command, so it quiets nothing; `session` gives
                 // root until the run ends.
                 if outcome == .session { book.rootGranted = true }
-            } else if outcome != .deny, entry.request.kind != .ssh {
+            } else if outcome != .deny, !entry.request.kind.asksForEachUse {
                 book.allowed.removeAll { now - $0.at >= Self.allowQuiet }
                 book.allowed.append((entry.key, Self.exactKey(entry.request), now))
             }

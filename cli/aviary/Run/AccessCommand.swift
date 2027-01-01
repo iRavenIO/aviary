@@ -45,7 +45,7 @@ enum AccessText {
     static func rows(_ requests: [AccessRequest], style: TerminalStyle = .plain) -> [String] {
         var rows = [["ID", "RUN", "KIND", "TARGET", "SOURCE", "REASON"]]
         for request in requests {
-            let ssh = request.kind == .ssh
+            let ssh = request.kind == .ssh || request.kind == .key
             var target = ssh ? visible(request.target) : safe(request.target)
             if let port = request.port { target += ":\(port)" }
             rows.append([
@@ -199,6 +199,11 @@ extension AccessCommand {
                 if done.kind == .ssh {
                     asked =
                         "SSH key \(AccessText.visible(done.target)) for "
+                        + AccessText.visible(done.reason ?? "")
+                }
+                if done.kind == .key {
+                    asked =
+                        "key \(AccessText.visible(done.target)) for "
                         + AccessText.visible(done.reason ?? "")
                 }
                 context.print(

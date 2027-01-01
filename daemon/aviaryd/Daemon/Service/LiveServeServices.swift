@@ -585,6 +585,22 @@ enum LiveServeServices {
             access.offerRefused(run: run, host: host, port: port)
         }
 
+        let keyQuestions = KeyQuestions(
+            credentials: credentials, gateways: runGateways,
+            project: { run in
+                try? await accessReader.get(run)?.projectId
+            },
+            ask: { run, label, question in
+                await access.askKey(run: run, label: label, question)
+            }, used: { run, label, use in await access.usedKey(run: run, label: label, use) },
+            line: AccessEvents.systemLine)
+        live.sink.setKeyUses { run, use in
+            Task { await keyQuestions.record(use, run: run) }
+        }
+        live.sink.setKeyQuestions { run, question in
+            Task { await keyQuestions.answer(question, run: run) }
+        }
+
         // The share watcher of each run records the versions of its files.
         let history = FileHistoryService(
             data: setup.folder, database: database, helper: diffHelper,

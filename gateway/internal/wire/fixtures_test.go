@@ -117,6 +117,7 @@ func samples(t testing.TB) []Message {
 		CloneLoginGone{},
 		CloneLoginGone{Refused: "the id is in use"},
 		KeyQuestion{Ts: 1764633600000000, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"},
+		KeyUse{Ts: 1764633600000000, Slot: "github", Host: "api.github.com"},
 		Alert{Ts: 1764633600000000, Kind: AlertPlaceholderMisuse, Host: "evil.example", Slot: "anthropic",
 			ConnectionID: 1, ExchangeID: 2, Detail: "placeholder sent to a host outside its rule"},
 		CACertificate{Certificate: ca.certPEM},

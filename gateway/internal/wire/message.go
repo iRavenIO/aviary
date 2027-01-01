@@ -54,6 +54,9 @@ const (
 	// TypeKeyQuestion asks whether a key of the person may go into a request.
 	// Only av-injector sends it.
 	TypeKeyQuestion Type = "key-question"
+	// TypeKeyUse says that a key of the person went to a host. Only
+	// av-injector sends it.
+	TypeKeyUse Type = "key-use"
 	// TypeAlert records a blocked misuse of a credential.
 	TypeAlert Type = "alert"
 	// TypeCACertificate carries the run CA certificate that av-proxy made. It is the first record on av-proxy's
@@ -115,6 +118,7 @@ var registry = map[Type]entry{
 	TypeSetCredential:  {ControlChannel, decodeSetCredential},
 	TypeKeyAnswer:      {ControlChannel, decodePlain[KeyAnswer]},
 	TypeKeyQuestion:    {RecordChannel, decodePlain[KeyQuestion]},
+	TypeKeyUse:         {RecordChannel, decodePlain[KeyUse]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeBlockRanges:    {ControlChannel, decodePlain[BlockRanges]},
 	// Agent browser frames.

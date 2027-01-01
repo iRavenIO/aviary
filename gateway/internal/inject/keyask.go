@@ -24,6 +24,7 @@ type keyAsks struct {
 	closed  bool
 	settled map[keyUse]bool
 	open    map[keyUse]*keyAsk
+	used    map[keyUse]bool
 }
 
 type keyAsk struct {
@@ -72,6 +73,23 @@ func (s *Server) mayUseKey(slot string, req *httpcanon.Request) bool {
 		<-ask.done
 	}
 	return ask.allowed
+}
+
+// keyUsed records the first use of the key of slot on host in this run.
+func (s *Server) keyUsed(slot, host string) {
+	a := &s.asks
+	a.mu.Lock()
+	known := a.used[keyUse{slot, host}]
+	if !known {
+		if a.used == nil {
+			a.used = make(map[keyUse]bool)
+		}
+		a.used[keyUse{slot, host}] = true
+	}
+	a.mu.Unlock()
+	if !known {
+		s.record(wire.KeyUse{Ts: s.micros(), Slot: slot, Host: host})
+	}
 }
 
 // answer settles the open question m.ID. An answer to no open question

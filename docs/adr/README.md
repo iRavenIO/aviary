@@ -18,3 +18,4 @@ Numbers 0001 to 0007 have no file.
 | [0016](0016-one-password-for-a-time.md) | One password for a time | accepted |
 | [0017](0017-keys-of-the-person.md) | Keys of the person | accepted |
 | [0018](0018-one-ssh-key-for-runs.md) | One SSH key for the runs | accepted |
+| [0019](0019-ask-before-a-key-is-used.md) | Ask before a key is used | accepted |

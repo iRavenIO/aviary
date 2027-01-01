@@ -1934,6 +1934,10 @@ public struct RunGatewayAccess: Sendable {
     /// Switches the VM's gateway to a mode and returns the mode it had.
     public var setMode: @Sendable (VMID, GatewayMode) throws(AviaryError) -> GatewayMode
     /// Gives the VM's av-injector a new secret for a slot.
+    public var answerKey: @Sendable (VMID, UInt64, GatewayKeyAnswer) throws(AviaryError) -> Void = {
+        _, _, _ throws(AviaryError) in
+        throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
+    }
     public var setCredential: @Sendable (VMID, String, Secret) throws(AviaryError) -> Void = {
         _, _, _ throws(AviaryError) in
         throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
@@ -2012,6 +2016,13 @@ public struct RunGatewayAccess: Sendable {
                 }
                 return try gateway.push(setMode: mode)
             })
+        access.answerKey = { vm, id, answer throws(AviaryError) in
+            guard let gateway = network.gateway(for: vm) else {
+                throw AviaryError(
+                    .invalidState, message: "The run's network gateway is not running.")
+            }
+            try gateway.push(keyAnswer: answer, id: id)
+        }
         access.setCredential = { vm, slot, secret throws(AviaryError) in
             guard let gateway = network.gateway(for: vm) else {
                 throw AviaryError(
@@ -2144,7 +2155,7 @@ public final class LiveRunGateways: RunGateways {
                     try await keySlots(), to: plan, scope: scope,
                     agentCredentials: agentCredentials)
                 plan = added.plan
-                keys = added.keys
+                keys = try await withGrants(added.keys, scope: scope)
                 start.notes = added.notes
             }
             // The credentials of an agent are alternatives. The rules of the ones the run
@@ -2419,6 +2430,24 @@ public final class LiveRunGateways: RunGateways {
         }
     }
 
+    /// `keys` with the hosts for which the person said "always" in this project. A policy that
+    /// does not allow the kind or that answer leaves every host with a question.
+    private func withGrants(
+        _ keys: [RunKeys.Key], scope: RunKeyScope
+    ) async throws(AviaryError) -> [RunKeys.Key] {
+        guard !keys.isEmpty, scope.keepsKeyAnswers else { return keys }
+        do {
+            let allowed = try await credentials.allowedHosts(project: scope.project)
+            return keys.map { key in
+                var key = key
+                key.allowedHosts = allowed[key.slot.name.rawValue] ?? []
+                return key
+            }
+        } catch {
+            throw AviaryError(.internal, message: "The answers about keys could not be read.")
+        }
+    }
+
     /// The keys of the person that have a secret, by name.
     private func keySlots() async throws(AviaryError) -> [CredentialSlot] {
         do {
@@ -2518,6 +2547,16 @@ public final class LiveRunGateways: RunGateways {
     ) {
         guard let vm = plans.vm(of: .run(run)) else { return }
         access.setCookieSink(vm, sink)
+    }
+
+    /// Answers a key question of the gateway of `run`.
+    public func push(
+        keyAnswer answer: GatewayKeyAnswer, id: UInt64, run: RunID
+    ) async throws(AviaryError) {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(.invalidState, message: "The run has no network gateway.")
+        }
+        try access.answerKey(vm, id, answer)
     }
 
     public func push(removeRule id: String, run: RunID) async throws(AviaryError) {

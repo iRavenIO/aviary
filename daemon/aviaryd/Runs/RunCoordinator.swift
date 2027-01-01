@@ -1990,6 +1990,12 @@ public actor RunCoordinator {
         plan.keyScope = RunKeyScope(
             project: s.project.id, policy: s.config.policy?.document,
             variables: Set(s.launch.defaultEnvironment.keys).union(s.launch.environment.keys))
+        let document = s.config.policy?.document
+        let effective = s.config.effectiveConfig
+        plan.keyScope?.keepsKeyAnswers =
+            PolicyGate.allowsAccessKind(.key, effective: effective, under: document)
+            && PolicyGate.allowedAnswers(effective: effective, under: document)?
+                .contains(.project) ?? true
         // The secrets of the copied servers go to the gateway's plan only.
         s.hostMcp.credentials = []
         s.gatewayEnvironment = try await parts.gateways.prepare(

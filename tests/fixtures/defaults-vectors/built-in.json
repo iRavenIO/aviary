@@ -2996,7 +2996,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {
@@ -3183,7 +3184,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {
@@ -3368,7 +3370,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {
@@ -3555,7 +3558,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {
@@ -3740,7 +3744,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {
@@ -3927,7 +3932,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ]
         },
         "advanced" : {

@@ -136,7 +136,37 @@ import Testing
         #expect(RunKeys.credential(github, placeholder: "p", secret: secret).kind == .authorization)
         let header = RunKeys.credential(other, placeholder: "p", secret: secret)
         #expect(header.kind == .header && header.header == "x-api-key")
-        #expect(header.hosts == ["api.example.com"])
+        #expect(header.hosts == ["api.example.com"] && header.askHosts == ["api.example.com"])
+        var allowed = other
+        allowed.allowedHosts = ["api.example.com"]
+        #expect(RunKeys.credential(allowed, placeholder: "p", secret: secret).askHosts.isEmpty)
+    }
+
+    /// A host the person allowed for the project has no question; a policy that does not keep
+    /// such answers brings it back.
+    @Test(arguments: [true, false])
+    func anAnswerForTheProjectSparesItsHostTheQuestion(kept: Bool) async throws {
+        let rig = try await GatewayRig()
+        try await rig.credentials.set(
+            slot: SlotName("github"), label: "GitHub", kind: Self.bearer,
+            hosts: ["api.github.com", "github.com"], use: KeyUse(variable: "GITHUB_TOKEN"),
+            secret: Secret(text: "real-github-key-0000"))
+        try await rig.credentials.allow(slot: "github", project: "p1", host: "github.com")
+        try await rig.credentials.allow(slot: "github", project: "p2", host: "api.github.com")
+        var plan = try RunNetworkPlan.make(GatewayRig.network(), agentCredentials: [])
+        plan.keyScope = RunKeyScope(project: "p1")
+        plan.keyScope?.keepsKeyAnswers = kept
+        let run = RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W5")!
+        _ = try await rig.gateways.prepare(
+            plan, run: run, agentCredentials: [], signIn: nil,
+            handlers: RunGatewayHandlers(stopped: { _ in }, alert: { _ in }, notice: { _ in }))
+        let entry = try #require(
+            rig.plans.claim(.run(run), vm: VMID(rawValue: "vm_01HZX3K5M7N9P2Q4R6S8T0V2W5")))
+        let credential = try #require(entry.credentials.first { $0.slot == "github" })
+        #expect(
+            credential.askHosts == (kept ? ["api.github.com"] : ["api.github.com", "github.com"]))
+        await rig.gateways.release(run: run)
+        await rig.remove()
     }
 
     @Test func theRunHoldsThePlaceholderAndTheGatewayTheKey() async throws {

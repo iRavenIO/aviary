@@ -83,3 +83,27 @@ func (m KeyAnswer) Validate() error {
 }
 
 func (m KeyAnswer) wireBody() any { return m }
+
+// KeyUse says that the key of Slot went into a request to Host for the first
+// time in this run. The requests themselves are in the exchange records.
+type KeyUse struct {
+	Ts   int64  `json:"ts"`
+	Slot string `json:"slot"`
+	Host string `json:"host"`
+}
+
+// Type returns TypeKeyUse.
+func (KeyUse) Type() Type { return TypeKeyUse }
+
+// Validate checks the record.
+func (m KeyUse) Validate() error {
+	if err := checkTime("ts", m.Ts, true); err != nil {
+		return err
+	}
+	if err := checkIdentifier("slot", m.Slot, true); err != nil {
+		return err
+	}
+	return checkHost("host", m.Host, true)
+}
+
+func (m KeyUse) wireBody() any { return m }

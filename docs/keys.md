@@ -20,6 +20,26 @@ hosts of the key. A placeholder on its way to another host is refused, and an an
 | Git over HTTPS | Clone, pull and push inside the run, also of a private repository. Aviary sets Git's credential helper for the hosts of the key. |
 | A service with a header of its own | Name the header, such as `x-api-key`. Git does not use such a key. |
 
+## Aviary asks first
+
+The first request with a key waits until you answer. The window names the key, the server, and the method and path of
+the request.
+
+| Answer | What it gives |
+|---|---|
+| Allow for this session | Every request to this server with this key, until the run ends |
+| Allow once | Only the requests that wait now |
+| Always for this project | Every run of the project. Replacing or removing the key ends it. |
+| Deny | The request fails, and the run does not ask again for this key and server |
+
+- No answer in time is a no. A run with nobody at the terminal uses only the keys that are always allowed for its
+  project.
+- The run's record holds each question, each answer, and the first use of a key for each server. It names the key,
+  never its value. The requests themselves are in the Network tab.
+- A policy without `key` in `access.kinds` forbids these keys. One with only `once` in `access.answers` asks each time.
+- The agent's own sign-in is not asked about, and neither is a credential without a variable that a rule of
+  `run.network.allow` names.
+
 ## Rules
 
 - The run may reach the hosts of its keys. A rule of `run.network.allow` for the same host keeps its methods and

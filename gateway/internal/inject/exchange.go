@@ -135,6 +135,9 @@ func (s *Server) serve(c net.Conn) {
 		return
 	}
 	if v.swap != nil {
+		if len(v.swap.slot.hosts) > 0 {
+			s.keyUsed(v.swap.slot.name, req.Host)
+		}
 		// The answer to a request that carries a secret must be
 		// readable by the mask, so it asks for no compression, whatever the
 		// guest asked for.
