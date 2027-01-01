@@ -6,7 +6,7 @@ import Testing
 
 @testable import AviaryImages
 
-@Suite(.timeLimit(.minutes(1))) struct ImageStoreTests {
+@Suite(.timeLimit(.minutes(5))) struct ImageStoreTests {
     private static let base = ImageFixtures.base(1, current: true)
 
     private static func report(

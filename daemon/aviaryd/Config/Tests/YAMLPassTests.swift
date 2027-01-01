@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Testing
 
@@ -330,7 +331,7 @@ import Testing
         text += "k: {*a9 : 1}\n? *a9\n: 2\n"
         let start = Date()
         let outcome = Self.run(text)
-        #expect(Date().timeIntervalSince(start) < 2)
+        #expect(!checksTime || Date().timeIntervalSince(start) < 2)
         #expect(outcome.diagnostics.count == 102)
         #expect(outcome.document == nil)
     }
@@ -339,10 +340,10 @@ import Testing
     /// file, so the anchors and aliases behind it reached Yams, which expands aliases used as
     /// keys. The fixture is the review's input with three levels of five, so even
     /// a scan that misses them finishes at once; the time limit is a second guard.
-    @Test(.timeLimit(.minutes(1))) func anchorsBehindACommentAreRefusedByTheScan() throws {
+    @Test(.timeLimit(.minutes(5))) func anchorsBehindACommentAreRefusedByTheScan() throws {
         let start = Date()
         let outcome = try Self.fixture("anchor-behind-comment")
-        #expect(Date().timeIntervalSince(start) < 2)
+        #expect(!checksTime || Date().timeIntervalSince(start) < 2)
         // The scan's own words, not the tree check's: Yams never ran.
         #expect(outcome.diagnostics.count == 14, "\(outcome.diagnostics.map { $0.render() })")
         let first = outcome.diagnostics.first?.problem ?? ""

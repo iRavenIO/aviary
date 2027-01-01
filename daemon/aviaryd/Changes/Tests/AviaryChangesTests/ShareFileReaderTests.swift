@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -83,7 +84,7 @@ import Testing
         }
         #expect(content == nil)
         #expect(reported == Int64(size))
-        #expect(Date().timeIntervalSince(started) < 5, "only cap + 1 bytes are read")
+        #expect(!checksTime || Date().timeIntervalSince(started) < 5, "only cap + 1 bytes are read")
     }
 
     @Test func aSymlinkToAFileOutsideTheShareIsNotRead() throws {

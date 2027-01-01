@@ -62,7 +62,7 @@ final class FakeBuildGateways: BuildGateways {
     func release(build: BuildID) async { state.withLock { $0.calls.append("release") } }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct BuildNetworkTests {
+@Suite(.timeLimit(.minutes(5))) struct BuildNetworkTests {
     /// A build with no known agent reaches Ubuntu and Node.js only.
     static let baseHosts = [
         "ports.ubuntu.com", "nodejs.org", "storage.googleapis.com", "registry.npmjs.org",
@@ -248,7 +248,7 @@ final class FakeBuildGateways: BuildGateways {
 
 // MARK: Image builder sandbox
 
-@Suite(.timeLimit(.minutes(1))) struct ImageBuilderSandboxTests {
+@Suite(.timeLimit(.minutes(5))) struct ImageBuilderSandboxTests {
     /// The repository's `sandbox/imagebuilder.sb`.
     static let realProfile = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

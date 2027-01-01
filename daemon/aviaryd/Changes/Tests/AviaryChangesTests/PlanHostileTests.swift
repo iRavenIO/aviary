@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import AviaryWorkspace
 import Foundation
 import Testing
@@ -330,7 +331,7 @@ import Testing
         let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let plan = ApplyPlanner.plan(input)
         let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
-        #expect(seconds < 60, "took \(seconds) s")
+        #expect(!checksTime || seconds < 60, "took \(seconds) s")
         #expect(plan.files.count == input.changes.count)
         Self.checkOrder(plan, project: project)
     }

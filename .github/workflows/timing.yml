@@ -1,0 +1,67 @@
+name: timing
+
+# The tests that ask "is it fast enough". They block nothing: the speed of a shared runner is no answer about a change.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timing
+  cancel-in-progress: true
+
+env:
+  AVIARY_TIMING: '1'
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  go:
+    name: Go (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: '**/go.sum'
+      - name: Test
+        run: |
+          result=0
+          for package in helpers/av-diff/internal/textdiff helpers/av-diff/internal/tree gateway/internal/sniff \
+            guest/linux/cmd/aviary-a1probe/probe; do
+            (cd "$package" && go test -count=1 -v .) >> "$RUNNER_TEMP/go.log" 2>&1 || result=1
+          done
+          { echo '```'; grep -E '^(ok|FAIL)|--- FAIL| took |compared in' "$RUNNER_TEMP/go.log"; echo '```'; } |
+            tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+
+  swift:
+    name: Swift (macOS)
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift build --build-tests
+      - name: Test
+        run: |
+          result=0
+          swift test --skip-build --no-parallel \
+            --filter 'StrictReaderTests|YAMLPassTests|PlanHostileTests|SafeFSPathTests|ShareFileReaderTests|ChangeServiceTests|ChangeStoreTests|EventQueryTests' \
+            > "$RUNNER_TEMP/swift.log" 2>&1 || result=1
+          { echo '```'; grep -E 'Test run with|recorded an issue| took ' "$RUNNER_TEMP/swift.log"; echo '```'; } |
+            tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"

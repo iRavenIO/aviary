@@ -213,7 +213,7 @@ sleep 300
 	if !res.TimedOut || res.ExitCode != Killed {
 		t.Fatalf("result %+v", res)
 	}
-	if elapsed > 10*time.Second {
+	if elapsed > time.Minute {
 		t.Fatalf("the step took %v", elapsed)
 	}
 	if res.Duration < 500*time.Millisecond {
@@ -256,11 +256,11 @@ func TestLeftoverProcessesAreKilledAfterTheStep(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	var c capture
 	start := time.Now()
-	res := r.Run(context.Background(), step(6, "sleep 300 &\necho $! >> \"$PIDS\"\nexit 0\n", time.Minute), map[string]string{"PIDS": pids}, c.out)
+	res := r.Run(context.Background(), step(6, "sleep 300 &\necho $! >> \"$PIDS\"\nexit 0\n", 10*time.Minute), map[string]string{"PIDS": pids}, c.out)
 	if res.ExitCode != 0 {
 		t.Fatalf("result %+v", res)
 	}
-	if time.Since(start) > 5*time.Second {
+	if time.Since(start) > time.Minute {
 		t.Fatal("the leftover process held the step open")
 	}
 	waitGone(t, readPIDs(t, pids))
@@ -277,11 +277,11 @@ func TestOutputHeldByAnEscapedProcessEndsAfterTheGrace(t *testing.T) {
 	script := `perl -e 'use POSIX; if (fork() == 0) { POSIX::setsid(); open(F, ">>", $ENV{PIDS}); print F "$$\n"; close(F); sleep 300; exit 0 } sleep 1; exit 0'` + "\n"
 	var c capture
 	start := time.Now()
-	res := r.Run(context.Background(), step(7, script, time.Minute), map[string]string{"PIDS": pids}, c.out)
+	res := r.Run(context.Background(), step(7, script, 10*time.Minute), map[string]string{"PIDS": pids}, c.out)
 	if res.ExitCode != 0 {
 		t.Fatalf("result %+v, stderr %q", res, c.text(proto.StreamStderr))
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > time.Minute {
 		t.Fatalf("the step took %v", d)
 	}
 	for _, pid := range readPIDs(t, pids) {

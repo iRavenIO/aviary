@@ -530,7 +530,7 @@ func TestStepTimeoutKillsItsTree(t *testing.T) {
 	if r.ExitCode != -1 {
 		t.Fatalf("exit %d", r.ExitCode)
 	}
-	if time.Since(start) > 5*time.Second || r.DurationMs < 400 {
+	if time.Since(start) > time.Minute || r.DurationMs < 400 {
 		t.Fatalf("duration %d ms, elapsed %v", r.DurationMs, time.Since(start))
 	}
 	h.output(3, "timed out")

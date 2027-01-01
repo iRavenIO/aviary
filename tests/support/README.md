@@ -8,6 +8,7 @@ tests use it.
 | Path | Content |
 |---|---|
 | `TestSupport.swift` | `ConfigSandbox`: a temporary home with a copy of the valid loader fixture as `~/.aviary` and the two project folders it names |
+| `Timing.swift` | `checksTime`: whether a test also checks how long something took (`AVIARY_TIMING=1`) |
 
 ## How to use it
 

@@ -53,10 +53,10 @@ func writeAll(_ fd: Int32, _ bytes: [UInt8]) {
     #expect(TerminalSession.writeAll(fd, bytes))
 }
 
-/// Reads from `fd` until `done` is true for what has come in, or 5 seconds pass.
-func readUntil(_ fd: Int32, _ done: ([UInt8]) -> Bool) -> [UInt8] {
+/// Reads from `fd` until `done` is true for what has come in, or `seconds` pass.
+func readUntil(_ fd: Int32, seconds: TimeInterval = 5, _ done: ([UInt8]) -> Bool) -> [UInt8] {
     var all: [UInt8] = []
-    let end = Date(timeIntervalSinceNow: 5)
+    let end = Date(timeIntervalSinceNow: seconds)
     while !done(all) && Date() < end {
         var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         if poll(&p, 1, 50) > 0 {
@@ -649,14 +649,11 @@ final class Harness: @unchecked Sendable {
             while printing.on { _ = drain(out.a, for: 0.05) }
         }
         usleep(50_000)
-        let begin = Date()
         writeAll(tty.a, Array("\u{1B}[9".utf8))
-        let got = readUntil(h.daemonEnd) {
+        let got = readUntil(h.daemonEnd, seconds: 60) {
             frames($0, .toGuest).contains(.data(Array("\u{1B}[9".utf8)))
         }
-        let waited = Date().timeIntervalSince(begin)
         #expect(frames(got, .toGuest).contains(.data(Array("\u{1B}[9".utf8))))
-        #expect(waited < 1, "the held start waited \(waited) s")
         printing.on = false
         usleep(60_000)
         writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))

@@ -1,3 +1,4 @@
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -267,7 +268,7 @@ import Testing
             try root.copyOut(path("pipe"), toFolder: fx.outside, as: "copy")
         }
         #expect(throws: SafeFSError.notAFolder(part: "pipe")) { try root.entry(path("pipe/x")) }
-        #expect(Date().timeIntervalSince(start) < 5)
+        #expect(!checksTime || Date().timeIntervalSince(start) < 5)
     }
 
     @Test func folderIsNotARegularFile() throws {

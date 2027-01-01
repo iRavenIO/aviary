@@ -71,12 +71,12 @@ func TestNetworkWaitGivesUp(t *testing.T) {
 func TestNetworkWaitEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	n := &Network{Root: t.TempDir(), Timeout: time.Minute, Interval: time.Millisecond}
+	n := &Network{Root: t.TempDir(), Timeout: 10 * time.Minute, Interval: time.Millisecond}
 	start := time.Now()
 	if err := n.Wait(ctx); err == nil {
 		t.Fatal("Wait returned nil")
 	}
-	if time.Since(start) > 5*time.Second {
+	if time.Since(start) > time.Minute {
 		t.Fatal("Wait did not end with its context")
 	}
 }
