@@ -302,7 +302,7 @@ import Testing
     /// `run.context.sift` defaults to off.
     /// `run.keepRunning` and `run.restart` have defaults.
     static let frozenWebAppHash =
-        "5a2776044b052872ca15617ddad6e3dae8a74a48ae223b4a854e3234387edf5e"
+        "84bd8e18583e3f938b465d968d5220111382996862444c44f3023cb5ffe3c42d"
 
     /// Determinism: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

@@ -31,7 +31,6 @@ fi
 
 say "building Aviary $version ($tag)"
 make app VERSION="$version"
-git checkout -- Package.resolved 2>/dev/null || true
 
 built=.build/xcode/Build/Products/Debug/Aviary.app
 shown=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$built/Contents/Info.plist")

@@ -129,7 +129,7 @@ func TestCutStreamGivesGap(t *testing.T) {
 		"before the end":  {full[:strings.Index(full, "event: response.completed")], true},
 	} {
 		h := newHarness(t)
-		c := h.d.Begin(-1, false, at)
+		c := h.d.Begin(-1, "", false, at)
 		c.RequestData(fixture(t, "turn1_request.json"), at)
 		c.RequestEnd(true, at)
 		c.ResponseHead(200, "text/event-stream", false, at)
@@ -146,7 +146,7 @@ func TestCutStreamGivesGap(t *testing.T) {
 	}
 	// A gap from the tee does the same.
 	h := newHarness(t)
-	c := h.d.Begin(-1, false, at)
+	c := h.d.Begin(-1, "", false, at)
 	c.RequestData([]byte(toolsReq), at)
 	c.RequestEnd(true, at)
 	c.ResponseHead(200, "text/event-stream", false, at)
@@ -213,7 +213,7 @@ func TestStreamOverTheLimit(t *testing.T) {
 	chunk := []byte(strings.Repeat(line, (1<<20)/len(line)))
 	h := newHarness(t)
 	at := time.Unix(1_800_000_000, 0)
-	c := h.d.Begin(-1, false, at)
+	c := h.d.Begin(-1, "", false, at)
 	c.RequestData([]byte(toolsReq), at)
 	c.RequestEnd(true, at)
 	c.ResponseHead(200, "text/event-stream", false, at)
@@ -251,7 +251,7 @@ func TestModelErrors(t *testing.T) {
 	}
 	// An encoded error answer is not read.
 	at := time.Unix(1_800_000_000, 0)
-	c := h.d.Begin(-1, false, at)
+	c := h.d.Begin(-1, "", false, at)
 	c.RequestData([]byte(toolsReq), at)
 	c.RequestEnd(true, at)
 	c.ResponseHead(429, "application/json", true, at)

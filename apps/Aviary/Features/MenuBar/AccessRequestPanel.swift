@@ -76,9 +76,7 @@ struct AccessRequestPanel: View {
                         title: words(AccessRequestPanelText.answerTitle(answer, for: request)),
                         allows: answer != .deny, main: Self.isMain(answer, request), gate: gate
                     ) { onAnswer(answer) }
-                    .help(
-                        request.kind == .ssh
-                            ? AccessRequestPanelText.sshAnswerHelp(answer) ?? "" : "")
+                    .help(AccessRequestPanelText.answerHelp(answer, for: request) ?? "")
                 }
             }
         }
@@ -98,9 +96,9 @@ struct AccessRequestPanel: View {
             fact("Agent", AccessRequestPanelText.agentName(run), style: "body")
             fact("Project", AccessRequestPanelText.projectPath(run))
             fact("Asks for", words(AccessRequestPanelText.kindWords(request.kind)), style: "body")
-            if request.kind == .ssh {
+            if let rows = AccessRequestPanelText.keyFacts(request) {
                 // The key, the server and what a signing gives.
-                ForEach(AccessRequestPanelText.sshRows(request)) { row in
+                ForEach(rows) { row in
                     fact(row.label, row.value, lines: row.mayBeCut ? 2 : nil)
                 }
             } else {

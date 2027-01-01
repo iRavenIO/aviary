@@ -16,7 +16,7 @@ and is tested apart from the rest.
 | `Sources/AviaryAccount/AccountProblem.swift` | Every error, with what a person can do |
 | `Sources/AviaryAccount/Concealed.swift` | A password or code that no print shows |
 | `Sources/AviaryAccount/Policy.swift` | The policy route and `PolicyReceiver`, which the daemon side implements |
-| `Sources/AviaryAccount/PolicySync.swift` | Fetches when started and once a day, sooner after a failure |
+| `Sources/AviaryAccount/PolicySync.swift` | Fetches when started, every 15 minutes and after a wake; sooner after a failure or while no document can be read |
 | `Sources/AviaryAccount/PolicyOutbox.swift` | Repeats a call the daemon did not keep, never an older one after a newer |
 | `Tests/AviaryAccountTests/` | Tests, with a stand-in server on 127.0.0.1 and a fake Keychain |
 
@@ -63,6 +63,10 @@ The app depends on it (`apps/Aviary/App/AccountAdapter.swift`).
 - An account is made only where registration is open. The server answers a registration that it does not take like one that it
   takes, so the app asks first and sends no address and no password. An invitation is opened in a browser.
 - A policy is at most 1 MiB.
+- The policy is asked for with the `ETag` of the last answer, and only while the daemon holds a
+  document. A 304, no answer and a fault hand over no document, so they lift no rule.
+- The first question after a start of the app or a wake waits up to 5 seconds, and the repeats move
+  by up to 10 percent. A sign-in and "Check now" do not wait.
 - The daemon is told to forget before the server is told of a sign-out, and when a start finds no session.
 - A release build takes https only. A plain `http` address on 127.0.0.1 exists in debug builds, for the tests.
 
@@ -77,6 +81,5 @@ cd shared/AviaryAccount && ../../scripts/timed.sh 10 ../../.build/logs/account-t
 - No screens here; the app has them (`apps/Aviary`).
 - Shown are address with password and Apple, each when the server offers it. Nothing else.
 - A provider sign-in opens the server's sign-in page: a native app cannot name the provider.
-- The library shows no answer headers, so no `ETag` is read from the policy route.
 - The account ran against a real Odin 0.5.3 on one Mac, with made-up people. That release has no documents,
   so the policy ran against a development build of Odin only. The sign-in with Apple, and the Keychain with a real server, were not tried.

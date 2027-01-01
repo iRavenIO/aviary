@@ -236,8 +236,9 @@ var errBodyTooLong = errors.New("proxy: body longer than the limit")
 // readBudgeted reads r whole, up to limit bytes, taking budget for every
 // buffer before it is made. known is the declared length, or a negative
 // number when there is none. On success it returns the body and the bytes it
-// holds; the caller releases them. On an error it holds nothing.
-func readBudgeted(r io.Reader, known, limit int64, b *budget, wait time.Duration) ([]byte, int64, error) {
+// holds; the caller releases them. On an error it holds nothing. before is what
+// the caller holds already.
+func readBudgeted(r io.Reader, known, limit int64, b *budget, wait time.Duration, before int64) ([]byte, int64, error) {
 	deadline := time.Now().Add(wait)
 	first := int64(bodyFirstBuffer)
 	if known >= 0 {
@@ -251,7 +252,7 @@ func readBudgeted(r io.Reader, known, limit int64, b *budget, wait time.Duration
 	if first > limit {
 		first = limit
 	}
-	if err := b.acquire(first, time.Until(deadline)); err != nil {
+	if err := b.acquireHolding(first, before, time.Until(deadline)); err != nil {
 		return nil, 0, err
 	}
 	held := first
@@ -269,7 +270,7 @@ func readBudgeted(r io.Reader, known, limit int64, b *budget, wait time.Duration
 			if next > limit {
 				next = limit
 			}
-			if err := b.acquireHolding(next, held, time.Until(deadline)); err != nil {
+			if err := b.acquireHolding(next, before+held, time.Until(deadline)); err != nil {
 				b.release(held)
 				return nil, 0, err
 			}

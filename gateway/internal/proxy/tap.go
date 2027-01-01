@@ -495,7 +495,8 @@ func (t *tapper) begin(ex *exchange) *tap {
 	at := tp.now()
 	var info decodeInfo
 	if tp.decode {
-		info = decodeInfo{ContentLength: req.ContentLength, Encoded: encodedBody(req.Header),
+		coding, err := bodyCoding(req.Header)
+		info = decodeInfo{ContentLength: req.ContentLength, Coding: coding, Encoded: err != nil,
 			Header: append(httpcanon.Header(nil), req.Header...), Fold: ex.folded.mark}
 		if req.ContentLength == httpcanon.UnknownLength {
 			info.ContentLength = -1

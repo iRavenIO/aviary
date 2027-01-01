@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/iRavenIO/aviary/go/core/intake"
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
 	"github.com/iRavenIO/aviary/go/run"
 	corev1 "k8s.io/api/core/v1"
@@ -105,6 +106,9 @@ var stateOf = map[v1alpha1.EndReason]v1alpha1.RunState{
 }
 
 var (
+	// knownToCore are the words with which the core refuses a keeper for a run that it has seen.
+	knownToCore = []string{intake.CodeOtherSpool, intake.CodeOldKeeper, intake.CodeGone, intake.CodeRestored}
+
 	signalForm = regexp.MustCompile(`^SIG[A-Z0-9]{1,16}$`)
 	// failures has the codes that a keeper gives, and for each what a person reads. The keeper's own words are in
 	// the log of the run.
@@ -166,6 +170,10 @@ func readMessage(text string, code int32) (*report, error) {
 	if in.Failure != "" {
 		if why := causes[in.Cause]; why != "" && in.Failure == "start_failed" {
 			said += " " + why
+		}
+		// The core knows the id of the run from before, for example from before the Run lost its status.
+		if in.Failure == "start_failed" && slices.Contains(knownToCore, in.Refusal) {
+			said += " The core refused to start it. If this run was known to the core from before, its work may have run already."
 		}
 		out.Failure = &failure{string(in.Failure), said}
 		if in.Failure == "start_failed" && in.Cause == run.CauseVisitor {

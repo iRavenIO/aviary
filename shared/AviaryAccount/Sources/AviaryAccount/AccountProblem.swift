@@ -9,6 +9,8 @@ public enum AccountProblem: Error, Sendable, Equatable {
     case tooManyTries(retryAfterSeconds: Int?)
     case addressNotProven
     case tookTooLong
+    /// Somebody else set the password, and the person has not chosen their own yet.
+    case ownPasswordNeeded
     case registrationClosed
     case addressDomainNotAllowed
     case signInNotAllowedForApp
@@ -38,6 +40,7 @@ public enum AccountProblem: Error, Sendable, Equatable {
         case .tooManyTries: "Too many tries. Wait, then try again."
         case .addressNotProven: "Open the link in the mail to prove your address."
         case .tookTooLong: "The sign-in took too long. Begin again."
+        case .ownPasswordNeeded: "Choose your own password on the sign-in page first."
         case .registrationClosed:
             "You cannot create an account here. With an invitation, open its link in a browser, then sign in."
         case .addressDomainNotAllowed: "This server does not take addresses of this domain."
@@ -82,6 +85,7 @@ public enum AccountProblem: Error, Sendable, Equatable {
             return .tooManyTries(retryAfterSeconds: error.retryAfter.map { Int($0) })
         case "email_not_verified": return .addressNotProven
         case "transaction_expired": return .tookTooLong
+        case "new_password_required": return .ownPasswordNeeded
         case "registration_closed": return .registrationClosed
         case "domain_not_allowed": return .addressDomainNotAllowed
         case "direct_signin_not_allowed": return .signInNotAllowedForApp

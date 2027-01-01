@@ -161,6 +161,12 @@ extension FakeDaemon {
         reply(made.payload, made.error)
     }
 
+    func sshKey(
+        request: Data, passphrase: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        actionLock(request: request, reply: reply)
+    }
+
     func actionLock(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<LogMarksReply, AviaryError>.failure(

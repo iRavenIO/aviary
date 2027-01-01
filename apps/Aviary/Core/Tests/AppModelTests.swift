@@ -328,6 +328,34 @@ func makeModel(
         await model.shutdown()
     }
 
+    /// The client asks a read once more when it was late, and a write never.
+    @Test func onlyTheSecondLateAnswerInARowIsAnError() async throws {
+        func asked(late: Int, again: Bool) async -> (calls: Int, answer: String?) {
+            let calls = Mutex(0)
+            let answer = try? await LiveDaemonClient.askAgainWhenLate(again) {
+                let call = calls.withLock { n -> Int in
+                    n += 1
+                    return n
+                }
+                if call <= late { throw CallTimedOut() }
+                return "the runs"
+            }
+            return (calls.withLock { $0 }, answer)
+        }
+        for (late, again, calls, answered) in [
+            (0, true, 1, true), (1, true, 2, true), (2, true, 2, false),
+            (0, false, 1, true), (1, false, 1, false),
+        ] {
+            let got = await asked(late: late, again: again)
+            #expect(got.calls == calls && (got.answer != nil) == answered)
+        }
+        await #expect(throws: AviaryError.self) {
+            _ = try await LiveDaemonClient.askAgainWhenLate(true) { () -> String in
+                throw AviaryError(.internal, message: "The database is locked.")
+            }
+        }
+    }
+
     /// `hello` answered, so a list that times out on the first try is busy, not gone.
     @Test func aFirstListThatTimesOutIsNotGone() async {
         let client = FakeClient()

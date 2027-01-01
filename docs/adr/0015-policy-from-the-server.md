@@ -11,7 +11,7 @@ document later. A person may sign in to a server of Aviary; without an account n
 
 1. The server holds one document of the kind `Policy` for the installation, in the format of ADR 0011. Its source is
    `server`.
-2. The app fetches it at sign-in, at each start, once a day, and again soon after a failure. It hands the exact bytes,
+2. The app fetches it at sign-in, at each start, every 15 minutes, after a wake, and again soon after a failure. It hands the exact bytes,
    or the failure, to the daemon. Only the daemon
    judges, keeps and applies it.
 3. The way is TLS to the server that is set. There is no signature of its own in this version.

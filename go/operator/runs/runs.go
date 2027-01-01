@@ -2,7 +2,7 @@ package runs
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -74,8 +74,12 @@ func (r *Runs) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, er
 		if err := r.trusted(ctx, run); err != nil {
 			return r.stopped(ctx, run, err)
 		}
-		err := r.status(ctx, run, func(s *v1alpha1.RunStatus) {
-			s.ID = newRunID(r.Now())
+		id, err := runID(run)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		err = r.status(ctx, run, func(s *v1alpha1.RunStatus) {
+			s.ID = id
 			s.State = v1alpha1.StatePreparing
 		})
 		if err != nil {
@@ -804,15 +808,23 @@ func (r *Runs) status(ctx context.Context, run *v1alpha1.Run, change func(*v1alp
 	return r.Client.Status().Patch(ctx, run, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 }
 
-// newRunID makes `run_` and a ULID: 48 bits of time, 80 bits by chance.
-func newRunID(now time.Time) v1alpha1.RunID {
+// idLabel begins what the random part of a run id is counted over.
+const idLabel = "aviary-run-id/v1\n"
+
+// runID makes `run_` and a ULID out of the object itself: 48 bits of its creation time and 80 bits of SHA-256 over its uid.
+// So a Run that lost its status gets the id it had, and the core knows it. The id is no secret.
+func runID(run *v1alpha1.Run) (v1alpha1.RunID, error) {
 	const letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	if run.UID == "" || run.CreationTimestamp.IsZero() {
+		return "", errors.New("the API server gave a Run without a uid or a creation time")
+	}
 	var raw [16]byte
-	ms := uint64(now.UnixMilli())
+	ms := uint64(run.CreationTimestamp.UnixMilli())
 	for i := range 6 {
 		raw[i] = byte(ms >> (40 - 8*i))
 	}
-	_, _ = rand.Read(raw[6:]) // never fails: the program stops when the system has no randomness
+	sum := sha256.Sum256([]byte(idLabel + string(run.UID)))
+	copy(raw[6:], sum[:])
 	out := make([]byte, 26)
 	for i := range out {
 		// 26 letters of 5 bits are 130 bits; the first two are zero.
@@ -825,7 +837,7 @@ func newRunID(now time.Time) v1alpha1.RunID {
 		}
 		out[i] = letters[v]
 	}
-	return v1alpha1.RunID("run_" + string(out))
+	return v1alpha1.RunID("run_" + string(out)), nil
 }
 
 func cut(s string, most int) string {

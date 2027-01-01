@@ -1814,7 +1814,7 @@ enum SchemaChecks {
         for (index, item) in items.enumerated() {
             c.oneOf(
                 item, path.appending(index: index),
-                ["host", "port", "folder", "root", "ssh", "path"], hint: nil)
+                ["host", "port", "folder", "root", "ssh", "path", "key"], hint: nil)
         }
     }
 

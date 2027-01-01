@@ -269,6 +269,7 @@ struct CheckedCredential: Sendable, Equatable {
     var kind: CredentialKind
     var hosts: [String]
     var placeholderPrefix: String
+    var use: KeyUse?
 }
 
 /// The credential methods before they are wired: each one answers that it is not available.
@@ -601,6 +602,8 @@ struct ServeServices: Sendable {
     var runTools: any RunToolsServing = UnavailableRunTools()
     /// `aviary log reseal`. The default answers "not available".
     var logSeals: any LogSealServing = UnavailableLogSeals()
+    /// The SSH key of the runs. The default answers "not available".
+    var sshKey: any SSHKeyServing = UnavailableSSHKey()
     /// The lock before the actions that need a password. The default answers "not available".
     var actionLock: any ActionLockServing = UnavailableActionLock()
     /// The memory calls. The default answers "not available".

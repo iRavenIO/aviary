@@ -89,8 +89,9 @@ struct BackgroundTasksSection: View {
                         .accessibilityHidden(true)
                     Text(task.state.word)
                     Spacer(minLength: Tokens.Spacing.s)
-                    Text(verbatim: EventRows.time(task.ts, timeZone: timeZone))
-                        .monospacedDigit()
+                    TimelineView(.periodic(from: .now, by: task.state == .running ? 1 : 3600)) {
+                        Text(verbatim: time(task, now: $0.date)).monospacedDigit()
+                    }
                 }
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
@@ -106,12 +107,23 @@ struct BackgroundTasksSection: View {
         .accessibilityHint("Opens the task")
     }
 
+    /// When the task started, and how long it runs or ran when the data says so.
+    private func time(_ task: RunBackgroundTask, now: Date) -> String {
+        let start = EventRows.time(task.ts, timeZone: timeZone)
+        let end =
+            task.endTs
+            ?? (task.state == .running ? Int64(now.timeIntervalSince1970 * 1_000_000) : nil)
+        guard let end, end >= task.ts else { return start }
+        return "\(start) \u{00B7} \(Formatting.duration(Double(end - task.ts) / 1_000_000))"
+    }
+
     /// The icon beside the word of a state.
     static func symbol(_ state: BackgroundTaskState) -> String {
         switch state {
         case .running: Tokens.Icons.State.running.symbol
         case .ended: "checkmark.circle"
         case .failed: Tokens.Icons.State.failed.symbol
+        case .stopped: Tokens.Icons.State.stopped.symbol
         case .unknown: "questionmark.circle"
         }
     }
@@ -121,7 +133,7 @@ struct BackgroundTasksSection: View {
         case .running: Color.av.stateRunning
         case .ended: Color.av.stateCompleted
         case .failed: Color.av.stateFailed
-        case .unknown: Color.av.textTertiary
+        case .stopped, .unknown: Color.av.textTertiary
         }
     }
 }

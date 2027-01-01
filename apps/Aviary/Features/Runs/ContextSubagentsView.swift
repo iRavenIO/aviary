@@ -81,12 +81,10 @@ struct ContextSubagentsView: View {
             .help(call.row.name)
     }
 
-    /// The data says only whether a subagent still works, not whether it failed.
     private func state(_ call: SubagentCall) -> some View {
         StateBadge(
-            call.row.isRunning ? "Running" : "Done",
-            tone: call.row.isRunning ? Color.av.stateRunning : Color.av.stateCompleted,
-            symbol: (call.row.isRunning ? Tokens.Icons.State.running : .done).symbol)
+            call.row.stateWord, tone: BackgroundTasksSection.color(call.row.state),
+            symbol: BackgroundTasksSection.symbol(call.row.state))
     }
 
     @ViewBuilder private func facts(_ call: SubagentCall) -> some View {

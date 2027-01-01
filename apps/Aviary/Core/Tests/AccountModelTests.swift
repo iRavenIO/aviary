@@ -106,7 +106,16 @@ private actor FakeSession: AccountSession {
     func forgotPassword(email: String) async throws {}
     func signOut() async throws { signOuts += 1 }
     func deleteAccount(password: String?) async throws { _ = try result() }
-    func fetchPolicy() async -> AccountPolicyFetch { policy }
+    private(set) var fetches = 0
+    private(set) var wakes = 0
+    var asked: AccountPolicyAsked?
+    func set(asked: AccountPolicyAsked?) { self.asked = asked }
+    func fetchPolicy() async -> AccountPolicyFetch {
+        fetches += 1
+        return policy
+    }
+    func policyAsked() async -> AccountPolicyAsked? { asked }
+    func wake() async { wakes += 1 }
 }
 
 @MainActor private func model(
@@ -170,6 +179,39 @@ private func suite() -> UserDefaults {
         await account.load()
         await account.signIn(email: "a@b.example", password: "x")
         #expect(account.policyProblem?.contains("It needs Odin 0.6.0. Sign out") == true)
+    }
+
+    @Test func aKeptSessionLeavesTheFirstQuestionToTheAccount() async {
+        let session = FakeSession(name: "Pat")
+        let account = model(FakeDaemon(), session, defaults: suite())
+        await account.load()
+        #expect(account.phase == .signedIn(name: "Pat"))
+        #expect(await session.fetches == 0)
+        #expect(account.policyAskedAt == nil)
+        await session.set(asked: AccountPolicyAsked(at: 7, failure: .serverFault))
+        await account.policyChanged()
+        #expect(account.policyAskedAt == 7)
+        #expect(account.policyProblem?.hasSuffix("The server has a fault.") == true)
+        await session.set(asked: AccountPolicyAsked(at: 8, failure: nil))
+        await account.policyChanged()
+        #expect(account.policyAskedAt == 8)
+        #expect(account.policyProblem == nil)
+        await account.wake()
+        #expect(await session.wakes == 1)
+        await account.signOut()
+        #expect(account.policyAskedAt == nil)
+    }
+
+    @Test func theRulesSayWhoseTheyAreAndWhenTheyWereAskedFor() {
+        let reply = ServerPolicyReply(server: "https://aviary.example", id: "acme", version: 3)
+        #expect(
+            AccountText.policy(reply, asked: 2) { "\($0)" } == [
+                "Policy acme, version 3", "From https://aviary.example", "Last asked 2",
+            ])
+        #expect(
+            AccountText.policy(ServerPolicyReply(), asked: 2) { "\($0)" } == [
+                "No policy from a server.", "Last asked 2",
+            ])
     }
 
     @Test func theDaemonAsksForASignOut() async {

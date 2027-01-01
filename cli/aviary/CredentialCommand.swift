@@ -80,6 +80,11 @@ extension CredentialCommand {
 
                   printf '%s\\n' "$KEY" | aviary credential set openai \\
                     --header Authorization --format 'Bearer {secret}' --host api.openai.com
+
+                A key of your own, which a run gets as a placeholder in a variable:
+
+                  printf '%s\\n' "$TOKEN" | aviary credential set github \\
+                    --variable GITHUB_TOKEN --host github.com --host api.github.com
                 """)
 
         @Argument(
@@ -128,13 +133,33 @@ extension CredentialCommand {
                 "The text the placeholder starts with. Default: avx_ph_.", valueName: "text"))
         var placeholderPrefix: String?
 
+        @Option(
+            help: ArgumentHelp(
+                "For a key of your own: the variable of a run that holds the placeholder, such "
+                    + "as GITHUB_TOKEN. Without --header the key goes where an API token and "
+                    + "Git over HTTPS expect it. Default: none.",
+                valueName: "name"))
+        var variable: String?
+
+        @Option(
+            name: .customLong("project"),
+            help: ArgumentHelp(
+                "A project that may use the key, by its id. Repeat the option for more. "
+                    + "Default: every project.",
+                valueName: "id"))
+        var projects: [String] = []
+
         func perform(in context: CLIContext) async -> Int32 {
             await perform(in: context, services: .live(context: context))
         }
 
         func perform(in context: CLIContext, services: CredentialServices) async -> Int32 {
             if let status = refuseOptions(in: context) { return status }
-            if kind == .header, header == nil {
+            if variable == nil, !projects.isEmpty {
+                return usage("--project needs --variable <name>.", context)
+            }
+            let ownKey = variable != nil && kind == .header && header == nil && format == nil
+            if kind == .header, header == nil, !ownKey {
                 return usage("a header credential needs --header <name>.", context)
             }
             if kind == .basic, header != nil || format != nil {
@@ -156,8 +181,11 @@ extension CredentialCommand {
                 return usage("the secret is empty; nothing was stored.", context)
             }
             let request = SetCredentialRequest(
-                slot: slot, label: label ?? slot, kind: kind, header: header, format: format,
-                hosts: hosts, placeholderPrefix: placeholderPrefix)
+                slot: slot, label: label ?? slot, kind: kind,
+                header: ownKey ? "authorization" : header,
+                format: ownKey ? "Bearer {secret}" : format, hosts: hosts,
+                placeholderPrefix: placeholderPrefix, variable: variable,
+                projects: projects.isEmpty ? nil : projects)
             let (made, status) = await ImageClient.connect(
                 ImageServices(launcher: services.launcher, signals: { SystemSignalSource() }),
                 context: context)
@@ -271,7 +299,9 @@ extension CredentialCommand {
                 context.print("No credentials. Add one with: aviary credential set <slot>")
                 return
             }
-            var rows = [["Slot", "Label", "Kind", "Hosts", "Prefix", "Secret"]]
+            var rows = [
+                ["Slot", "Label", "Kind", "Hosts", "Prefix", "Secret", "Variable", "Projects"]
+            ]
             for slot in slots {
                 rows.append([
                     ImageText.safe(slot.slot), ImageText.safe(slot.label), slot.kind.rawValue,
@@ -279,6 +309,10 @@ extension CredentialCommand {
                     slot.formatPrefix.isEmpty
                         ? "-" : "\"" + ImageText.safe(slot.formatPrefix) + "\"",
                     slot.hasSecret ? "stored" : "missing",
+                    slot.variable.map(ImageText.safe) ?? "-",
+                    slot.variable == nil
+                        ? "-"
+                        : slot.projects?.map(ImageText.safe).joined(separator: ",") ?? "all",
                 ])
             }
             for line in ImageText.table(rows, style: context.listStyle) { context.print(line) }

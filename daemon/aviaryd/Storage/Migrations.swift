@@ -47,6 +47,9 @@ public enum Migrations {
         Migration(version: Migration0021.version, sql: Migration0021.sql),
         Migration(version: Migration0022.version, sql: Migration0022.sql),
         Migration(version: Migration0023.version, sql: Migration0023.sql),
+        Migration(version: Migration0024.version, sql: Migration0024.sql),
+        Migration(version: Migration0025.version, sql: Migration0025.sql),
+        Migration(version: Migration0026.version, sql: Migration0026.sql),
     ]
 
     /// The file name of the copy made before a migration: `aviary.sqlite.v<n>.bak`, where `n`

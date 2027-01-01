@@ -45,7 +45,7 @@ func FuzzRequest(f *testing.F) {
 		d := New(func(e wire.Event) { evs = append(evs, e) })
 		at := time.Unix(1_800_000_000, 0)
 		for i := 0; i < 2; i++ {
-			c := d.Begin(-1, false, at)
+			c := d.Begin(-1, "", false, at)
 			s := int(uint(split) % uint(len(body)+1))
 			c.RequestData(body[:s], at)
 			c.RequestData(body[s:], at)
@@ -73,7 +73,7 @@ func FuzzStream(f *testing.F) {
 		var evs []wire.Event
 		d := New(func(e wire.Event) { evs = append(evs, e) })
 		at := time.Unix(1_800_000_000, 0)
-		c := d.Begin(int64(len(req)), false, at)
+		c := d.Begin(int64(len(req)), "", false, at)
 		c.RequestData(req, at)
 		c.RequestEnd(true, at)
 		c.ResponseHead(200, "text/event-stream", false, at)
