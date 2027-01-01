@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -126,43 +127,42 @@ func (c *Core) expire(ctx context.Context, run string, whole int64) error {
 		return nil
 	}
 	// A keeper that comes later may still bring a file. Then the count begins anew.
-	return c.expired(ctx, run, "results", "left = -1, expired = 1", intake.FileResult, intake.FileState)
+	// Once somebody had the results removed, a late file goes with the next count.
+	return c.expired(ctx, run, "results", `left = CASE WHEN expired = 1 AND said != x'' THEN 0 ELSE -1 END,
+		said = CASE WHEN expired = 1 THEN said ELSE x'' END, expired = 1`, intake.FileResult, intake.FileState)
 }
 
 // expired records what goes and then takes it away. After a stop between the two the entry comes a second time, and what
 // went without an entry does not exist. The caller has c.mu and c.readers.mu.
 func (c *Core) expired(ctx context.Context, run, what, also string, kinds ...string) error {
-	is := func(kind string) bool {
-		for _, one := range kinds {
-			if one == kind {
-				return true
-			}
-		}
-		return false
-	}
-	key, _, err := c.runKey(run)
-	if err != nil {
+	counted, bytes, err := c.count(run, kinds...)
+	if err != nil || len(counted) == 0 {
 		return err
 	}
-	files, err := objects(c.state.db, key, run, "run = ? AND sha256 = ''", run)
-	if err != nil {
-		return err
-	}
-	var count, bytes int64
-	// Only what the entry counts goes: a file can come between the two.
-	counted := map[string]bool{}
-	for _, file := range files {
-		if is(file.Kind) {
-			count, bytes, counted[file.id] = count+1, bytes+file.Size, true
-		}
-	}
-	if count == 0 {
-		return nil
-	}
-	if err := c.signed(func(w *record.Writer) error { return w.NoteExpired(ctx, run, what, count, bytes) }); err != nil {
+	if err := c.signed(func(w *record.Writer) error { return w.NoteExpired(ctx, run, what, int64(len(counted)), bytes) }); err != nil {
 		c.failed(err)
 		return err
 	}
 	_, _, err = c.takeAway(run, func(o object) bool { return counted[o.id] }, also)
 	return err
+}
+
+// count gives the files of the kinds. Only what an entry counts goes: a file can come between the two.
+func (c *Core) count(run string, kinds ...string) (counted map[string]bool, bytes int64, err error) {
+	key, _, err := c.runKey(run)
+	if err != nil {
+		return nil, 0, err
+	}
+	files, err := objects(c.state.db, key, run, "run = ? AND sha256 = ''", run)
+	if err != nil {
+		return nil, 0, err
+	}
+	counted = map[string]bool{}
+	for _, file := range files {
+		if slices.Contains(kinds, file.Kind) {
+			counted[file.id] = true
+			bytes += file.Size
+		}
+	}
+	return counted, bytes, nil
 }

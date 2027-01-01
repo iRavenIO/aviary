@@ -183,6 +183,9 @@ func New(t *testing.T, fixtures string) *Place {
 		"POST /v1alpha1/runs/{run}/remove": func(w http.ResponseWriter, r *http.Request) {
 			p.say(w, r, `{"id":"`+Run+`","removed_at":"x","events":1,"head":{}}`)
 		},
+		"POST /v1alpha1/runs/{run}/result/remove": func(w http.ResponseWriter, r *http.Request) {
+			p.say(w, r, `{"id":"`+Run+`","removed_at":"2026-12-01T10:00:00.000Z","by":"creator","files":3}`)
+		},
 		"POST /v1alpha1/runs/{run}/execs/{exec}/signal": func(w http.ResponseWriter, r *http.Request) {
 			p.say(w, r, `{"id":"main","kind":"exec","state":"running"}`)
 		},

@@ -436,6 +436,14 @@ type Verdict struct {
 	KeyIDs    []string       `json:"key_ids"`
 	// ClosedByCore: the core wrote the end on the word of the cluster, and no keeper.
 	ClosedByCore bool `json:"closed_by_core,omitempty"`
+	// ResultsRemoved: somebody had the results removed before their time. They are not lost.
+	ResultsRemoved *ResultsRemoved `json:"results_removed,omitempty"`
+}
+
+// ResultsRemoved says when results were removed, and by which right: creator or deleterecords.
+type ResultsRemoved struct {
+	RemovedAt Time   `json:"removed_at"`
+	By        string `json:"by"`
 }
 
 // VerdictFault is one kind of fault a check found.

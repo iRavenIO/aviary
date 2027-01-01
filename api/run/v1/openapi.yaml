@@ -211,7 +211,9 @@ x-aviary-error-codes:
     meaning: The records of the run were removed. Only for a caller who could read them.
   content_expired:
     status: 410
-    meaning: The result or the body was kept for its time and is gone. The log still has its digest.
+    meaning: >-
+      The result or the body was kept for its time and is gone. The log still has its digest. When somebody had the
+      results removed (`removeResults`), `details.reason` is `removed` and `details.removed_at` has the time.
   too_large:
     status: 413
     meaning: Over a limit of the place. `details.limit_bytes` has it.
@@ -1174,6 +1176,49 @@ paths:
         "4XX": { $ref: "#/components/responses/Error" }
         "5XX": { $ref: "#/components/responses/Error" }
 
+  /runs/{run_id}/result/remove:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      operationId: removeResults
+      tags: [after]
+      summary: Remove the results of an ended run now, and keep its records.
+      description: >-
+        For the one who created the run, and for an access with the role `delete`. It takes the stored results and
+        the saved states away before their time, and cannot be undone. It does not take all content of the run
+        away: the records stay, and so do the bodies that they name, which can hold what was asked, written and
+        shown in the run. Copies in a backup of the core's volume stay until that backup is deleted. A live run
+        is `wrong_state`. A second call changes nothing and gives the time of the first one.
+      x-aviary-served-by: core
+      x-aviary-role: view
+      x-aviary-errors: [run_not_found, run_removed, forbidden, wrong_state, log_unavailable]
+      x-aviary-records: ["Installation log: `results-removed` with the right and the number of files, before they go. Who it was stands as a digest."]
+      x-aviary-limits: ["With the role `use` only for the one who created the run, else `forbidden`.", "A file that the keeper still sends afterwards goes too, with the next count of the days."]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        "200":
+          description: The results are gone.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, removed_at, by, files]
+                additionalProperties: false
+                properties:
+                  id: { $ref: "#/components/schemas/RunId" }
+                  removed_at: { $ref: "#/components/schemas/Time" }
+                  by: { $ref: "#/components/schemas/RemovedBy" }
+                  files:
+                    description: How many files this call took away. 0 when there were none.
+                    type: integer
+                    minimum: 0
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
   /runs/{run_id}/remove:
     parameters:
       - $ref: "#/components/parameters/RunId"
@@ -2083,6 +2128,11 @@ components:
               digest: { $ref: "#/components/schemas/Digest" }
               changed: { type: integer, minimum: 0 }
               deleted: { type: integer, minimum: 0 }
+    RemovedBy:
+      description: The right by which results were removed. `creator` is the one who created the run.
+      type: string
+      enum: [creator, deleterecords]
+
     Verdict:
       type: object
       required: [run_id, valid, ended, checked_at, events, lost, faults, key_ids]
@@ -2096,6 +2146,14 @@ components:
         closed_by_core:
           description: There and true when the core wrote the end on the word of the cluster, and no keeper of the run did.
           type: boolean
+        results_removed:
+          description: There when somebody had the results removed before their time. They are not lost, and this is no fault.
+          type: object
+          required: [removed_at, by]
+          additionalProperties: false
+          properties:
+            removed_at: { $ref: "#/components/schemas/Time" }
+            by: { $ref: "#/components/schemas/RemovedBy" }
         checked_at: { $ref: "#/components/schemas/Time" }
         events: { type: integer, minimum: 0 }
         lost:

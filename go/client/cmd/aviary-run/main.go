@@ -39,6 +39,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run result  [--json] [--to <folder>] <run>
   aviary-run verify  [--json] [--to <file>] [--force] <run>
   aviary-run stop    [--json] <run>
+  aviary-run remove-results [--json] <run>
   aviary-run key     [--json] --to <file>
   aviary-run secret set    <name> --host <host> [--replace] [--json]
   aviary-run secret remove <name> [--json]
@@ -69,6 +70,9 @@ create:
   --cwd, --image, --level, --title, --label <name=value>
   --key <key>             the idempotency key; the same key never starts a second run
   --follow                stay, show the output, and end with the status of the program
+
+remove-results takes the results and the saved states of an ended run of yours away for good. Its records stay, with the
+prompts and answers in them, and so do copies in a backup of the place.
 
 result writes the parts into the folder and unpacks and applies nothing. verify takes the log and checks it
 here, with the pinned keys; it does not ask the place whether the log is good.
@@ -170,6 +174,8 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 		do = one(c.status)
 	case "stop":
 		do = one(c.stop)
+	case "remove-results":
+		do = one(c.removeResults)
 	case "follow":
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = one(c.follow)
@@ -303,6 +309,22 @@ func (c *command) stop(ctx context.Context, id string) (int, error) {
 		return exitUnavailable, err
 	}
 	return exitGood, c.show(run)
+}
+
+func (c *command) removeResults(ctx context.Context, id string) (int, error) {
+	gone, err := c.RemoveResults(ctx, id)
+	if err != nil {
+		return exitUnavailable, err
+	}
+	switch {
+	case c.json:
+		c.screen.object(map[string]any{"run": id, "removed_at": gone.RemovedAt, "by": gone.By, "files": gone.Files})
+	case gone.Files == 0:
+		c.screen.answer("%s has no results any more. Its records stay.", id)
+	default:
+		c.screen.answer("%s: %d files of results are removed. Its records stay.", id, gone.Files)
+	}
+	return exitGood, nil
 }
 
 func (c *command) show(run client.Run) error {

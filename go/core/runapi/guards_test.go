@@ -65,6 +65,7 @@ func TestAnAccessIsLookedAtBeforeTheStepThatCounts(t *testing.T) {
 	}{
 		"remove": {remove(runA), "POST", "/remove", `{"reason":"asked"}`},
 		"verify": {use(runA), "GET", "/verify", ""},
+		"result": {use(runA), "POST", "/result/remove", "{}"},
 		"export": {use(runA), "GET", "/export", ""},
 	}
 	for name, one := range calls {

@@ -10,7 +10,8 @@ What the events mean to a reader (turns, tool calls, tokens) is in
 ([adr/0010-local-log-record-format.md](adr/0010-local-log-record-format.md)). Where this file and another document
 differ, this file holds; section 14 lists the differences.
 
-**Version 1.1** (January 2027). New since 1.0: a record of a service (section 4.6) and the origin `runtime` (section 4.1).
+**Version 1.1** (January 2027). New since 1.0: a record of a service (section 4.6) the origin `runtime` (section 4.1),
+and the entry `results-removed` (section 9).
 Every log of 1.0 keeps its bytes and its answer.
 
 **Status.** The Mac follows all of this file, except what is marked **cluster only**: those records are
@@ -917,6 +918,7 @@ first entry that has it; their link is the column.
 | `export` | After an export was written | `file_sha384`: `sha384:` and hex of the file |
 | `mark-made` | The first mark was taken | `markHead`, `markSeq`, `whole` |
 | `content-expired` | **Cluster only.** Files of an ended run were taken away because their time was over. The entry has no `run_id` | `run` (the id), `what` = `results` (results and saved states, after the days of the place) or `uploads` (at the end of the run), `files` and `bytes` (how many) |
+| `results-removed` | **Cluster only.** Somebody had the results and the saved states of an ended run removed before their time. The records and the bodies stay. The entry has no `run_id` | `run` (the id), `authorisedBy` = `creator` (the one who created the run) or `deleterecords`, `said` (a digest that stands for who it was, made as in `tombstone`), `files` and `bytes` |
 | `restore-accepted` | A person accepted an older state after a restore, one for each mark that did not fit | `newHead`, `newSeq`: where the chain ended (the zero hash and 0 when it had no record); `markHead`, `markSeq`: not there when the Keychain had no mark. **Cluster only:** the first entry of a new sender, with `previousSender`; the other members are about that sender's installation log |
 | `policy` | The policy changed (`daemon/aviaryd/Storage/InstallLogPolicy.swift:47-70`) | `policy` = `active` with `id`, `version`, `source`, `sha384` (bare hex), and `fetchedAt` and `layers` as on the start marker (6.2); or `policy` = `none` |
 

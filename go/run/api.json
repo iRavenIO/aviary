@@ -1272,6 +1272,14 @@
      ],
      "type": "object"
     },
+    "RemovedBy": {
+     "description": "The right by which results were removed. `creator` is the one who created the run.",
+     "enum": [
+      "creator",
+      "deleterecords"
+     ],
+     "type": "string"
+    },
     "RequestId": {
      "pattern": "^rqs_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
      "type": "string"
@@ -2262,6 +2270,23 @@
        "description": "How many `loss` records there are. A loss is reported and is no fault.",
        "minimum": 0,
        "type": "integer"
+      },
+      "results_removed": {
+       "additionalProperties": false,
+       "description": "There when somebody had the results removed before their time. They are not lost, and this is no fault.",
+       "properties": {
+        "by": {
+         "$ref": "#/components/schemas/RemovedBy"
+        },
+        "removed_at": {
+         "$ref": "#/components/schemas/Time"
+        }
+       },
+       "required": [
+        "removed_at",
+        "by"
+       ],
+       "type": "object"
       },
       "run_id": {
        "$ref": "#/components/schemas/RunId"
@@ -3735,6 +3760,89 @@
      }
     ]
    },
+   "/runs/{run_id}/result/remove": {
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/RunId"
+     }
+    ],
+    "post": {
+     "description": "For the one who created the run, and for an access with the role `delete`. It takes the stored results and the saved states away before their time, and cannot be undone. It does not take all content of the run away: the records stay, and so do the bodies that they name, which can hold what was asked, written and shown in the run. Copies in a backup of the core's volume stay until that backup is deleted. A live run is `wrong_state`. A second call changes nothing and gives the time of the first one.",
+     "operationId": "removeResults",
+     "requestBody": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": false,
+         "type": "object"
+        }
+       }
+      },
+      "required": true
+     },
+     "responses": {
+      "200": {
+       "content": {
+        "application/json": {
+         "schema": {
+          "additionalProperties": false,
+          "properties": {
+           "by": {
+            "$ref": "#/components/schemas/RemovedBy"
+           },
+           "files": {
+            "description": "How many files this call took away. 0 when there were none.",
+            "minimum": 0,
+            "type": "integer"
+           },
+           "id": {
+            "$ref": "#/components/schemas/RunId"
+           },
+           "removed_at": {
+            "$ref": "#/components/schemas/Time"
+           }
+          },
+          "required": [
+           "id",
+           "removed_at",
+           "by",
+           "files"
+          ],
+          "type": "object"
+         }
+        }
+       },
+       "description": "The results are gone."
+      },
+      "4XX": {
+       "$ref": "#/components/responses/Error"
+      },
+      "5XX": {
+       "$ref": "#/components/responses/Error"
+      }
+     },
+     "summary": "Remove the results of an ended run now, and keep its records.",
+     "tags": [
+      "after"
+     ],
+     "x-aviary-errors": [
+      "run_not_found",
+      "run_removed",
+      "forbidden",
+      "wrong_state",
+      "log_unavailable"
+     ],
+     "x-aviary-limits": [
+      "With the role `use` only for the one who created the run, else `forbidden`.",
+      "A file that the keeper still sends afterwards goes too, with the next count of the days."
+     ],
+     "x-aviary-records": [
+      "Installation log: `results-removed` with the right and the number of files, before they go. Who it was stands as a digest."
+     ],
+     "x-aviary-role": "view",
+     "x-aviary-served-by": "core"
+    }
+   },
    "/runs/{run_id}/result/{part}": {
     "get": {
      "description": "| Part | Bytes |\n|---|---|\n| `patch` | A unified diff against the files that went in, with binary files |\n| `changes` | A tar archive in gzip: the changed files under `files/`, and `deleted.json`, an array of the deleted paths |\n| `outputs` | A tar archive in gzip with the files that `results.outputs` names |\n\nApplying a patch is a decision of the client. The place changes nothing outside the run.\n",
@@ -4163,7 +4271,7 @@
     "status": 409
    },
    "content_expired": {
-    "meaning": "The result or the body was kept for its time and is gone. The log still has its digest.",
+    "meaning": "The result or the body was kept for its time and is gone. The log still has its digest. When somebody had the results removed (`removeResults`), `details.reason` is `removed` and `details.removed_at` has the time.",
     "status": 410
    },
    "digest_mismatch": {
@@ -4399,5 +4507,5 @@
    }
   }
  },
- "source_sha384": "99d8c4919d3423dc1bc7193445861e1aa9aa19e5baa916cf60e971b0d33fcaff97a311a28b57a8ea14f178eb8004b8bb"
+ "source_sha384": "c685ff3a2b64a3f345a19f8c2bd4cd51bab4bb7d175f7305332a87a08e342a8deb2009f620fb235a5538b3f13bfd424e"
 }

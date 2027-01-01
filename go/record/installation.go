@@ -54,6 +54,15 @@ func (w *Writer) NoteExpired(ctx context.Context, run, what string, files, bytes
 	})
 }
 
+// NoteRemoved says that somebody had the results of a run removed before their time. authorisedBy names the right and not a
+// person. said is a digest that stands for who it was. Like [Writer.NoteExpired] it is no entry of the run.
+func (w *Writer) NoteRemoved(ctx context.Context, run, authorisedBy, said string, files, bytes int64) error {
+	return w.update(ctx, func(b *batch) error {
+		return b.entry("results-removed", "", b.now, Field("run", TextValue(run)), Field("authorisedBy", TextValue(authorisedBy)),
+			Field("said", TextValue(said)), Field("files", WholeValue(files)), Field("bytes", WholeValue(bytes)))
+	})
+}
+
 // Delete takes the records of an ended run away and leaves a tombstone, with a seal over it, in one
 // transaction. authorisedBy names the right, not a person. The seals of the run stay: they are held
 // against the tombstone. The caller deletes the bodies of the run afterwards.
