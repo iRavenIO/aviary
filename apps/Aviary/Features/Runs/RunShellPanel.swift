@@ -410,7 +410,7 @@ struct ShellTerminalScreen: NSViewRepresentable {
     func makeNSView(context: Context) -> FileTerminalView {
         let view = FileTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
-        view.font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
+        view.setCellFont(TerminalLook.font)
         TerminalLook.apply(to: view)
         let gate = TerminalClipboardGate(pasteboard: NSPasteboard.general)
         gate.onWrite = { [weak note] count in note?.show(characters: count) }
