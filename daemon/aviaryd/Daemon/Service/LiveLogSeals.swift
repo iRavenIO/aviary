@@ -55,8 +55,8 @@ struct LiveLogSeals: LogSealServing {
     let holder: SealKeyHolder
     let longWrite: LongWriteMark
     var now: @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds }
-    /// Checks the authorisation of `acceptRestore`, as for the delete of a run.
-    var authorization: any DeleteAuthorizationChecking = SystemDeleteAuthorization()
+    /// The lock before `acceptRestore`, the same one as before the delete of a run.
+    var lock = ActionLock()
 
     init(
         database: AviaryDatabase, holder: SealKeyHolder,
@@ -220,10 +220,8 @@ extension LiveLogSeals {
     }
 
     func acceptRestore(_ request: AcceptRestoreRequest) async throws(AviaryError) -> LogMarksReply {
-        // First, and with nothing read or changed: only the system's dialog on the Mac gives this.
-        guard let form = request.authorization, form.count == ChangeService.authorizationFormLength,
-            authorization.holdsRight(DeleteRunRequest.adminRight, form: form)
-        else {
+        // First, and with nothing read or changed: only the system's dialog on the Mac opens it.
+        guard await lock.admits(request.authorization) else {
             throw AviaryError(
                 .invalidState,
                 message: "Going on from an older log needs an administrator's name and password, "

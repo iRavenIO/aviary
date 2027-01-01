@@ -61,12 +61,20 @@ func (p *place) pass(d time.Duration) { p.now.Add(d.Microseconds()) }
 
 func (p *place) open() *Core {
 	p.t.Helper()
-	c, err := Open(context.Background(), p.options)
+	c, err := p.try(p.options)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	p.t.Cleanup(func() { _ = c.Close() })
 	return c
+}
+
+// try opens a core that may be refused. One that starts is closed with the test.
+func (p *place) try(options Options) (*Core, error) {
+	c, err := Open(context.Background(), options)
+	if err == nil {
+		p.t.Cleanup(func() { _ = c.Close() })
+	}
+	return c, err
 }
 
 // keeper is a keeper as it has to be: it counts its items and says what was confirmed.
@@ -437,7 +445,7 @@ func TestWithoutAKeyNothingStarts(t *testing.T) {
 	other := make([]byte, 32)
 	_, _ = rand.Read(other)
 	_ = os.WriteFile(path, other, 0o600)
-	if _, err := Open(t.Context(), p.options); err == nil {
+	if _, err := p.try(p.options); err == nil {
 		t.Error("it started with another key of the store")
 	}
 	if _, err := MakeFileKeys(string(p.options.Keys.(FileKeys))); err == nil {
@@ -448,7 +456,7 @@ func TestWithoutAKeyNothingStarts(t *testing.T) {
 func TestTwoCoresNeverHaveOneVolume(t *testing.T) {
 	p := newPlace(t)
 	c := p.open()
-	if _, err := Open(t.Context(), p.options); !errors.Is(err, ErrInUse) {
+	if _, err := p.try(p.options); !errors.Is(err, ErrInUse) {
 		t.Error(err)
 	}
 	if err := c.Close(); err != nil {

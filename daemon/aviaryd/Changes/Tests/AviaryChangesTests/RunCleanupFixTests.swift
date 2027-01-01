@@ -169,6 +169,6 @@ extension ServiceFixture {
         ChangeService(
             data: data, database: database, helper: nil, forbidden: [],
             clock: { Date().epochMicroseconds }, faults: ApplyFaults(),
-            deleteAuthorization: FakeDeleteAuthorization())
+            lock: ActionLock(checker: FakeDeleteAuthorization()))
     }
 }

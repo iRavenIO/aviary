@@ -29,7 +29,8 @@ public enum ProtocolVersion {
     // 63: `takeServerPolicy`, `forgetServerPolicy` and `serverPolicy` (ADR 0015).
     // 64: `reportFetchFailure`; `kept`, `lastFailure` and `notices` in the policy reply.
     // 65: `ServerFetchFailure.noDocuments`.
-    public static let current = 65
+    // 66: `actionLock`; `deleteRun` and `acceptRestore` go on without an authorisation while it is open.
+    public static let current = 66
 
     /// The text, in Aviary's name.
     public static let mismatchMessage = "Restart Aviary to finish updating"

@@ -44,14 +44,13 @@ extension ChangeService {
     /// The length of an external form (`kAuthorizationExternalFormLength`).
     public static let authorizationFormLength = 32
 
-    /// Refuses a delete whose request carries no authorisation, one of the wrong length, or
-    /// one that does not hold `DeleteRunRequest.adminRight`. Nothing is read or changed first.
-    func refuseUnauthorised(_ request: DeleteRunRequest) throws(AviaryError) {
+    /// Refuses a delete whose request carries an authorisation that does not hold
+    /// `DeleteRunRequest.adminRight`, and one without any while the lock is closed. Nothing is
+    /// read or changed first.
+    func refuseUnauthorised(_ request: DeleteRunRequest) async throws(AviaryError) {
         // The error code of a refused authorisation; `invalidState` as for the
         // other refusals of a delete, since the protocol has no code for it.
-        guard let form = request.authorization, form.count == Self.authorizationFormLength,
-            deleteAuthorization.holdsRight(DeleteRunRequest.adminRight, form: form)
-        else {
+        guard await lock.admits(request.authorization) else {
             throw AviaryError(
                 .invalidState,
                 message: "Deleting a run needs an administrator's name and password.")

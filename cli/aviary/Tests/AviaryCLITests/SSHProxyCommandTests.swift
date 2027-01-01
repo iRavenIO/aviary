@@ -12,8 +12,13 @@ private func socketPair() -> (Int32, Int32) {
     return (fds[0], fds[1])
 }
 
-/// Reads up to `count` bytes, waiting at most 10 s for each read; nil on a timeout.
-private func readBytes(_ descriptor: Int32, count: Int) -> [UInt8]? {
+/// Reads up to `count` bytes on a thread of its own, waiting at most 60 s for each read; nil on
+/// a timeout.
+private func readBytes(_ descriptor: Int32, count: Int) async -> [UInt8]? {
+    await onOwnThread { blockingRead(descriptor, count: count) }
+}
+
+private func blockingRead(_ descriptor: Int32, count: Int) -> [UInt8]? {
     var got: [UInt8] = []
     while got.count < count {
         var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
@@ -24,6 +29,23 @@ private func readBytes(_ descriptor: Int32, count: Int) -> [UInt8]? {
         got += buffer[0..<n]
     }
     return got
+}
+
+/// Writes all of `bytes`, waiting at most 60 s for room each time; false when not all went.
+private func sendAll(_ descriptor: Int32, _ bytes: [UInt8]) -> Bool {
+    bytes.withUnsafeBytes { raw in
+        var sent = 0
+        while sent < raw.count {
+            var poller = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
+            guard poll(&poller, 1, 60_000) > 0 else { return false }
+            let n = Darwin.send(
+                descriptor, raw.baseAddress! + sent, raw.count - sent, MSG_DONTWAIT)
+            if n < 0 && errno == EAGAIN { continue }
+            if n <= 0 { return false }
+            sent += n
+        }
+        return true
+    }
 }
 
 private func send(_ descriptor: Int32, _ text: String) {
@@ -75,6 +97,21 @@ private func send(_ descriptor: Int32, _ text: String) {
             }
         }
 
+        /// The command's status. After the limit the sockets are shut down and the test fails.
+        func status(of task: Task<Int32, Never>) async -> Int32 {
+            let expire: @Sendable () -> Void = { self.shutDown() }
+            return await withLimit(expire) { await task.value }
+        }
+
+        /// Ends every wait on the sockets; the descriptors stay open for `close`.
+        private func shutDown() {
+            guestOpen.withLock { open in
+                for descriptor in closing where open || descriptor != guest {
+                    Darwin.shutdown(descriptor, SHUT_RDWR)
+                }
+            }
+        }
+
         func close() {
             endGuest()
             for descriptor in closing where descriptor != guest { Darwin.close(descriptor) }
@@ -91,12 +128,12 @@ private func send(_ descriptor: Int32, _ text: String) {
         let proxy = try command(["ssh-proxy", runId])
         let task = Task { await proxy.perform(in: rig.world.context, services: rig.services) }
         send(rig.person, "SSH-2.0-client\r\n")
-        #expect(readBytes(rig.guest, count: 16) == Array("SSH-2.0-client\r\n".utf8))
+        #expect(await readBytes(rig.guest, count: 16) == Array("SSH-2.0-client\r\n".utf8))
         let binary: [UInt8] = [0, 1, 2, 0xFF, 0x1B, 0x0A, 0x00]
         _ = binary.withUnsafeBytes { write(rig.guest, $0.baseAddress, $0.count) }
-        #expect(readBytes(rig.out, count: binary.count) == binary)
+        #expect(await readBytes(rig.out, count: binary.count) == binary)
         rig.endGuest()
-        #expect(await task.value == 0)
+        #expect(await rig.status(of: task) == 0)
         #expect(rig.world.stderr.isEmpty)
         #expect(rig.world.stdout.isEmpty)
         #expect(rig.world.daemon.sshFake { $0.opened } == [runId])
@@ -110,11 +147,11 @@ private func send(_ descriptor: Int32, _ text: String) {
         send(rig.person, "bye")
         Darwin.shutdown(rig.person, SHUT_WR)
         // The guest sees the bytes and then the end of its input, and can still answer.
-        #expect(readBytes(rig.guest, count: 8) == Array("bye".utf8))
+        #expect(await readBytes(rig.guest, count: 8) == Array("bye".utf8))
         send(rig.guest, "late reply")
-        #expect(readBytes(rig.out, count: 10) == Array("late reply".utf8))
+        #expect(await readBytes(rig.out, count: 10) == Array("late reply".utf8))
         rig.endGuest()
-        #expect(await task.value == 0)
+        #expect(await rig.status(of: task) == 0)
     }
 
     /// A large stream in both directions at once does not stall on either side.
@@ -125,35 +162,17 @@ private func send(_ descriptor: Int32, _ text: String) {
         let task = Task { await proxy.perform(in: rig.world.context, services: rig.services) }
         let size = 1_000_000
         let chunk = [UInt8](repeating: 0x41, count: size)
-        let writers = Task.detached {
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    _ = chunk.withUnsafeBytes { raw in
-                        var sent = 0
-                        while sent < size {
-                            let n = write(rig.person, raw.baseAddress! + sent, size - sent)
-                            if n <= 0 { return }
-                            sent += n
-                        }
-                    }
-                }
-                group.addTask {
-                    _ = chunk.withUnsafeBytes { raw in
-                        var sent = 0
-                        while sent < size {
-                            let n = write(rig.guest, raw.baseAddress! + sent, size - sent)
-                            if n <= 0 { return }
-                            sent += n
-                        }
-                    }
-                }
-            }
-        }
-        #expect(readBytes(rig.guest, count: size)?.count == size)
-        #expect(readBytes(rig.out, count: size)?.count == size)
-        await writers.value
+        // Each end on a thread of its own: no write or read may wait for a thread of the pool.
+        async let fromPerson = onOwnThread { sendAll(rig.person, chunk) }
+        async let fromGuest = onOwnThread { sendAll(rig.guest, chunk) }
+        async let atGuest = readBytes(rig.guest, count: size)
+        async let atOut = readBytes(rig.out, count: size)
+        #expect(await atGuest?.count == size)
+        #expect(await atOut?.count == size)
+        #expect(await fromPerson)
+        #expect(await fromGuest)
         rig.endGuest()
-        #expect(await task.value == 0)
+        #expect(await rig.status(of: task) == 0)
     }
 
     /// Security negative: standard output carries SSH only. A refused gate, an unreachable
@@ -206,9 +225,9 @@ private func send(_ descriptor: Int32, _ text: String) {
         let proxy = try command(["ssh-proxy", "desktop"])
         let task = Task { await proxy.perform(in: rig.world.context, services: rig.services) }
         send(rig.person, "hi")
-        #expect(readBytes(rig.guest, count: 2) == Array("hi".utf8))
+        #expect(await readBytes(rig.guest, count: 2) == Array("hi".utf8))
         rig.endGuest()
-        #expect(await task.value == 0)
+        #expect(await rig.status(of: task) == 0)
         #expect(rig.world.daemon.sshFake { $0.opened } == ["desktop"])
     }
 

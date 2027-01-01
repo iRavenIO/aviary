@@ -100,7 +100,7 @@ struct SettingsPage: View {
         _logMarks = State(
             initialValue: LogMarksModel(
                 client: model.changesClient as? any LogMarksClient,
-                authorizer: SystemDeleteAuthorizer()))
+                authorizer: model.actionLock))
         // The same delete the Runs page uses, one run at a time. The app model's
         // delete reports a refusal in `actionError`; it becomes the failure's text.
         _clearRuns = State(
@@ -166,6 +166,7 @@ struct SettingsPage: View {
         SectionCard("General") {
             generalRows
         }
+        PasswordSection(lock: model.actionLock)
         SectionCard("Files") {
             VStack(alignment: .leading, spacing: 0) {
                 fileRow(

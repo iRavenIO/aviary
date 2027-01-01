@@ -12,7 +12,7 @@ func TestNewSealKeysThatSomebodyNames(t *testing.T) {
 	must(0, c.Close())
 	p.options.Keys = must(MakeFileKeys(t.TempDir()))
 	p.options.NewSealKeys = before
-	if _, err := Open(t.Context(), p.options); err == nil {
+	if _, err := p.try(p.options); err == nil {
 		t.Fatal("the name of the old keys let new ones in")
 	}
 	p.options.NewSealKeys = must(FingerprintOf(p.options.Keys))

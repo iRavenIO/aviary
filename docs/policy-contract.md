@@ -268,6 +268,7 @@ the value or limit of the other one holds, also when it is less strict than the 
 | `access.answers` | Both | run | Fewer entries | An answer that is not listed is not offered and is refused. |
 | `access.kinds` | Both | run | Fewer entries | A kind that is not listed is denied at once. |
 | `agents.*.enabled` | Both | agent | `false`, `true` | Off: the agent starts no run. |
+| `app.unlockMinutes` | Mac | run | The lower | The password is asked for again sooner. |
 | `desktop.idleMinutes` | Mac | agent | The lower | An idle Desktop run ends sooner. |
 | `failClosed` | Both | run | `true`, `false` | On: a run is paused until a person resumes it when its log fails. |
 | `features.browser` | Mac | agent | `false`, `true` | Off refuses every call of the feature. |

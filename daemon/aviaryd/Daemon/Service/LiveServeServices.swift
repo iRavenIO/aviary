@@ -427,9 +427,18 @@ enum LiveServeServices {
             ForbiddenFolders(
                 homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                 dataFolder: setup.folder.root.path))
+        let lockLoader = store.loader
+        let lockResolver = RunConfigResolver(loader: lockLoader)
+        let noteLock: @Sendable (ActionLockNote) async throws -> Void = { change in
+            try await LiveActionLock.log(change, in: database)
+        }
+        let actionLock = ActionLock(
+            minutes: {
+                LiveActionLock.minutes(in: lockLoader.load(), resolver: lockResolver)
+            }, note: noteLock)
         let changes = ChangeService(
             data: setup.folder, database: database, helper: diffHelper,
-            forbidden: changeForbidden, eventLoss: live.eventLoss,
+            forbidden: changeForbidden, lock: actionLock, eventLoss: live.eventLoss,
             longWrite: live.longWrite)
         // A deleted run's folder can be large: it goes after the delete has answered, one at
         // a time. What a stop leaves is removed by the sweep at the next start.
@@ -753,6 +762,10 @@ enum LiveServeServices {
             projectId: { ProjectLookup.find(folder: $0, in: store.loader.load())?.projectID },
             definitions: { [resources = setup.resources] in resources.allAgentDefinitions() })
 
+        var logSeals = LiveLogSeals(
+            database: database, holder: sealKeyHolder, longWrite: live.longWrite)
+        logSeals.lock = actionLock
+
         var services = ServeServices(
             runs: coordinator,
             reader: EndedRunReader(
@@ -850,8 +863,9 @@ enum LiveServeServices {
             hostFiles: .live,
             allow: allow, mcp: mcp,
             runTools: LiveRunTools(database: database, store: runToolStore),
-            logSeals: LiveLogSeals(
-                database: database, holder: sealKeyHolder, longWrite: live.longWrite),
+            logSeals: logSeals,
+            actionLock: LiveActionLock(
+                lock: actionLock, store: store, root: setup.configRoot, note: noteLock),
             changes: changes,
             events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
@@ -1844,11 +1858,11 @@ enum AgentPermissionFile {
     static func setting(
         keys: [String], to value: Scalar?, in text: String, path file: String
     ) throws(AviaryError) -> String {
-        // `auto.<key>` is a two-level key of its own top-level section. Any other
+        // `auto.<key>` and `app.<key>` are two-level keys of their own sections. Any other
         // shape is an error of the caller, refused rather than trapped.
         guard
             (keys.first == "run" && (2...4).contains(keys.count))
-                || (keys.first == "auto" && keys.count == 2)
+                || ((keys.first == "auto" || keys.first == "app") && keys.count == 2)
                 // `mcp.servers.<name>.way`, the name checked by the caller.
                 || (keys.count == 4 && keys[0] == "mcp" && keys[1] == "servers"
                     && keys[3] == "way" && McpChecks.isValidName(keys[2]))
