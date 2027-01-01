@@ -49,17 +49,19 @@ import Testing
     @Test func aRunSaysThatItIsATask() throws {
         var run = RunSummary(
             id: "run_1", projectId: "p", agentId: "codex", state: .paused, cwd: "/p",
-            profile: "default", interaction: .nobody, life: .task, pauseReason: .lowDisk)
+            profile: "default", interaction: .nobody, life: .task, pauseReason: .lowDisk,
+            endReason: .timeLimit)
         let data = try JSONEncoder().encode(run)
         #expect(try JSONDecoder().decode(RunSummary.self, from: data) == run)
         var words = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(words["interaction"] as? String == "none")
         #expect(words["pauseReason"] as? String == "low-disk")
-        for key in ["interaction", "life", "pauseReason"] { words[key] = "later" }
+        #expect(words["endReason"] as? String == "time-limit")
+        for key in ["interaction", "life", "pauseReason", "endReason"] { words[key] = "later" }
         let unknown = try JSONSerialization.data(withJSONObject: words)
-        (run.interaction, run.life, run.pauseReason) = (nil, nil, nil)
+        (run.interaction, run.life, run.pauseReason, run.endReason) = (nil, nil, nil, nil)
         #expect(try JSONDecoder().decode(RunSummary.self, from: unknown) == run)
-        for key in ["interaction", "life", "pauseReason"] { words[key] = nil }
+        for key in ["interaction", "life", "pauseReason", "endReason"] { words[key] = nil }
         let older = try JSONSerialization.data(withJSONObject: words)
         #expect(try JSONDecoder().decode(RunSummary.self, from: older) == run)
     }

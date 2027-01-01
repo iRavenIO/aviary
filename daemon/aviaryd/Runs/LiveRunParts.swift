@@ -118,7 +118,12 @@ public struct StoredRunRecords: RunRecords {
         do throws(AviaryError) {
             before = try await write { db in
                 let before = try db.run(id: id)?.state
-                if recovered { _ = try db.appendCrashLoss(id, now: endedAt ?? fallback) }
+                if recovered {
+                    _ = try db.appendCrashLoss(id, now: endedAt ?? fallback)
+                    try db.setRunStat(
+                        id: id, HeadlessResult.reasonMember,
+                        .string(RunEndReason.daemonRestarted.rawValue))
+                }
                 // Before the lifecycle event, so nothing follows the run's end marker.
                 if let task { try db.setTaskEnd(id, task, at: fallback) }
                 try db.updateRunState(id: id, to: state, startedAt: startedAt, endedAt: endedAt)
@@ -304,6 +309,12 @@ public struct StoredRunRecords: RunRecords {
             let text = data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
             try db.execute(
                 sql: "UPDATE runs SET stats = ? WHERE id = ?", arguments: [text, id.rawValue])
+        }
+    }
+
+    public func setEndReason(_ id: RunID, _ reason: RunEndReason) async throws(AviaryError) {
+        try await write {
+            try $0.setRunStat(id: id, HeadlessResult.reasonMember, .string(reason.rawValue))
         }
     }
 

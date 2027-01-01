@@ -313,6 +313,22 @@ import Testing
         #expect(text(live, problem: "Not stopped.") == "Not stopped.")
         // What failed while the run was live does not hide that it has ended.
         #expect(text(ended, .failed("No answer.")) == "The run has ended. Resume it to go on.")
+        for (reason, words) in [
+            (RunEndReason.stopped, "You stopped this run."),
+            (.daemonStopped, "The background service stopped this run."),
+            (.daemonRestarted, "The background service restarted."),
+            (.gatewayStopped, "The network gateway of this run ended."),
+            (.timeLimit, "The run reached its time limit."),
+        ] {
+            var run = ended
+            run.endReason = reason
+            run.startedAt = 1
+            #expect(text(run, .ended("The run ended.")) == words + " Resume it to go on.")
+            run.startedAt = nil
+            #expect(
+                text(run) == words
+                    + " It ended before its machine started. Resume it to go on.")
+        }
         var refused = ended
         refused.resumeRefusal = "Its image was deleted."
         #expect(

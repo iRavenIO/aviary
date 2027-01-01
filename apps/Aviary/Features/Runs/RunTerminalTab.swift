@@ -337,7 +337,14 @@ struct TerminalStatus: Equatable {
                     symbol: Tokens.Icons.State.refused.symbol, tone: "relaxed",
                     text: TerminalToolbar.playHelp(run))
             }
-            let how = if case .ended(let text?) = phase { text } else { "The run has ended." }
+            let how =
+                if let reason = endWords(run) {
+                    reason
+                } else if case .ended(let text?) = phase {
+                    text
+                } else {
+                    "The run has ended."
+                }
             return TerminalStatus(
                 symbol: "stop.circle", tone: "textSecondary",
                 text: "\(how) Resume it to go on.")
@@ -382,6 +389,22 @@ struct TerminalStatus: Equatable {
                 symbol: "play.circle", tone: "stateRunning",
                 text: TerminalToolbar.taskNote(run) ?? "The run is live. Type to talk to the agent."
             )
+        }
+    }
+
+    /// Why an interrupted run ended; nil when its row does not say so.
+    static func endWords(_ run: RunSummary) -> String? {
+        let words: String? =
+            switch run.endReason {
+            case .stopped: "You stopped this run."
+            case .daemonStopped: "The background service stopped this run."
+            case .daemonRestarted: "The background service restarted."
+            case .gatewayStopped: "The network gateway of this run ended."
+            case .timeLimit: "The run reached its time limit."
+            case .exited, .failed, .clientClosed, .interrupted, nil: nil
+            }
+        return words.map {
+            run.startedAt == nil ? $0 + " It ended before its machine started." : $0
         }
     }
 

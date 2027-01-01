@@ -474,6 +474,9 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// Why a Paused run is paused, in the reply of `getRun` only. Nil for a run that is not
     /// Paused, for a reason not known, and in a reply without the key. Protocol 56.
     public var pauseReason: RunPauseReason?
+    /// Why an ended run ended. Nil for a run of an older version, in a reply without the key, and
+    /// for a word this version does not know.
+    public var endReason: RunEndReason?
 
     /// The bounds of `notes`: 8 and 512.
     public static let maxNotes = 8
@@ -491,11 +494,12 @@ public struct RunSummary: Codable, Sendable, Equatable {
         permissionModeAsked: AgentLiveMode? = nil, resumeRefusal: String? = nil,
         chainHead: String? = nil, keepRunning: Bool? = nil, restartRule: RestartRule? = nil,
         interaction: RunInteraction? = nil, life: RunLife? = nil,
-        pauseReason: RunPauseReason? = nil
+        pauseReason: RunPauseReason? = nil, endReason: RunEndReason? = nil
     ) {
         self.interaction = interaction
         self.life = life
         self.pauseReason = pauseReason
+        self.endReason = endReason
         self.keepRunning = keepRunning
         self.restartRule = restartRule
         self.resumeRefusal = resumeRefusal
@@ -532,7 +536,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
         case resumeOf, networkMode, startPermissionMode, permissionMode, permissionModeAsked
         case resumeRefusal, chainHead, sift, keepRunning, restartRule
-        case interaction, life, pauseReason
+        case interaction, life, pauseReason, endReason
     }
 
     public init(from decoder: any Decoder) throws {
@@ -575,6 +579,8 @@ public struct RunSummary: Codable, Sendable, Equatable {
         interaction = (try? c.decodeIfPresent(RunInteraction.self, forKey: .interaction)) ?? nil
         life = (try? c.decodeIfPresent(RunLife.self, forKey: .life)) ?? nil
         pauseReason = (try? c.decodeIfPresent(RunPauseReason.self, forKey: .pauseReason)) ?? nil
+        endReason =
+            (try? c.decodeIfPresent(RunEndReason.self, forKey: .endReason)) ?? nil
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

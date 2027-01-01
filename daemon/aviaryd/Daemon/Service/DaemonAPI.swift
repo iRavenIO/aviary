@@ -2336,7 +2336,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             startPermissionMode: startPermissionMode(of: run), chainHead: run.chainHead,
             keepRunning: run.keepRunning,
             restartRule: run.restartRule.flatMap(RestartRule.init(rawValue:)),
-            interaction: HeadlessRun.interaction(run), life: HeadlessRun.life(run))
+            interaction: HeadlessRun.interaction(run), life: HeadlessRun.life(run),
+            endReason: HeadlessResult.storedReason(run))
     }
 
     /// The permission mode the agent was started with: `run.agent.skipPermissions`
