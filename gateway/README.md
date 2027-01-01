@@ -76,7 +76,8 @@ The lint settings are in [.golangci.yml](../.golangci.yml).
 
 ## Depends on / used by
 
-- Uses `github.com/containers/gvisor-tap-vsock`, `gvisor.dev/gvisor`, `github.com/miekg/dns` and
+- Uses `github.com/containers/gvisor-tap-vsock`, `gvisor.dev/gvisor`, `github.com/miekg/dns`,
+  `github.com/klauspost/compress`, `github.com/andybalholm/brotli` and
   `golang.org/x/net`; the full list is in `go.mod`.
 - Used by the daemon, which starts the programs (see [daemon/aviaryd/Gateway](../daemon/aviaryd/Gateway)),
   and by the app build, which copies them into the bundle (`project.yml`).
