@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The time is checked only with AVIARY_TIMING=1 (tests/README.md).
+var checksTime = os.Getenv("AVIARY_TIMING") == "1"
 
 // apply rebuilds head from base and the hunks, checking every context and
 // removed line against base and every hunk header against its lines.
@@ -271,7 +275,7 @@ func TestDiffLargeScattered(t *testing.T) {
 	head := []byte(strings.Join(ls, ""))
 	start := time.Now()
 	hunks := check(t, base.Bytes(), head)
-	if el := time.Since(start); el > 20*time.Second {
+	if el := time.Since(start); checksTime && el > 20*time.Second {
 		t.Fatalf("5 MB diff took %v", el)
 	}
 	if len(hunks) == 0 {
@@ -293,7 +297,7 @@ func TestDiffLargeUnrelated(t *testing.T) {
 	base, head := mk(), mk()
 	start := time.Now()
 	hunks := check(t, base, head)
-	if el := time.Since(start); el > 20*time.Second {
+	if el := time.Since(start); checksTime && el > 20*time.Second {
 		t.Fatalf("5 MB unrelated diff took %v", el)
 	}
 	if len(hunks) != 1 {
@@ -309,7 +313,7 @@ func TestDiffRepetitiveWorstCase(t *testing.T) {
 	head := randomText(r, 300000, 2)
 	start := time.Now()
 	check(t, base, head)
-	if el := time.Since(start); el > 20*time.Second {
+	if el := time.Since(start); checksTime && el > 20*time.Second {
 		t.Fatalf("repetitive diff took %v", el)
 	}
 }

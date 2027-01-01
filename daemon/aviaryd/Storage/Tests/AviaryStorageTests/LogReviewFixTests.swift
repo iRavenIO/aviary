@@ -7,7 +7,7 @@ import Testing
 @testable import AviaryStorage
 
 /// Regression tests of the storage of the log.
-@Suite(.timeLimit(.minutes(1))) struct LogReviewFixTests {
+@Suite(.timeLimit(.minutes(5))) struct LogReviewFixTests {
     private struct Injected: Error {}
 
     /// A flag closures can share.

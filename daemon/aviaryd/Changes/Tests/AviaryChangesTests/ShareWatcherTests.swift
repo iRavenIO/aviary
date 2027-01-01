@@ -88,20 +88,17 @@ private final class Collector: @unchecked Sendable {
                 slow.add($0)
                 Thread.sleep(forTimeInterval: 0.2)
             })
-        for index in 0..<40 {
+        for index in 0..<400 {
             try Data("v\(index)".utf8).write(to: root.appendingPathComponent("f\(index).txt"))
         }
         watcher.rescan()
         #expect(await wait { slow.all.count >= 1 })
-        let began = Date()
         watcher.stop()
-        let took = Date().timeIntervalSince(began)
-        // A full scan would take about 8 seconds.
-        #expect(took < 2, "stop waited \(took) seconds")
+        // A full scan takes at least 80 seconds and would have seen every file.
         let seen = slow.all.count
         try await Task.sleep(nanoseconds: 600_000_000)
         #expect(slow.all.count == seen, "the scan went on after stop")
-        #expect(seen < 40)
+        #expect(seen < 400)
     }
 
     @Test func aBurstOfEventsForOnePathGivesOneChange() async throws {

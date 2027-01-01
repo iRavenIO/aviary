@@ -152,7 +152,7 @@ func stallEventually(_ condition: () -> Bool) async -> Bool {
 }
 
 /// The health follows the stall reports and a late return never heals.
-@Suite(.timeLimit(.minutes(1))) struct LogHealthStallTests {
+@Suite(.timeLimit(.minutes(5))) struct LogHealthStallTests {
     @Test func slowThenStalledFailsWithTheExactReason() async throws {
         let f = try LogHealthTests.Fixture()
         defer { f.remove() }

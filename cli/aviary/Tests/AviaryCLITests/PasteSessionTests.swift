@@ -174,12 +174,12 @@ import Testing
         let box = PasteSandbox()
         let h = Harness()
         let p = begin(
-            h, fakeImport(folder: "/elsewhere", record: ImportRecord(), delay: 4, timeout: 0.3))
+            h, fakeImport(folder: "/elsewhere", record: ImportRecord(), delay: 300, timeout: 0.3))
         let sent = start + bytes(box.file("a.txt")) + end + bytes("q")
         let began = Date()
         writeAll(p.tty.a, sent)
         #expect(data(h, until: sent) == sent)
-        #expect(Date().timeIntervalSince(began) < 3)
+        #expect(Date().timeIntervalSince(began) < 60)
         finish(h, all(p))
     }
 
@@ -191,7 +191,7 @@ import Testing
         let first = start + bytes("/etc/hosts")
         writeAll(p.tty.a, first)
         #expect(data(h, until: first) == first)
-        #expect(Date().timeIntervalSince(began) < 3)
+        #expect(Date().timeIntervalSince(began) < 60)
         writeAll(p.tty.a, end + bytes("z"))
         #expect(data(h, until: first + end + bytes("z")) == first + end + bytes("z"))
         finish(h, all(p))
@@ -218,19 +218,19 @@ import Testing
 
     /// Negative: Ctrl-C during a hand-over cancels it at once: the paste's text is
     /// dropped, its end mark is sent, then Ctrl-C; a late answer is not sent.
-    @Test func ctrlCCancelsAHandOver() {
+    @Test(arguments: [0.8, 300]) func ctrlCCancelsAHandOver(answersAfter: TimeInterval) {
         let box = PasteSandbox()
         let record = ImportRecord()
         let h = Harness()
-        let p = begin(h, fakeImport(folder: "/elsewhere", record: record, delay: 0.8))
+        let p = begin(h, fakeImport(folder: "/elsewhere", record: record, delay: answersAfter))
         writeAll(p.tty.a, start + bytes(box.file("a.txt")) + end)
         waitCalled(record)
         let began = Date()
         writeAll(p.tty.a, [0x03])
         let expected = start + end + [0x03]
         #expect(data(h, until: expected) == expected)
-        #expect(Date().timeIntervalSince(began) < 0.7)
-        // After the fake's late answer: still nothing more.
+        #expect(Date().timeIntervalSince(began) < 60)
+        // After the fake's late answer, where it comes: still nothing more.
         #expect(data(h, until: [], seconds: 1) == expected)
         finish(h, all(p))
     }

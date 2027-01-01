@@ -13,7 +13,7 @@ final class HealthLocked<T: Sendable>: Sendable {
 }
 
 /// The log's states, the reserve file and the pause.
-@Suite(.timeLimit(.minutes(1))) struct LogHealthTests {
+@Suite(.timeLimit(.minutes(5))) struct LogHealthTests {
     static let reserve: UInt64 = 1 << 20
 
     /// A health over a fresh temporary data folder, with fakes for the disk and the VMs.

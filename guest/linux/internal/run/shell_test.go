@@ -676,14 +676,14 @@ func TestHostCloseOfAShellThatEndsOnHangup(t *testing.T) {
 	e := newShellEnv(t, func(c *Config) { c.ShellHangupWait = 60 * time.Second })
 	e.configure(nil, "/bin/true")
 	// One process: a child that is being forked when the signal comes may miss it.
-	e.shells.setScript(`echo ready; exec sleep 120`)
+	e.shells.setScript(`echo ready; exec sleep 600`)
 	h := e.open()
 	h.send(resize(24, 80))
 	h.until("ready")
 	closed := time.Now()
 	_ = h.conn.Close()
 	h.closedWith()
-	if d := time.Since(closed); d > 30*time.Second {
+	if d := time.Since(closed); d > time.Minute {
 		t.Fatalf("took %s", d)
 	}
 	pid := e.shells.pid(0)
@@ -1070,13 +1070,13 @@ func TestEndShellsWaitsOnceForAllShells(t *testing.T) {
 	e := newShellEnv(t, nil)
 	e.r.shells.mu.Lock()
 	e.r.shells.open = map[*shell]struct{}{}
-	for i := range 3 {
-		e.r.shells.open[&shell{pid: 100000 + i, kill: make(chan struct{}), finished: make(chan struct{})}] = struct{}{}
+	for i := range 200 {
+		e.r.shells.open[&shell{pid: 1<<30 + i, kill: make(chan struct{}), finished: make(chan struct{})}] = struct{}{}
 	}
 	e.r.shells.mu.Unlock()
 	began := time.Now()
 	e.r.endShells()
-	if d := time.Since(began); d > shellEndWait+time.Second+500*time.Millisecond {
+	if d := time.Since(began); d > time.Minute {
 		t.Fatalf("endShells took %s", d)
 	}
 }

@@ -162,8 +162,8 @@ import Testing
         start(world, final: .succeeded, log: ImageFixtures.longLog)
         world.daemon.state.withLock { $0.logChunkBytes = ImageFixtures.cutPiece }
         let start = Date()
-        #expect(try await world.image(["build"], pollInterval: 5) == 0)
-        #expect(Date().timeIntervalSince(start) < 4)
+        #expect(try await world.image(["build"], pollInterval: 120) == 0)
+        #expect(Date().timeIntervalSince(start) < 100)
         #expect(world.stdout == ImageFixtures.longLog)
     }
 

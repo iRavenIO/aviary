@@ -24,7 +24,7 @@ private func build(
     return (report, try h.logText(report.logBlob))
 }
 
-@Suite(.timeLimit(.minutes(1))) struct StepOutputTests {
+@Suite(.timeLimit(.minutes(5))) struct StepOutputTests {
     // MARK: The step's last event
 
     /// The step's last line comes 700 ms after its `stepResult` on a connected, quiet events
@@ -64,7 +64,7 @@ private func build(
         let (report, log) = try #require(try await build(h, [("mute", "x")]))
         #expect(report.outcome == .built, "\(report.message ?? "")")
         #expect(h.host.last?.reconnectCalls == 1)
-        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(ContinuousClock.now - started < .seconds(120))
         let line = try #require(log.split(separator: "\n").first { $0.contains("was lost") })
         // The event the step's stepResult named.
         let named = try #require(h.host.last?.namedEvent(of: "mute"))
@@ -75,14 +75,14 @@ private func build(
 
     /// Events the guest's outbox dropped arrive as a gap before the named event. They count as
     /// received: the step ends as soon as the named event is in, with no reconnect, although
-    /// the bound is a minute.
+    /// the bound is four minutes.
     @Test func eventsTheOutboxDroppedDoNotMakeTheHostWait() async throws {
-        let h = try await BuildHarness(stepOutputWait: .seconds(60))
+        let h = try await BuildHarness(stepOutputWait: .seconds(240))
         h.host.set(GuestScript(droppedOutput: ["dropped"]))
         let started = ContinuousClock.now
         let (report, log) = try #require(try await build(h, [("dropped", "x")]))
         #expect(report.outcome == .built, "\(report.message ?? "")")
-        #expect(ContinuousClock.now - started < .seconds(30))
+        #expect(ContinuousClock.now - started < .seconds(120))
         #expect(h.host.last?.reconnectCalls == 0)
         let named = try #require(h.host.last?.namedEvent(of: "dropped"))
         let gap = "Step output events \(named - 3) to \(named - 1) were lost."

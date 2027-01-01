@@ -197,7 +197,7 @@ func TestForwardClosesWithoutAnOpenFrame(t *testing.T) {
 	h := openForward(t, e)
 	start := time.Now()
 	h.closed(t)
-	if time.Since(start) > 3*time.Second {
+	if time.Since(start) > time.Minute {
 		t.Fatal("the wait was not applied")
 	}
 }
