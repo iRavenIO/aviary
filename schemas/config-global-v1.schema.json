@@ -714,7 +714,8 @@
               "folder",
               "root",
               "ssh",
-              "path"
+              "path",
+              "key"
             ]
           },
           "default": [
@@ -723,7 +724,8 @@
             "folder",
             "root",
             "ssh",
-            "path"
+            "path",
+            "key"
           ],
           "x-aviary-note": "The kinds of access request the agent may raise. A kind not listed is denied at once, with an event that names the policy.",
           "x-aviary-levels": [

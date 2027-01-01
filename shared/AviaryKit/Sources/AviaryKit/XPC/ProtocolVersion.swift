@@ -30,7 +30,10 @@ public enum ProtocolVersion {
     // 64: `reportFetchFailure`; `kept`, `lastFailure` and `notices` in the policy reply.
     // 65: `ServerFetchFailure.noDocuments`.
     // 66: `actionLock`; `deleteRun` and `acceptRestore` go on without an authorisation while it is open.
-    public static let current = 66
+    // 67: `setCredential` and `listCredentials` carry a variable and projects.
+    // 68: `sshKey`.
+    // 69: the access kind `key`.
+    public static let current = 69
 
     /// The text, in Aviary's name.
     public static let mismatchMessage = "Restart Aviary to finish updating"

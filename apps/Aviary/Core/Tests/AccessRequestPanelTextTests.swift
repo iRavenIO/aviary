@@ -213,7 +213,7 @@ struct AccessRequestPanelTextTests {
                     var asked = Self.request("k", raised: 1, kind: kind, reason: "why")
                     asked.policyAnswers = policy
                     let main = AccessRequestPanelText.mainAnswer(asked)
-                    let clickOnly = kind == .root || kind == .ssh
+                    let clickOnly = kind == .root || kind == .ssh || kind == .key
                     let expected: AccessAnswer? =
                         !clickOnly && asked.answers.contains(.once) ? .once : nil
                     #expect(main == expected)
@@ -250,6 +250,18 @@ struct AccessRequestPanelTextTests {
         #expect(!AccessRequestPanelText.notificationBody(root).contains("apt-get"))
         let ssh = Self.request("s", raised: 1, kind: .ssh, reason: "github.com")
         #expect(AccessRequestPanelText.notificationBody(ssh) == "Server: github.com")
+    }
+
+    /// A stored key names its server and the request, and no banner allows it.
+    @Test func aStoredKeyNamesTheServerAndTheRequest() {
+        let key = Self.request("k", raised: 1, kind: .key, reason: "api.github.com GET /user/repos")
+        let rows = AccessRequestPanelText.keyRows(key)
+        #expect(rows.map(\.label) == ["Key", "Server", "Request"])
+        #expect(rows.dropFirst().map(\.value) == ["api.github.com", "GET /user/repos"])
+        #expect(key.answers == [.deny, .session, .once, .project])
+        #expect(AccessNotificationCategories.answers(for: key) == [.deny])
+        #expect(AccessRequestPanelText.mainAnswer(key) == nil)
+        #expect(!AccessRequestPanelText.notificationBody(key).contains("/user"))
     }
 
     /// Security negative test: a target that a banner may cut, or that is wider than it

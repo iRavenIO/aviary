@@ -31,7 +31,7 @@ import Testing
     @Test func migrationThirteenIsThirteenth() {
         #expect(Migration0013.version == 13)
         #expect(Migrations.all[12].version == 13)
-        #expect(SchemaVersion.current == 23)
+        #expect(SchemaVersion.current == 26)
     }
 
     @Test func migrationFromTwelveKeepsEverythingAndTakesLoss() async throws {

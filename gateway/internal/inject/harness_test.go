@@ -282,6 +282,7 @@ type env struct {
 	logs    *syncBuffer
 	runErr  chan error
 	up      *upstream
+	mu      sync.Mutex // guards answers and errs while requests run side by side
 	answers [][]byte
 	errs    []error
 }
@@ -439,6 +440,8 @@ func (e *env) doRawFor(b []byte, limit time.Duration) string {
 	}
 	out, err := io.ReadAll(client)
 	_ = client.Close()
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if err != nil && !errors.Is(err, io.ErrClosedPipe) {
 		e.errs = append(e.errs, err)
 	}
@@ -510,6 +513,8 @@ func (e *env) connections() []wire.Connection {
 // error, or any byte written back to av-proxy.
 func (e *env) checkNoSecret(runErr error) {
 	e.t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	for _, sec := range []string{secretMarker, basicMarker} {
 		if bytes.Contains(e.logs.Bytes(), []byte(sec)) {
 			e.t.Errorf("a secret is in the log")

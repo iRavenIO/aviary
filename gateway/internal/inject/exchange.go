@@ -111,6 +111,17 @@ func (s *Server) serve(c net.Conn) {
 	// set-credential between them cannot leave an answer unmasked.
 	s.secretMu.RLock()
 	v := s.checkCredentials(st, req, d)
+	if v.status == 0 && v.swap != nil && contains(v.swap.slot.askHosts, req.Host) {
+		name := v.swap.slot.name
+		s.secretMu.RUnlock()
+		if !s.mayUseKey(name, req) {
+			ex.refuse(http.StatusForbidden, ReasonKeyRefused)
+			return
+		}
+		// The key may have been replaced while the person read.
+		s.secretMu.RLock()
+		v = s.checkCredentials(st, req, d)
+	}
 	var mk *mask
 	if v.status == 0 {
 		mk = s.maskFor(v.swap)
@@ -124,6 +135,9 @@ func (s *Server) serve(c net.Conn) {
 		return
 	}
 	if v.swap != nil {
+		if len(v.swap.slot.hosts) > 0 {
+			s.keyUsed(v.swap.slot.name, req.Host)
+		}
 		// The answer to a request that carries a secret must be
 		// readable by the mask, so it asks for no compression, whatever the
 		// guest asked for.

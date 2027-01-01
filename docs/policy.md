@@ -176,7 +176,7 @@ These keys are in the Global file and in `force`, `defaults` and `allow`. All de
 A call to a feature that is off is refused and names the policy.
 
 `access.kinds` limits which kinds of request the agent may make: `host`, `port`, `folder`,
-`root`, `ssh`, `path`. A kind not listed is denied at once, with an event that names the policy.
+`root`, `ssh`, `path`, `key`. A kind not listed is denied at once, with an event that names the policy.
 `access.answers` limits the answers the access dialog offers besides deny: `once`, `session`,
 `project`. Deny is always offered. An answer that is not offered is refused if sent.
 
@@ -308,7 +308,7 @@ keys apply to each agent id or server name.
 |---|---|---|
 | `access.answerTimeoutSeconds` | force, default, allow | `120` |
 | `access.answers` | list, rule replace | `[once, session, project]` |
-| `access.kinds` | list, rule replace | `[host, port, folder, root, ssh, path]` |
+| `access.kinds` | list, rule replace | `[host, port, folder, root, ssh, path, key]` |
 | `agents.*.enabled` | force, default | `true` |
 | `app.unlockMinutes` | force, default, allow | `5` |
 | `desktop.idleMinutes` | force, default, allow | `30` |

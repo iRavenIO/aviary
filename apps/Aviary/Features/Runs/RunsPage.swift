@@ -117,6 +117,10 @@ struct RunsPage: View {
                 onOpenAccount: {
                     model.newRunShown = false
                     model.account?.showsAccount = true
+                },
+                sshNotice: { folder in
+                    await SSHKeyModel.notice(
+                        folder: folder, client: model.changesClient as? any SSHKeyClient)
                 })
         }
         .task(id: model.newRunShown) { if model.newRunShown { await model.refreshAgentLists() } }

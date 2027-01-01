@@ -2,6 +2,7 @@ import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
 import AviaryKit
+import AviaryRuns
 import AviaryStorage
 import AviaryTestSupport
 import Darwin
@@ -100,6 +101,46 @@ private final class CredentialBox: Sendable {
             return false
         }
         return true
+    }
+
+    @Test func aKeyOfThePersonKeepsItsVariableAndRefusesOneOfAnAgent() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let box = try CredentialBox()
+        var services = fixture.services
+        services.credentials = StoredCredentials(store: box.store)
+        services.agentCredentials = { _ in
+            [
+                RunAgentCredential(
+                    slot: "anthropic", hosts: ["api.anthropic.com"],
+                    choices: [
+                        .init(
+                            id: "api-key", environment: "ANTHROPIC_API_KEY", header: "x-api-key",
+                            format: "{secret}")
+                    ])
+            ]
+        }
+        let api = DaemonAPI(services: services, state: ServeState())
+        func store(_ variable: String?, projects: [String]?) async throws -> Result<
+            CredentialSummary, AviaryError
+        > {
+            let request = try XPCEnvelope.encode(
+                SetCredentialRequest(
+                    slot: "github", label: "GitHub", kind: .header, header: "authorization",
+                    format: "Bearer {secret}", hosts: ["github.com"], variable: variable,
+                    projects: projects))
+            let reply = await raw {
+                api.setCredential(request: request, secret: Self.secret, reply: $0)
+            }
+            #expect(free(reply))
+            return decode(CredentialSummary.self, reply)
+        }
+        #expect(failure(try await store("ANTHROPIC_API_KEY", projects: nil)) != nil)
+        #expect(failure(try await store("PATH", projects: nil)) != nil)
+        #expect(failure(try await store(nil, projects: ["p1"])) != nil)
+        #expect(try await box.store.list().isEmpty)
+        let kept = try await store("GITHUB_TOKEN", projects: ["p1"]).get()
+        #expect(kept.variable == "GITHUB_TOKEN" && kept.projects == ["p1"])
     }
 
     @Test func setListAndRemoveInProcess() async throws {

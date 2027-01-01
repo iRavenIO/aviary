@@ -8,7 +8,7 @@ library `AviaryGateway`. The helpers themselves are in `gateway/`.
 | Files | Job |
 |---|---|
 | `HelperSupervisor.swift`, `RunGateway.swift`, `RegistryHelper.swift` | Start and watch the helpers of a VM and the registry cache |
-| `GatewayWire.swift`, `GatewayBrowserCookie.swift`, `GatewayBrowserSecret.swift` | Messages to and from the helpers, with their limits |
+| `GatewayWire.swift`, `GatewayBrowserCookie.swift`, `GatewayBrowserSecret.swift`, `GatewayKeyQuestion.swift` | Messages to and from the helpers, with their limits |
 | `AllowRules.swift`, `GatewayBypass.swift`, `FirewallRanges.swift` | Rules the daemon sends to a gateway |
 | `RecordSink.swift`, `CaptureJoin.swift` | Write connections, exchanges and events to the database |
 | [`Tests/`](Tests/README.md) | Tests |

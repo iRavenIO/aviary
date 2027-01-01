@@ -62,6 +62,25 @@ extension RunWorld {
         noSecretShown(world)
     }
 
+    @Test func aKeyOfThePersonHasAVariableAndProjects() async throws {
+        let world = try RunWorld()
+        let status = try await world.credential(
+            [
+                "set", "github", "--variable", "GITHUB_TOKEN", "--host",
+                "github.com", "--project", "pet-shop-0346a5",
+            ], input: .success(Self.secret))
+        #expect(status == 0)
+        let request = try #require(world.daemon.credentials.withLock { $0.sets.first?.request })
+        #expect(request.variable == "GITHUB_TOKEN" && request.projects == ["pet-shop-0346a5"])
+        #expect(request.header == "authorization" && request.format == "Bearer {secret}")
+        noSecretShown(world)
+
+        let refused = try await world.credential(
+            Self.setArguments + ["--project", "pet-shop-0346a5"], input: .success(Self.secret))
+        #expect(refused != 0)
+        #expect(world.daemon.credentials.withLock { $0.sets.count } == 1)
+    }
+
     @Test func theLabelDefaultsToTheSlot() async throws {
         let world = try RunWorld()
         _ = try await world.credential(Self.setArguments, input: .success(Self.secret))

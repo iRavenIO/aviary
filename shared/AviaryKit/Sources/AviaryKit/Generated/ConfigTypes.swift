@@ -1417,6 +1417,7 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
             case root
             case ssh
             case path
+            case key
         }
     }
 
@@ -3672,7 +3673,7 @@ public enum ConfigKeyTable {
             path: "access.kinds",
             keyClass: nil,
             levels: [.global],
-            defaultValue: ["host", "port", "folder", "root", "ssh", "path"],
+            defaultValue: ["host", "port", "folder", "root", "ssh", "path", "key"],
             hint: nil,
             policyClass: .policy,
             merge: .replace,
@@ -5162,7 +5163,7 @@ public enum ConfigKeyTable {
             path: "defaults.access.kinds",
             keyClass: nil,
             levels: [.global],
-            defaultValue: ["host", "port", "folder", "root", "ssh", "path"],
+            defaultValue: ["host", "port", "folder", "root", "ssh", "path", "key"],
             hint: nil,
             policyClass: .policy,
             merge: .replace,
@@ -6990,7 +6991,7 @@ public enum ConfigKeyTable {
             path: "force.access.kinds",
             keyClass: nil,
             levels: [.global],
-            defaultValue: ["host", "port", "folder", "root", "ssh", "path"],
+            defaultValue: ["host", "port", "folder", "root", "ssh", "path", "key"],
             hint: nil,
             policyClass: .policy,
             merge: .replace,

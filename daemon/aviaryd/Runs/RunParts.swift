@@ -837,6 +837,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public var fold: String = "off"
     /// `run.network.recordBodies`: false keeps no request or response body in the trace.
     public var recordBodies = true
+    /// The project whose keys the run gets; nil gives none.
+    public var keyScope: RunKeyScope?
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -1019,6 +1021,8 @@ public struct RunGatewayHandlers: Sendable {
 public struct RunSignInStart: Sendable, Equatable {
     public var launchArgs: [String]
     public var homeFiles: [RunHomeFile]
+    /// What the person should know about the keys of this run.
+    public var notes: [String] = []
 
     public init(launchArgs: [String] = [], homeFiles: [RunHomeFile] = []) {
         self.launchArgs = launchArgs

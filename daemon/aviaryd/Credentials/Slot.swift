@@ -23,6 +23,9 @@ public struct SlotName: Sendable, Hashable, CustomStringConvertible {
         self.rawValue = rawValue
     }
 
+    /// A name of Aviary's own, written in the code.
+    init(reserved: String) { rawValue = reserved }
+
     public static func isValid(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
         guard let first = bytes.first, bytes.count <= maximumLength else { return false }
@@ -182,11 +185,13 @@ public struct CredentialSlot: Sendable, Equatable {
     public let placeholderPrefix: String
     public let createdAt: EpochMicroseconds
     public let lastUsedAt: EpochMicroseconds?
+    /// For a key of the person; nil for a sign-in, which no variable of its own carries.
+    public let use: KeyUse?
 
     public init(
         name: SlotName, label: String, kind: CredentialKind, hosts: [String],
         placeholderPrefix: String = Placeholder.defaultPrefix,
-        createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds?
+        createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds?, use: KeyUse? = nil
     ) {
         self.name = name
         self.label = label
@@ -195,5 +200,6 @@ public struct CredentialSlot: Sendable, Equatable {
         self.placeholderPrefix = placeholderPrefix
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
+        self.use = use
     }
 }

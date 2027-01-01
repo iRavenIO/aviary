@@ -752,7 +752,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 throw Self.tooLarge("The request")
             }
             let parsed = try XPCEnvelope.decode(SetCredentialRequest.self, from: request)
-            return try await services.credentials.set(try Self.check(parsed), secret: value)
+            let checked = try Self.check(parsed)
+            let agents = V1Defaults.bundledAgentIDs.compactMap(services.agentCredentials)
+            if let use = checked.use,
+                agents.joined().flatMap(\.choices).contains(where: {
+                    $0.environment == use.variable
+                })
+            {
+                throw KeyUse.reserved(use.variable)
+            }
+            return try await services.credentials.set(checked, secret: value)
         }
     }
 
@@ -831,7 +840,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         // A slot with no host. The secret could go nowhere, so it is refused.
         guard !request.hosts.isEmpty else { throw refuse("a credential names at least one host") }
         let prefix = request.placeholderPrefix ?? Placeholder.defaultPrefix
+        guard request.variable != nil || request.projects == nil else {
+            throw refuse("only a key with a variable names projects")
+        }
+        let use: KeyUse?
         do {
+            use = try request.variable.map { try KeyUse(variable: $0, projects: request.projects) }
             try CredentialStore.validate(label: request.label)
             try CredentialStore.validate(hosts: request.hosts)
             try kind.validate()
@@ -841,7 +855,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
         return CheckedCredential(
             slot: slot, label: request.label, kind: kind, hosts: request.hosts,
-            placeholderPrefix: prefix)
+            placeholderPrefix: prefix, use: use)
     }
 
     /// Header names a credential may not fill: the ones that route or frame a request, and the
@@ -1993,6 +2007,19 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             let checked = try Self.goldenRequest(AcceptRestoreRequest.self, request)
             if state.isStopping { throw AviaryError.daemonStopping }
             return try await services.logSeals.acceptRestore(checked)
+        }
+    }
+
+    /// The SSH key of the runs. Only Aviary's own programs reach this call; a run does not.
+    func sshKey(
+        request: Data, passphrase: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SSHKeyState in
+            let checked = try Self.goldenRequest(SSHKeyRequest.self, request)
+            if checked.action != .state, state.isStopping { throw AviaryError.daemonStopping }
+            return try await services.sshKey.answer(checked, passphrase: passphrase)
         }
     }
 

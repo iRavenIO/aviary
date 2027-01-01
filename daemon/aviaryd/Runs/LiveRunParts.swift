@@ -1934,6 +1934,10 @@ public struct RunGatewayAccess: Sendable {
     /// Switches the VM's gateway to a mode and returns the mode it had.
     public var setMode: @Sendable (VMID, GatewayMode) throws(AviaryError) -> GatewayMode
     /// Gives the VM's av-injector a new secret for a slot.
+    public var answerKey: @Sendable (VMID, UInt64, GatewayKeyAnswer) throws(AviaryError) -> Void = {
+        _, _, _ throws(AviaryError) in
+        throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
+    }
     public var setCredential: @Sendable (VMID, String, Secret) throws(AviaryError) -> Void = {
         _, _, _ throws(AviaryError) in
         throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
@@ -2012,6 +2016,13 @@ public struct RunGatewayAccess: Sendable {
                 }
                 return try gateway.push(setMode: mode)
             })
+        access.answerKey = { vm, id, answer throws(AviaryError) in
+            guard let gateway = network.gateway(for: vm) else {
+                throw AviaryError(
+                    .invalidState, message: "The run's network gateway is not running.")
+            }
+            try gateway.push(keyAnswer: answer, id: id)
+        }
         access.setCredential = { vm, slot, secret throws(AviaryError) in
             guard let gateway = network.gateway(for: vm) else {
                 throw AviaryError(
@@ -2138,6 +2149,15 @@ public final class LiveRunGateways: RunGateways {
             let named = plan.slots.contains { name in agentCredentials.contains { $0.slot == name }
             }
             let held = named ? try await storedSlots() : [:]
+            var keys: [RunKeys.Key] = []
+            if let scope = plan.keyScope {
+                let added = try RunKeys.add(
+                    try await keySlots(), to: plan, scope: scope,
+                    agentCredentials: agentCredentials)
+                plan = added.plan
+                keys = try await withGrants(added.keys, scope: scope)
+                start.notes = added.notes
+            }
             // The credentials of an agent are alternatives. The rules of the ones the run
             // does not sign in with leave the plan, so their hosts get no credential and no rule.
             plan = Self.dropUnchosen(
@@ -2246,6 +2266,30 @@ public final class LiveRunGateways: RunGateways {
                             slot: name, kind: .basic, placeholder: placeholder, secret: secret))
                 }
             }
+            var given: [(key: RunKeys.Key, placeholder: String)] = []
+            for key in keys {
+                let (stored, secret) = try await read(key.slot.name)
+                guard stored.hosts == key.slot.hosts, stored.use == key.slot.use,
+                    stored.kind == key.slot.kind
+                else {
+                    throw AviaryError(
+                        .configInvalid,
+                        message: "The key \(key.slot.name) changed during the start. Start the run "
+                            + "again.")
+                }
+                let placeholder: String
+                do {
+                    placeholder = try minter.mint(
+                        run: run.rawValue, slot: key.slot.name, prefix: stored.placeholderPrefix)
+                } catch {
+                    throw (error as? AviaryError)
+                        ?? AviaryError(.internal, message: "No placeholder could be made.")
+                }
+                made.append(RunKeys.credential(key, placeholder: placeholder, secret: secret))
+                given.append((key, placeholder))
+            }
+            // The agent's own variables win: a key never takes the place of its sign-in.
+            environment = RunKeys.environment(given).merging(environment) { _, own in own }
             // The headers of the copied MCP servers, read from the Mac's files
             // at the start. Each goes only to its own rule's host.
             for credential in plan.mcpCredentials.list {
@@ -2386,6 +2430,35 @@ public final class LiveRunGateways: RunGateways {
         }
     }
 
+    /// `keys` with the hosts for which the person said "always" in this project. A policy that
+    /// does not allow the kind or that answer leaves every host with a question.
+    private func withGrants(
+        _ keys: [RunKeys.Key], scope: RunKeyScope
+    ) async throws(AviaryError) -> [RunKeys.Key] {
+        guard !keys.isEmpty, scope.keepsKeyAnswers else { return keys }
+        do {
+            let allowed = try await credentials.allowedHosts(project: scope.project)
+            return keys.map { key in
+                var key = key
+                key.allowedHosts = allowed[key.slot.name.rawValue] ?? []
+                return key
+            }
+        } catch {
+            throw AviaryError(.internal, message: "The answers about keys could not be read.")
+        }
+    }
+
+    /// The keys of the person that have a secret, by name.
+    private func keySlots() async throws(AviaryError) -> [CredentialSlot] {
+        do {
+            return try await credentials.listWithSecretState()
+                .filter { $0.hasSecret && $0.slot.use != nil }.map(\.slot)
+        } catch {
+            throw (error as? AviaryError)
+                ?? AviaryError(.internal, message: "The keys could not be listed.")
+        }
+    }
+
     private func read(_ slot: SlotName) async throws(AviaryError) -> (CredentialSlot, Secret) {
         do {
             let found = try await credentials.readForRun(slot: slot)
@@ -2474,6 +2547,16 @@ public final class LiveRunGateways: RunGateways {
     ) {
         guard let vm = plans.vm(of: .run(run)) else { return }
         access.setCookieSink(vm, sink)
+    }
+
+    /// Answers a key question of the gateway of `run`.
+    public func push(
+        keyAnswer answer: GatewayKeyAnswer, id: UInt64, run: RunID
+    ) async throws(AviaryError) {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(.invalidState, message: "The run has no network gateway.")
+        }
+        try access.answerKey(vm, id, answer)
     }
 
     public func push(removeRule id: String, run: RunID) async throws(AviaryError) {
