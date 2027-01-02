@@ -98,6 +98,7 @@ var stateOf = map[v1alpha1.EndReason]v1alpha1.RunState{
 	v1alpha1.EndExited:      v1alpha1.StateCompleted,
 	v1alpha1.EndStopped:     v1alpha1.StateInterrupted,
 	v1alpha1.EndTimeLimit:   v1alpha1.StateInterrupted,
+	v1alpha1.EndModelCalls:  v1alpha1.StateInterrupted,
 	v1alpha1.EndIdle:        v1alpha1.StateInterrupted,
 	v1alpha1.EndKeeperLost:  v1alpha1.StateInterrupted,
 	v1alpha1.EndNotSupplied: v1alpha1.StateFailed,

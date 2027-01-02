@@ -249,6 +249,9 @@ func (ex *exchange) forward() bool {
 	if !buffered && d.MaxRequestBytes != policy.NoLimit && req.ContentLength == httpcanon.UnknownLength {
 		req.Body = &limitReader{r: req.Body, left: d.MaxRequestBytes}
 	}
+	if !ex.takeModelCall() {
+		return false
+	}
 	if ex.tap = s.tap.begin(ex); ex.tap != nil {
 		ex.rec.CaptureKey = ex.tap.key
 		defer ex.tap.release()

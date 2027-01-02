@@ -249,6 +249,25 @@
           "x-aviary-group": "Virtual machine",
           "x-aviary-help": "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
         },
+        "maxModelCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "x-aviary-note": "No default: without a value nothing is counted.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "both",
+          "x-aviary-part": "run",
+          "x-aviary-order": "lower",
+          "x-aviary-order-why": "The run ends sooner. Without a value a run has no limit.",
+          "x-aviary-title": "Most model calls",
+          "x-aviary-group": "Virtual machine",
+          "x-aviary-help": "Ends a run that asks for more than this many calls to a model. Not set: no limit."
+        },
         "profile": {
           "$ref": "#/$defs/securityProfile",
           "default": "open-network",
@@ -1290,6 +1309,7 @@
         "G": [
           "run.context.sift",
           "run.maxMinutes",
+          "run.maxModelCalls",
           "run.profile",
           "run.filesystem.mode",
           "run.filesystem.direct.snapshot",
@@ -1348,6 +1368,7 @@
         "P": [
           "run.context.sift",
           "run.maxMinutes",
+          "run.maxModelCalls",
           "run.profile",
           "run.filesystem.mode",
           "run.filesystem.direct.snapshot",

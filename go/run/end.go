@@ -13,7 +13,7 @@ import (
 
 // reasons gives the reason of an end for its cause.
 var reasons = map[Cause]EndReason{
-	Exited: EndExited, Stopped: EndStopped, TimeLimit: EndTimeLimit, Idle: EndIdle, KeeperLost: EndKeeperLost,
+	Exited: EndExited, Stopped: EndStopped, TimeLimit: EndTimeLimit, ModelCalls: EndModelCalls, Idle: EndIdle, KeeperLost: EndKeeperLost,
 	NotSupplied: EndNotSupplied, StartFailed: EndNotStarted, MachineLost: EndMachineLost,
 }
 
@@ -277,6 +277,9 @@ func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
 	// The record contract has the reasons of the run API with a hyphen.
 	attrs := map[string]any{"marker": "end", "state": string(to), "reason": strings.ReplaceAll(string(reason), "_", "-")}
 	by := d.endedBy(why)
+	if why == ModelCalls {
+		attrs["modelCallLimit"] = d.calls
+	}
 	return d.insist(ctx, func(ctx context.Context) error {
 		return d.record(ctx, Record{ID: "end", Kind: "lifecycle", Outcome: "ok", Summary: endText(why), Actor: by, Attrs: attrs})
 	})
@@ -285,7 +288,7 @@ func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
 // endText says for a person why the run ended.
 func endText(why Cause) string {
 	if t := map[Cause]string{
-		Stopped: "somebody stopped it", TimeLimit: "its time was over", Idle: "nobody used it",
+		Stopped: "somebody stopped it", TimeLimit: "its time was over", ModelCalls: "it made all the model calls that it may", Idle: "nobody used it",
 		KeeperLost: "a part of its keeper was lost", MachineLost: "its machine was lost",
 		StartFailed: "its program did not start", NotSupplied: "files or secrets did not come in time",
 	}[why]; t != "" {

@@ -16,7 +16,7 @@ the other libraries. It is the library `AviaryRuns`.
 | `ManagedRunSettings.swift`, `AgentGuide.swift`, `SubagentFiles.swift`, `BuiltInRules.swift`, `PromptFile.swift` | Files and settings the agent gets |
 | `McpConfig.swift`, `HostMcpReader.swift`, `HostMcpPlan.swift`, `HostMcpStart.swift`, `BrowserMcp.swift`, `RunTools.swift` | MCP servers (tool servers) of a run |
 | `UnwrittenRunEnd.swift` | The end of a run that the store did not take, kept in memory so that the run does not read as running |
-| `HeadlessRun.swift`, `HeadlessResult.swift`, `RunTimeLimit.swift` | A task with nobody there: the checks of its request and the bounded copy of the program's output; its result, read from that output and kept in `runs.stats`; the clock of `run.maxMinutes` |
+| `HeadlessRun.swift`, `HeadlessResult.swift`, `RunTimeLimit.swift`, `RunModelCalls.swift` | A task with nobody there: the checks of its request and the bounded copy of the program's output; its result, read from that output and kept in `runs.stats`; the clock of `run.maxMinutes` and the limit `run.maxModelCalls` |
 | `ChosenSSHAgent.swift` | The chosen SSH key, loaded into a short-lived agent for one signature |
 | `RunKeys.swift` | The keys of the person in a run: their rules, variables and Git settings |
 | `RunSignIn.swift`, `RunCredentialRefresh.swift`, `RunHostFile.swift`, `RunHostKeychain.swift`, `RunSignInFile.swift` | Sign-in of the agent |

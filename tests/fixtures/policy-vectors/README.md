@@ -14,7 +14,7 @@ policy must give the same answers, in any language. The rules are in
 | `locks.json` | 12 keys, and what a policy says about them | 5 |
 | `gate.json` | 64 questions to the gate, allowed and refused | 6 |
 | `places.json` | 4 policies, and the forced keys that mean nothing in a place | 7 |
-| `keys.json` | The 109 keys with a class: 76 a policy may name, with their facts, and 33 it may not | 7 |
+| `keys.json` | The 113 keys with a class: 78 a policy may name, with their facts, and 35 it may not | 7 |
 | `orders.json` | 73 pairs of values with the stricter one, and what 41 keys mean when nothing is written. Written by hand | 7 |
 | [`merge/`](merge/README.md) | Several policies for one run. Written by hand from ADR 0014 and read by the Go module alone | |
 

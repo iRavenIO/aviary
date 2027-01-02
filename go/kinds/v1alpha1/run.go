@@ -407,7 +407,7 @@ func (s RunState) Ended() bool {
 
 // EndReason says why a run ended. The words are those of the run API.
 //
-// +kubebuilder:validation:Enum=exited;stopped;time_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
+// +kubebuilder:validation:Enum=exited;stopped;time_limit;model_call_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
 type EndReason string
 
 // The reasons of an end.
@@ -415,6 +415,7 @@ const (
 	EndExited      EndReason = "exited"
 	EndStopped     EndReason = "stopped"
 	EndTimeLimit   EndReason = "time_limit"
+	EndModelCalls  EndReason = "model_call_limit"
 	EndIdle        EndReason = "idle"
 	EndKeeperLost  EndReason = "keeper_lost"
 	EndNotSupplied EndReason = "not_supplied"

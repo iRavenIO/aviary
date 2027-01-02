@@ -580,6 +580,7 @@ spec:
                     - exited
                     - stopped
                     - time_limit
+                    - model_call_limit
                     - idle
                     - keeper_lost
                     - not_supplied

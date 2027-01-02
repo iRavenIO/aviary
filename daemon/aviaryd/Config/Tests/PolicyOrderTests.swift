@@ -141,7 +141,10 @@ import Testing
             "run.security.exclude",
         ]
         // Null in the file: no limit, every server, or a size that the VM profile of the Mac gives.
-        let open: Set = ["run.agent.mcp.allow", "run.maxMinutes", "run.vm.cpus", "run.vm.memory"]
+        let open: Set = [
+            "run.agent.mcp.allow", "run.maxMinutes", "run.maxModelCalls", "run.vm.cpus",
+            "run.vm.memory",
+        ]
         let defaults = V1Defaults.tree(physicalMemory: 16 << 30)
         for (key, value) in try Self.file().unwritten {
             let steps = key.split(separator: ".").map(String.init)

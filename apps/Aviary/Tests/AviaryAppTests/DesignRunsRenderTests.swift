@@ -342,6 +342,7 @@ import Testing
             (.daemonRestarted, "The background service restarted."),
             (.gatewayStopped, "The network gateway of this run ended."),
             (.timeLimit, "The run reached its time limit."),
+            (.modelCallLimit, "The run reached its limit of model calls."),
         ] {
             var run = ended
             run.endReason = reason

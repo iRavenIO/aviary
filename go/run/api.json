@@ -441,11 +441,12 @@
      "type": "string"
     },
     "EndReason": {
-     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
+     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `model_call_limit` | `interrupted` | `run.maxModelCalls` |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
      "enum": [
       "exited",
       "stopped",
       "time_limit",
+      "model_call_limit",
       "idle",
       "keeper_lost",
       "not_supplied",
@@ -4435,7 +4436,7 @@
    {
     "from": "running",
     "to": "ending",
-    "when": "The program ended, a stop, the time limit, idle, or the keeper was lost."
+    "when": "The program ended, a stop, the time limit, the limit on model calls, idle, or the keeper was lost."
    },
    {
     "from": "cut_off",
@@ -4507,5 +4508,5 @@
    }
   }
  },
- "source_sha384": "c685ff3a2b64a3f345a19f8c2bd4cd51bab4bb7d175f7305332a87a08e342a8deb2009f620fb235a5538b3f13bfd424e"
+ "source_sha384": "d08062972a49b85ebae8e23ce795c760981a1e8e500756b94f24f5afbd19ed0fb08068ec391235306290a017ed0bb8b8"
 }

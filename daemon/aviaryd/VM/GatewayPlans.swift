@@ -50,6 +50,9 @@ public struct GatewayPlanEntry: Sendable {
     public var bypass: [String] = []
     /// `run.agent.fold`: `off`, `rules` or `model`.
     public var fold = "off"
+    /// `run.maxModelCalls`, and what is called when the run has made them all.
+    public var maxModelCalls: Int?
+    public var onModelCallLimit: (@Sendable () -> Void)?
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -81,6 +84,8 @@ public struct GatewayPlanEntry: Sendable {
         plan.bypass = bypass
         plan.registryPort = registryPort
         plan.fold = fold
+        plan.maxModelCalls = maxModelCalls
+        plan.onModelCallLimit = onModelCallLimit
         return plan
     }
 }

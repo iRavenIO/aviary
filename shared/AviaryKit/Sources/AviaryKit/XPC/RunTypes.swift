@@ -207,6 +207,8 @@ public enum RunEndReason: String, Codable, Sendable, Equatable, CaseIterable {
     case gatewayStopped = "gateway-stopped"
     /// The run reached `run.maxMinutes`.
     case timeLimit = "time-limit"
+    /// The run reached `run.maxModelCalls`.
+    case modelCallLimit = "model-call-limit"
     /// The run could not start or could not go on.
     case failed
     /// The run was interrupted and stored no reason.

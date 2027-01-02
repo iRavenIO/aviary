@@ -29,6 +29,7 @@ type world struct {
 	stopOnce    sync.Once
 	ignoresStop bool
 	lost, down  chan struct{}
+	spent       chan struct{}
 	health      chan CutReason
 	terms       Terms
 	inputs      map[InputName][]byte
@@ -42,7 +43,7 @@ type world struct {
 func newWorld() *world {
 	return &world{
 		fail: map[string]error{}, hang: map[string]bool{}, at: map[string]func(){},
-		exits: make(chan Exit, 1), stopped: make(chan struct{}), lost: make(chan struct{}), down: make(chan struct{}),
+		exits: make(chan Exit, 1), stopped: make(chan struct{}), lost: make(chan struct{}), down: make(chan struct{}), spent: make(chan struct{}),
 		health: make(chan CutReason, 1), inputs: map[InputName][]byte{}, given: map[InputName][]byte{},
 		saved: map[PartName]string{}, node: NodeWall{State: NodeCovered},
 	}
@@ -134,6 +135,7 @@ func (g fakeGateway) Cut(ctx context.Context, cut bool) error {
 	return g.step(ctx, fmt.Sprint("cut:", cut))
 }
 func (g fakeGateway) Down() <-chan struct{}           { return g.down }
+func (g fakeGateway) Spent() <-chan struct{}          { return g.spent }
 func (g fakeGateway) Close(ctx context.Context) error { return g.step(ctx, "gateway-close") }
 
 type fakeStore struct{ *world }
@@ -240,7 +242,8 @@ func (r *driven) ends(s State, why EndReason) Run {
 	// The end marker names the same end, for whoever only reads the log. The contract has a reason for the time alone.
 	said := map[EndReason]string{
 		EndExited: "Run ended", EndStopped: "Run ended: somebody stopped it", EndTimeLimit: "Run ended: its time was over",
-		EndIdle: "Run ended: nobody used it", EndKeeperLost: "Run ended: a part of its keeper was lost",
+		EndModelCalls: "Run ended: it made all the model calls that it may",
+		EndIdle:       "Run ended: nobody used it", EndKeeperLost: "Run ended: a part of its keeper was lost",
 		EndMachineLost: "Run ended: its machine was lost", EndNotStarted: "Run ended: its program did not start",
 		EndNotSupplied: "Run ended: files or secrets did not come in time",
 	}[why]
@@ -536,6 +539,28 @@ func TestFailClosed(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The program goes on until it asks for one call too many; then the run ends as it does at its time limit.
+func TestTheLimitOfModelCallsEndsTheRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld()
+		w.terms.MaxModelCalls = 3
+		r := drive(t, w, plainBody)
+		r.is(Running)
+		close(w.spent)
+		r.ends(Interrupted, EndModelCalls)
+		if !strings.Contains(r.steps(), "stop:") {
+			t.Error("the program was not ended")
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, l := range r.logs {
+			if l.ID == "end" && (l.Attrs["reason"] != "model-call-limit" || l.Attrs["modelCallLimit"] != 3) {
+				t.Errorf("%v", l.Attrs)
+			}
+		}
+	})
 }
 
 func TestLostBeforeTheStart(t *testing.T) {

@@ -35,6 +35,8 @@ public enum RunInterruption: Sendable, Equatable {
     case gatewayStopped
     /// The run reached `run.maxMinutes`: it ends as a Stop ends it.
     case timeLimit
+    /// The run reached `run.maxModelCalls`: it ends as a Stop ends it.
+    case modelCallLimit
 }
 
 /// How a run ended.
@@ -60,6 +62,8 @@ enum RunEvent: Sendable {
     case gatewayStopped(String)
     /// The run reached its time limit.
     case timeLimitReached
+    /// The run asked for one more call to a model than its limit.
+    case modelCallLimitReached
 
     /// An event that ends a run which has not reached Running.
     var abortsStart: Bool {

@@ -50,6 +50,8 @@ struct TaskRun {
 
     /// A run that reached its time limit exits as `timeout` does.
     static let timeLimitStatus: Int32 = 124
+    /// Beside it, and free: 125 to 127 are what a shell and `env` say of a command.
+    static let modelCallLimitStatus: Int32 = 123
     /// How many questions in a row may fail before the daemon counts as gone.
     static let maxFailures = 5
 
@@ -210,6 +212,7 @@ struct TaskRun {
         switch result.endReason {
         // Before the program's own status, which is then only the signal that stopped it.
         case .timeLimit: return timeLimitStatus
+        case .modelCallLimit: return modelCallLimitStatus
         case .stopped: return RunExit.stopped
         // Nobody chose this end: the caller may start the task again when the daemon is back.
         case .daemonStopped: return RunExit.unavailable
@@ -232,6 +235,7 @@ struct TaskRun {
                 ? "ended with an error"
                 : result.isUnknown == true ? "ended with an unknown result" : "finished"
         case .timeLimit: "reached its time limit"
+        case .modelCallLimit: "reached its limit of model calls"
         case .stopped: "was stopped"
         case .daemonStopped: "was ended because the Aviary daemon stopped,"
         case .failed: "failed"

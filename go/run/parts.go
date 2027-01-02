@@ -131,6 +131,8 @@ type Gateway interface {
 	Cut(ctx context.Context, cut bool) error
 	// Down is closed when a helper is gone.
 	Down() <-chan struct{}
+	// Spent is closed when the program asks for one more call to a model than Terms.MaxModelCalls.
+	Spent() <-chan struct{}
 	// Close ends the helpers and returns when their last records are taken.
 	Close(ctx context.Context) error
 }
@@ -174,7 +176,9 @@ type Terms struct {
 	MaxMinutes *int
 	// MostMinutes is the longest limit that a call can set, nil for the contract's own.
 	MostMinutes *int
-	Policies    []PolicyRef
+	// MaxModelCalls is how many calls to a model the run may make, 0 for no limit.
+	MaxModelCalls int
+	Policies      []PolicyRef
 	// Unheld are the keys that a policy forces and that mean nothing in this place. The record says so, so that nobody
 	// takes them for held.
 	Unheld []string

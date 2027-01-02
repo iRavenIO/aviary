@@ -76,6 +76,7 @@
   {"class":"preference","key":"run.image.version","levels":"R"},
   {"applies":"mac","class":"policy","key":"run.keepRunning","levels":"PR","order":[[false,true]],"order_why":"Off: a restart ends the run.","part":"run"},
   {"applies":"both","class":"policy","key":"run.maxMinutes","levels":"GP","number":true,"order":"lower","order_why":"The run ends sooner. Without a value a session has no limit.","part":"run"},
+  {"applies":"both","class":"policy","key":"run.maxModelCalls","levels":"GP","number":true,"order":"lower","order_why":"The run ends sooner. Without a value a run has no limit.","part":"run"},
   {"applies":"both","class":"policy","key":"run.network.allow","levels":"GAPR","merge":"ceiling","order":"none","order_why":"A rule opens a host in mode allowlist, but limits its host in mode open.","part":"run"},
   {"applies":"both","class":"policy","key":"run.network.allowPrivate","levels":"P","merge":"ceiling","order":"fewer","order_why":"Private addresses are closed but for the listed ones.","part":"run"},
   {"applies":"both","class":"policy","key":"run.network.blockAddresses","levels":"GAPR","merge":"add","order":"more","order_why":"A listed address is never reached.","part":"run"},

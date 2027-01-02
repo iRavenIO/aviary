@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/iRavenIO/aviary/gateway/pod"
@@ -19,6 +20,7 @@ import (
 // The keys of the policy contract that this keeper carries out.
 const (
 	keyMinutes = "run.maxMinutes"
+	keyCalls   = "run.maxModelCalls"
 	keyMode    = "run.network.mode"
 	keyAllow   = "run.network.allow"
 	keyDeny    = "run.network.deny"
@@ -121,7 +123,7 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 	if in := r.Inputs; in != nil && in.Files != nil && in.Files.Kind == run.KindGit && c.out[keyMode] == pod.ModeBlocked {
 		return run.Terms{}, refused("inputs.files", "A clone needs the network, and this run has none.")
 	}
-	t := run.Terms{MaxMinutes: &c.minutes, MostMinutes: &s.most, Policies: refs, Settings: c.out}
+	t := run.Terms{MaxMinutes: &c.minutes, MostMinutes: &s.most, MaxModelCalls: c.calls, Policies: refs, Settings: c.out}
 	for _, k := range p.ForcedWithoutMeaning(policy.Cluster) {
 		t.Unheld = append(t.Unheld, k.String())
 	}
@@ -351,6 +353,7 @@ type carrier struct {
 	there   map[string]bool // the keys that have a value
 	out     map[string]any  // what the parts of the keeper get
 	minutes int
+	calls   int
 }
 
 func (c *carrier) walk(v policy.Value, names []string) error {
@@ -390,6 +393,11 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		}
 		if c.minutes > c.most {
 			return &run.Error{Code: run.PolicyRefused, Message: "The time limit is longer than this place allows.", Details: map[string]any{"key": name}}
+		}
+		c.out[name] = json.Number(raw)
+	case keyCalls:
+		if json.Unmarshal(raw, &c.calls) != nil || c.calls < 1 || c.calls > pod.MostModelCalls {
+			return notHere(name, "it is no number of calls")
 		}
 		c.out[name] = json.Number(raw)
 	case keyMode:
@@ -468,6 +476,12 @@ func (c *carrier) limits(p *policy.Policy) error {
 		name := l.Key()
 		k, is := keyOf(strings.Split(name, "."))
 		if c.there[name] || !is || !k.AppliesIn(policy.Cluster) || k.Part == policy.PartAgent && c.command {
+			continue
+		}
+		if _, most, _ := l.Range(); name == keyCalls && most != nil && *most >= 1 {
+			// Who sets a highest number means every run, also one that names none.
+			c.calls = min(int(*most), pod.MostModelCalls)
+			c.out[name] = json.Number(strconv.Itoa(c.calls))
 			continue
 		}
 		v, known := asIs[name]

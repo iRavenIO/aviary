@@ -16,6 +16,7 @@ checks model API requests and sends each allowed one to `av-injector`.
 | `sshtap.go` | Reads the host key and its signature from the clear-text start of the server's side |
 | `testdata/ssh_kex.json` | The server's side of real `sshd` exchanges with keys made for them and thrown away; `aviaryd`'s tests read it too |
 | `fold.go` | Where the turn fold is applied |
+| `modelcalls.go` | The count of the calls to a model, and the refusal at `run.maxModelCalls` |
 | `tap.go`, `decoders.go` | The copy of each exchange: capture records and model decoders |
 | `*_test.go` | Unit, fuzz and streaming tests |
 

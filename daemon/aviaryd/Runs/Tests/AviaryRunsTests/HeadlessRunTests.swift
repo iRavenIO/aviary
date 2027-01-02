@@ -599,12 +599,13 @@ private final class PlanGateways: RunGateways {
     @Test func theRowKeepsWhyTheRunEnded() throws {
         let person = EventActor.macPerson(uid: 501)
         for (finish, limit, by, reason) in [
-            (RunFinish.interrupted(.stopped, exit: nil), false, person, RunEndReason.stopped),
-            (.interrupted(.stopped, exit: nil), false, .macSystem, .daemonStopped),
-            (.interrupted(.stopped, exit: nil), false, nil, .daemonStopped),
-            (.interrupted(.stopped, exit: nil), true, .macSystem, .timeLimit),
-            (.interrupted(.gatewayStopped, exit: nil), false, .macSystem, .gatewayStopped),
-        ] as [(RunFinish, Bool, EventActor?, RunEndReason)] {
+            (RunFinish.interrupted(.stopped, exit: nil), nil, person, RunEndReason.stopped),
+            (.interrupted(.stopped, exit: nil), nil, .macSystem, .daemonStopped),
+            (.interrupted(.stopped, exit: nil), nil, nil, .daemonStopped),
+            (.interrupted(.stopped, exit: nil), .timeLimit, .macSystem, .timeLimit),
+            (.interrupted(.stopped, exit: nil), .modelCallLimit, .macSystem, .modelCallLimit),
+            (.interrupted(.gatewayStopped, exit: nil), nil, .macSystem, .gatewayStopped),
+        ] as [(RunFinish, RunEndReason?, EventActor?, RunEndReason)] {
             #expect(HeadlessResult.reason(finish, limit: limit, stoppedBy: by) == reason)
             var run = try Self.task(.interrupted, nil)
             #expect(HeadlessResult.storedReason(run) == nil)

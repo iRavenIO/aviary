@@ -82,6 +82,8 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var restartRule: String?
     /// `run.maxMinutes`; nil when no file and no policy sets it.
     public var maxMinutes: Int?
+    /// `run.maxModelCalls`; nil when no file and no policy sets it.
+    public var maxModelCalls: Int?
     /// The image section, `images.maxAgeDays` and the run's pin, frozen with the rest.
     public var image: RunImageSettings
     /// The stored `effectiveConfig`, `configOrigins` and `configHash` columns.
@@ -835,6 +837,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public var mcpCredentials = RunMcpCredentials()
     /// `run.agent.fold`, sent to av-proxy in the start message.
     public var fold: String = "off"
+    /// `run.maxModelCalls`, sent the same way.
+    public var maxModelCalls: Int?
     /// `run.network.recordBodies`: false keeps no request or response body in the trace.
     public var recordBodies = true
     /// The project whose keys the run gets; nil gives none.
@@ -1003,15 +1007,19 @@ public struct RunGatewayHandlers: Sendable {
     public var alert: @Sendable (String) -> Void
     /// A notice of the daemon for the run's trace, such as a linked sign-in that ends soon.
     public var notice: @Sendable (RunHostNotice) -> Void
+    /// The run asked for one more call to a model than `run.maxModelCalls`.
+    public var modelCallLimit: @Sendable () -> Void
 
     public init(
         stopped: @escaping @Sendable (String) -> Void,
         alert: @escaping @Sendable (String) -> Void,
-        notice: @escaping @Sendable (RunHostNotice) -> Void = { _ in }
+        notice: @escaping @Sendable (RunHostNotice) -> Void = { _ in },
+        modelCallLimit: @escaping @Sendable () -> Void = {}
     ) {
         self.stopped = stopped
         self.alert = alert
         self.notice = notice
+        self.modelCallLimit = modelCallLimit
     }
 }
 
@@ -1249,6 +1257,8 @@ public protocol RunRecords: Sendable {
     /// Stores that the run reached its limit of `minutes`, before its move
     /// to an end state, so that the lifecycle row can say so. Never throws, as the others.
     func recordTimeLimit(_ id: RunID, minutes: Int) async
+    /// The same for its limit of calls to a model.
+    func recordModelCallLimit(_ id: RunID, calls: Int) async
     /// The six `record` functions never throw: a failed write is reported to the failure path
     /// by the store itself, so no caller can drop it.
     /// Records a host lifecycle event of a run, `standby` or `wake`, for the trace.
@@ -1334,6 +1344,7 @@ extension RunRecords {
         try await move(id, to: state, startedAt: nil, endedAt: endedAt)
     }
     public func recordTimeLimit(_ id: RunID, minutes: Int) async {}
+    public func recordModelCallLimit(_ id: RunID, calls: Int) async {}
     /// A store that keeps no history keeps no event.
     public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async {}
     /// A store that keeps no history keeps no browser step.

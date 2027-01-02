@@ -204,8 +204,10 @@ public enum HeadlessResult {
 
     /// The reason the row of any run keeps. `stoppedBy` is nil when the daemon ended the run for
     /// itself.
-    static func reason(_ finish: RunFinish, limit: Bool, stoppedBy: EventActor?) -> RunEndReason {
-        if limit { return .timeLimit }
+    static func reason(_ finish: RunFinish, limit: RunEndReason?, stoppedBy: EventActor?)
+        -> RunEndReason
+    {
+        if let limit { return limit }
         let reason = reason(finish)
         return reason == .stopped && (stoppedBy == nil || stoppedBy == .macSystem)
             ? .daemonStopped : reason
@@ -231,6 +233,7 @@ public enum HeadlessResult {
         case .interrupted(.daemonRestarted, _): .daemonRestarted
         case .interrupted(.gatewayStopped, _): .gatewayStopped
         case .interrupted(.timeLimit, _): .timeLimit
+        case .interrupted(.modelCallLimit, _): .modelCallLimit
         }
     }
 
@@ -267,7 +270,7 @@ public enum HeadlessResult {
         case .exited: state == .completed
         case .failed: state == .failed
         // A step after the limit can fail; the run is then Failed, and the limit ended it.
-        case .timeLimit: state == .interrupted || state == .failed
+        case .timeLimit, .modelCallLimit: state == .interrupted || state == .failed
         case .stopped, .daemonStopped, .clientClosed, .daemonRestarted, .gatewayStopped,
             .interrupted:
             state == .interrupted
@@ -288,6 +291,8 @@ public enum HeadlessResult {
             case .failed, .interrupted:
                 if RunTimeLimit.reached(run) != nil {
                     .timeLimit
+                } else if RunModelCalls.reached(run) != nil {
+                    .modelCallLimit
                 } else if run.state == .failed {
                     .failed
                 } else {

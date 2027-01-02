@@ -2309,6 +2309,8 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public var keepRunning: Bool?
     /// No default in the file: a session run has no limit and a task run ends after 120 minutes.
     public var maxMinutes: Int?
+    /// No default: without a value nothing is counted.
+    public var maxModelCalls: Int?
     public var network: ConfigRun.Network?
     /// Ports of the VM forwarded to 127.0.0.1 and ::1 of the Mac, at most 16, each Mac port at or
     /// above 1024 and listed once. The Run level's list replaces the Project's list.
@@ -2329,6 +2331,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         image: ConfigRun.Image? = nil,
         keepRunning: Bool? = nil,
         maxMinutes: Int? = nil,
+        maxModelCalls: Int? = nil,
         network: ConfigRun.Network? = nil,
         ports: [String]? = nil,
         profile: ConfigSecurityProfile? = nil,
@@ -2345,6 +2348,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         self.image = image
         self.keepRunning = keepRunning
         self.maxMinutes = maxMinutes
+        self.maxModelCalls = maxModelCalls
         self.network = network
         self.ports = ports
         self.profile = profile
@@ -3199,6 +3203,21 @@ public enum ConfigKeyTable {
             title: "Longest run",
             group: "Virtual machine",
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
+        ),
+        ConfigKeyInfo(
+            path: "run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
         ),
         ConfigKeyInfo(
             path: "run.network",
@@ -4556,6 +4575,21 @@ public enum ConfigKeyTable {
             title: "Longest run",
             group: "Virtual machine",
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
+        ),
+        ConfigKeyInfo(
+            path: "run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
         ),
         ConfigKeyInfo(
             path: "run.network",
@@ -6362,6 +6396,21 @@ public enum ConfigKeyTable {
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
         ),
         ConfigKeyInfo(
+            path: "defaults.run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
+        ),
+        ConfigKeyInfo(
             path: "defaults.run.network",
             keyClass: .run,
             levels: [],
@@ -8166,6 +8215,21 @@ public enum ConfigKeyTable {
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
         ),
         ConfigKeyInfo(
+            path: "force.run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
+        ),
+        ConfigKeyInfo(
             path: "force.run.network",
             keyClass: .run,
             levels: [],
@@ -9296,6 +9360,21 @@ public enum ConfigKeyTable {
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
         ),
         ConfigKeyInfo(
+            path: "agents.*.run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
+        ),
+        ConfigKeyInfo(
             path: "agents.*.run.network",
             keyClass: .run,
             levels: [],
@@ -10412,6 +10491,21 @@ public enum ConfigKeyTable {
             title: "Longest run",
             group: "Virtual machine",
             help: "Ends a run after this many minutes. Not set: 120 for a task, else no limit."
+        ),
+        ConfigKeyInfo(
+            path: "run.maxModelCalls",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .run,
+            order: .lower,
+            orderReason: "The run ends sooner. Without a value a run has no limit.",
+            title: "Most model calls",
+            group: "Virtual machine",
+            help: "Ends a run that asks for more than this many calls to a model. Not set: no limit."
         ),
         ConfigKeyInfo(
             path: "run.network",

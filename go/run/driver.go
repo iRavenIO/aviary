@@ -47,6 +47,7 @@ type Driver struct {
 	ender     *Actor // for EndedBy
 	most      int    // the longest limit a call can set; 0 before the policy is folded
 	extend    func(minutes int) error
+	calls     int // the most calls to a model, 0 for no limit
 	holds     int // open streams and execs
 	lastUse   time.Time
 	changed   chan struct{} // closed and made anew at each change
@@ -498,6 +499,7 @@ func (d *Driver) accept(t Terms) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.run.MaxMinutes, d.most, d.extend = t.MaxMinutes, maxMinutes, t.Extend
+	d.calls = t.MaxModelCalls
 	if t.MostMinutes != nil {
 		d.most = *t.MostMinutes
 	}
@@ -671,6 +673,9 @@ func (d *Driver) attend(ctx context.Context) Cause {
 		if !limit.IsZero() && !now.Before(limit) {
 			return TimeLimit
 		}
+		if isClosed(d.cfg.Gateway.Spent()) {
+			return ModelCalls
+		}
 		if !idle.IsZero() && !now.Before(idle) {
 			return Idle
 		}
@@ -704,6 +709,7 @@ func (d *Driver) attend(ctx context.Context) Cause {
 		case <-d.stop:
 		case <-d.cfg.Guest.Lost():
 		case <-d.cfg.Gateway.Down():
+		case <-d.cfg.Gateway.Spent():
 		case <-ctx.Done():
 		case sick = <-d.cfg.Store.Health():
 		case e := <-exits:

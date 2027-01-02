@@ -105,6 +105,7 @@
     {"key": "run.filesystem.volumes", "stricter": ["/data/a"], "other": ["/data/a", "/data/b"]},
     {"key": "run.keepRunning", "stricter": false, "other": true},
     {"key": "run.maxMinutes", "stricter": 30, "other": 60},
+    {"key": "run.maxModelCalls", "stricter": 100, "other": 500},
     {"key": "run.network.allowPrivate", "stricter": ["10.0.0.0/8"], "other": ["10.0.0.0/8", "192.168.0.0/16"]},
     {"key": "run.network.blockAddresses", "stricter": ["192.0.2.1", "192.0.2.2"], "other": ["192.0.2.1"]},
     {"key": "run.network.blockCountries", "stricter": ["AQ", "BV"], "other": ["AQ"]},
