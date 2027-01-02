@@ -123,6 +123,8 @@ const (
 	ModeBlocked    = wire.ModeBlocked
 
 	BlockReasonAddress     = wire.BlockReasonAddress
+	BlockReasonCountry     = wire.BlockReasonCountry
+	MaxBlockRanges         = wire.MaxBlockRanges
 	MaxBlockRangesPerFrame = wire.MaxBlockRangesPerFrame
 	MaxExceptions          = wire.MaxExceptions
 )

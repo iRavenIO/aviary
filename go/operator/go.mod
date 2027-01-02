@@ -53,6 +53,8 @@ require (
 	github.com/google/gnostic-models v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
+	github.com/iRavenIO/aviary/gateway v0.0.0 // indirect
+	github.com/iRavenIO/aviary/go/defaults v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
@@ -69,7 +71,6 @@ require (
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	github.com/iRavenIO/aviary/gateway v0.0.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.69.0 // indirect
 	go.opentelemetry.io/otel v1.44.0 // indirect
@@ -110,7 +111,9 @@ require (
 )
 
 replace (
+	github.com/iRavenIO/aviary/gateway => ../../gateway
 	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/defaults => ../defaults
 	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
@@ -118,7 +121,6 @@ replace (
 	github.com/iRavenIO/aviary/go/record => ../record
 	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite
 	github.com/iRavenIO/aviary/go/run => ../run
-	github.com/iRavenIO/aviary/gateway => ../../gateway
 )
 
 replace github.com/iRavenIO/aviary/go/policy => ../policy

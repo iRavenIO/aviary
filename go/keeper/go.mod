@@ -4,13 +4,14 @@ module github.com/iRavenIO/aviary/go/keeper
 go 1.27.0
 
 require (
+	github.com/iRavenIO/aviary/gateway v0.0.0
 	github.com/iRavenIO/aviary/go/core v0.0.0
+	github.com/iRavenIO/aviary/go/defaults v0.0.0
 	github.com/iRavenIO/aviary/go/files v0.0.0
 	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/policy v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0
 	github.com/iRavenIO/aviary/go/run v0.0.0
-	github.com/iRavenIO/aviary/gateway v0.0.0
 )
 
 require (
@@ -28,12 +29,13 @@ require (
 )
 
 replace (
+	github.com/iRavenIO/aviary/gateway => ../../gateway
 	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/defaults => ../defaults
 	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/policy => ../policy
 	github.com/iRavenIO/aviary/go/record => ../record
 	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite
 	github.com/iRavenIO/aviary/go/run => ../run
-	github.com/iRavenIO/aviary/gateway => ../../gateway
 )

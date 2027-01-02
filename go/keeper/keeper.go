@@ -41,6 +41,8 @@ type Config struct {
 
 	// ClusterPolicy is the document of the ClusterPolicy. nil: it has none.
 	ClusterPolicy *run.PolicyDocument
+	// Countries carries out run.network.blockCountries. nil: a run under such a rule is refused.
+	Countries Countries
 	// Exceptions are the services of the cluster that this run may reach, and Closed the addresses that none of them
 	// opens: the API server and the nodes.
 	Exceptions []Exception
@@ -217,7 +219,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		return nil, err
 	}
 	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, k.store.helper, k.store.fallen)
-	k.gateway.secrets = cfg.Request.Secrets
+	k.gateway.secrets, k.gateway.countries = cfg.Request.Secrets, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
 	if cfg.Resolve != nil {
 		k.gateway.resolve = cfg.Resolve
@@ -263,7 +265,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		GiveRoot: giveRoot,
 		Given:    true, // av-injector reads the values of secrets of the cluster itself
 		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: settings{
-			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil,
+			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, countries: cfg.Countries,
 			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
 		},
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
