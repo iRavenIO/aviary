@@ -33,10 +33,11 @@ final class ManualClock: TelemetryClock {
         state.withLock { $0.now }
     }
 
-    /// True when someone sleeps until at least `offset` from now.
+    /// True when someone sleeps until exactly `offset` from now. A longer sleep is somebody else's: a test that took it
+    /// for its own would move the clock before the sleep it waits for has begun, and then hang.
     func hasSleeper(until offset: Duration) -> Bool {
         state.withLock { state in
-            state.sleepers.values.contains { $0.deadline >= state.now + offset }
+            state.sleepers.values.contains { $0.deadline == state.now + offset }
         }
     }
 
