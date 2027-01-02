@@ -8,6 +8,7 @@ Runs in real pods: a throwaway cluster (kind), the chart, and the images built f
 | `up.sh` | Makes the cluster of four nodes (`kind.yaml`) and a registry for it, installs Aviary and writes the place for `aviary-run` |
 | `run.sh` | A command and its exit status; the network is closed but for the one host on the list |
 | `agents.sh` | Claude Code and Codex go through whole runs; a hostile project gets nothing that the rules forbid |
+| `live.sh` | A person opens and closes a host in a live run, types into terminals, and a policy refuses a change |
 | `logs.sh` | Keeps what the pods of the runs say. The job shows it when a case fails |
 | `keeper.Dockerfile` | The keeper image with an injector that answers as a model. No release builds it |
 
@@ -19,6 +20,7 @@ Runs in real pods: a throwaway cluster (kind), the chart, and the images built f
 tests/cluster/up.sh out /tmp/place
 tests/cluster/run.sh /tmp/place
 tests/cluster/agents.sh /tmp/place   # after run.sh: it puts the double of the model in the place of the real way out
+tests/cluster/live.sh /tmp/place     # after agents.sh
 kind delete cluster --name aviary && docker rm -f aviary-images
 ```
 

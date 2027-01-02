@@ -62,6 +62,7 @@ jobs:
             --label "com.iraven.aviary.image.agents=$(cat out/prep-agents/agents.label)" --output type=oci,dest=out/agents,tar=false
           for name in base agents system keeper double; do skopeo inspect --format '{{.Digest}}' "oci:out/$name" > "out/digests/$name"; done
       - name: Make the cluster and install Aviary
+        id: place
         run: |
           tests/cluster/up.sh out "$RUNNER_TEMP/place"
           nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
@@ -69,6 +70,9 @@ jobs:
         run: tests/cluster/run.sh "$RUNNER_TEMP/place"
       - name: Agents in pods
         run: tests/cluster/agents.sh "$RUNNER_TEMP/place"
+      - name: Live runs in pods
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/live.sh "$RUNNER_TEMP/place"
       - name: What the cluster says
         if: failure()
         run: |
