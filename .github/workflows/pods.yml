@@ -32,7 +32,7 @@ jobs:
   pods:
     name: Runs in pods
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       VERSION: 0.0.0
     steps:
