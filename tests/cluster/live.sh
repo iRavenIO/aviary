@@ -106,7 +106,19 @@ for pair in claude-code:anthropic codex:openai; do
   wait
   has "$agent.terminal" forty-two || { bad "$agent did not answer in its terminal"; cat -v "$agent.terminal" | tail -c 3000; }
   cat "$agent.terminal.err"
+  if [ "$agent" = claude-code ]; then
+    av control "$run" mode plan || bad "the mode was not taken"
+    av control "$run" effort low || bad "the effort was not taken"
+    { sleep 5; printf 'Reply. SPIKE-TEXT'; sleep 2; printf '\r'; sleep 15; } |
+      timeout 60 ./aviary-run attach --place place.json "$run" > "$agent.again" 2>&1 || true
+  else
+    ! av control "$run" mode plan > "$agent.control" 2>&1 || bad "$agent took a control that its definition does not name"
+    has "$agent.control" not_offered || bad "it does not say that the control is not offered"
+  fi
   av stop "$run" > /dev/null || bad "the run of $agent does not stop"
+  av verify --to "$agent.log" "$run" > /dev/null || bad "the log of $agent is not good"
+  ! has "$agent.log" "$KEY" || bad "the key is in the log of $agent"
+  [ "$agent" != claude-code ] || has "$agent.log" '"permissionMode":"plan"' || { bad "the agent did not change its mode"; cat -v "$agent.again" | tail -c 2000; }
 done
 
 say "a change past the rules of the cluster is refused whole"
