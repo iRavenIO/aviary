@@ -28,6 +28,7 @@ type Core interface {
 	Files(ctx context.Context) ([]intake.File, error)
 	OpenUpload(ctx context.Context, name string, size int64, digest string) (io.ReadCloser, error)
 	DropUpload(ctx context.Context, name string, size int64, digest string) error
+	SignKeys(ctx context.Context, request intake.KeyRequest) ([]byte, error)
 }
 
 const (

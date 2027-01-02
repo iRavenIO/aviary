@@ -29,21 +29,11 @@ func planOf(secrets []run.SecretRequest, mode string, rules []pod.Rule, deny []s
 	names, hosts := map[string]bool{}, map[string]bool{}
 	for _, s := range secrets {
 		no := func(why string) (secretPlan, error) { return secretPlan{}, refused("secrets", why) }
-		prefix, after, found := "", "", true
-		if s.Use.Format != "" {
-			prefix, after, found = strings.Cut(s.Use.Format, "{secret}")
+		prefix, err := shapeOf(s)
+		if err != nil {
+			return secretPlan{}, err
 		}
 		switch {
-		case s.Source == nil:
-			return no("This keeper holds no sealed secrets yet. Store the value with aviary-run secret set.")
-		case s.Use.Slot != "" || s.Use.Choice != "":
-			return no("A secret names a host and a header here, not a slot.")
-		case len(s.Use.Hosts) != 1:
-			return no("A secret has one host.")
-		case !found || after != "":
-			return no("A format has text before {secret} only.")
-		case s.Use.Variable == "":
-			return no("A secret names the variable that gets its placeholder.")
 		case names[s.Name]:
 			return no("Two secrets have one name.")
 		case p.variables[s.Use.Variable] != "":
@@ -102,13 +92,18 @@ func cloneBesideSecret(r run.Request) error {
 func (k *Keeper) secretNotes() []run.Record {
 	list := []map[string]any{}
 	for _, s := range k.cfg.Request.Secrets { // check() and the fold let only this shape pass
-		list = append(list, map[string]any{"name": s.Name, "host": s.Use.Hosts[0], "header": s.Use.Header, "variable": s.Use.Variable,
-			"secret": s.Source.KubernetesSecret.Name, "key": s.Source.KubernetesSecret.Key})
+		one := map[string]any{"name": s.Name, "host": s.Use.Hosts[0], "header": s.Use.Header, "variable": s.Use.Variable}
+		if s.Source == nil {
+			one["sealed"] = true
+		} else {
+			one["secret"], one["key"] = s.Source.KubernetesSecret.Name, s.Source.KubernetesSecret.Key
+		}
+		list = append(list, one)
 	}
 	if len(list) == 0 {
 		return nil
 	}
-	return []run.Record{{ID: "secrets", Kind: "system", Summary: "The program gets placeholders for keys of the cluster",
+	return []run.Record{{ID: "secrets", Kind: "system", Summary: "The program gets placeholders for keys",
 		Attrs: map[string]any{"note": "secret", "secrets": list}}}
 }
 

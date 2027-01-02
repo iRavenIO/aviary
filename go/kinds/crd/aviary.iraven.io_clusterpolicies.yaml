@@ -242,10 +242,11 @@ spec:
                 type: string
               secrets:
                 description: |-
-                  Secrets says whether a run may name a Kubernetes Secret: a key for the gateway, or the login of a clone.
-                  Without it, `refuse`. Set `allow` only after Secrets are encrypted at rest; Aviary cannot check that.
+                  Secrets says whether a run may have a key. `sealed`: one that its client sends to the gateway of the run, which alone
+                  can open it. `allow`: also one from a Kubernetes Secret, and the login of a clone. Without it, `refuse`.
                 enum:
                 - refuse
+                - sealed
                 - allow
                 type: string
               sharedNode:

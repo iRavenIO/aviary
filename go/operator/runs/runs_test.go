@@ -917,7 +917,10 @@ func TestWithoutTheWordNoSecretIsRead(t *testing.T) {
 	clone := func(r *v1alpha1.Run) {
 		r.Spec.Inputs = &v1alpha1.Inputs{Files: &v1alpha1.Files{Kind: "git", URL: "https://git.example.com/a", KubernetesSecret: &v1alpha1.SecretKey{Name: "work", Key: "login"}}}
 	}
-	for _, word := range []v1alpha1.SecretsMode{"", v1alpha1.SecretsRefuse} {
+	const none = "This cluster does not allow keys for runs. Its administrator decides that with the word secrets of the ClusterPolicy."
+	want := map[v1alpha1.SecretsMode]string{"": none, v1alpha1.SecretsRefuse: none,
+		v1alpha1.SecretsSealed: "This cluster takes no key from a Kubernetes Secret. Send the value sealed: name no source for the secret."}
+	for word := range want {
 		for name, change := range map[string]func(*v1alpha1.Run){"a key": oneKey, "a clone": clone, "an environment": prompt} {
 			c := usual(t, change)
 			c.policyIs(func(p *v1alpha1.ClusterPolicy) { p.Spec.Secrets = word })
@@ -926,7 +929,7 @@ func TestWithoutTheWordNoSecretIsRead(t *testing.T) {
 			}
 			c.step()
 			run := c.wantState(v1alpha1.StateFailed)
-			if run.Status.Failure.Message != "This cluster does not allow keys for runs. Its administrator turns on encryption at rest first." {
+			if run.Status.Failure.Message != want[word] {
 				t.Errorf("%q, %s: %+v", word, name, run.Status.Failure)
 			}
 			if slices.ContainsFunc(c.calls, func(call string) bool { return strings.HasPrefix(call, "get secrets team/") }) {

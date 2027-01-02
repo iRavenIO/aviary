@@ -467,13 +467,13 @@ func TestNewRefusesWhatItCannotDo(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A sealed value has no way to this keeper yet, and the refusal says what has one.
+	// Before anybody sends the value of a secret that cannot be carried out.
 	sealed, _, err := run.ParseRequest([]byte(withSecrets("", secretJSON("b", "b.example.com", "B", ""), `{"name":"a","use":{"hosts":["example.com"],"header":"x"}}`)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var no *run.Error
-	if _, err := New(Config{Request: sealed}); !errors.As(err, &no) || no.Code != run.NotOffered || !strings.Contains(no.Message, "secret set") {
+	if _, err := New(Config{Request: sealed}); !errors.As(err, &no) || no.Code != run.NotOffered || !strings.Contains(no.Message, "variable") {
 		t.Errorf("a sealed secret: %v", err)
 	}
 	given, _, err := run.ParseRequest([]byte(withSecrets("", secretJSON("b", "b.example.com", "B", ""))))

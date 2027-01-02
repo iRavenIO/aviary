@@ -283,9 +283,13 @@ spec:
 // TestOnlyTheWordAllowsSecrets: a policy of before the member, and every other value, refuses.
 func TestOnlyTheWordAllowsSecrets(t *testing.T) {
 	k := load(t, "clusterpolicies")
-	for word, want := range map[v1alpha1.SecretsMode]bool{"": false, v1alpha1.SecretsRefuse: false, "yes": false, v1alpha1.SecretsAllow: true} {
-		if got := (v1alpha1.ClusterPolicySpec{Secrets: word}).AllowsSecrets(); got != want {
+	for word, want := range map[v1alpha1.SecretsMode]bool{"": false, v1alpha1.SecretsRefuse: false, "yes": false, v1alpha1.SecretsSealed: false, v1alpha1.SecretsAllow: true} {
+		spec := v1alpha1.ClusterPolicySpec{Secrets: word}
+		if got := spec.AllowsSecrets(); got != want {
 			t.Errorf("%q: %v", word, got)
+		}
+		if got := spec.AllowsSealed(); got != (want || word == v1alpha1.SecretsSealed) {
+			t.Errorf("sealed, %q: %v", word, got)
 		}
 	}
 	form := `metadata: {name: aviary}
@@ -294,7 +298,7 @@ spec:
   images: [{name: base, reference: "registry.example.com/aviary/base@sha256:` + strings.Repeat("a", 64) + `", for: [command]}]
   outsideTarget: "192.0.2.80:443"
 `
-	for _, text := range []string{form, form + "  secrets: refuse\n", form + "  secrets: allow\n"} {
+	for _, text := range []string{form, form + "  secrets: refuse\n", form + "  secrets: sealed\n", form + "  secrets: allow\n"} {
 		if errs := k.check(object(t, text), nil); len(errs) > 0 {
 			t.Error(errs.ToAggregate())
 		}

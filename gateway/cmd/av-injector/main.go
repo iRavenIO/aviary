@@ -262,6 +262,7 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 	var ch channels
 	var err error
 	if o.pod.On() {
+		cfg.Sealing = true
 		// Before any key is read, from a file or from the keeper.
 		if err := keepOutOfDumps(); err != nil {
 			return 1, err

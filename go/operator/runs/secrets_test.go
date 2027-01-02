@@ -270,3 +270,26 @@ func TestAShapeThatNoKeeperTakes(t *testing.T) {
 	}
 	keyed(t, "the-value", func(r *v1alpha1.Run) { r.Spec.Secrets[0].Use.Format = "Bearer {secret}" }).running()
 }
+
+// A sealed value needs no encryption at rest, and no Secret is read or made for it.
+func TestARunThatWaitsForASealedKey(t *testing.T) {
+	sealed := func(r *v1alpha1.Run) {
+		r.Spec.Secrets = []v1alpha1.SecretRequest{{Name: "token", Use: v1alpha1.SecretUse{Hosts: []v1alpha1.Host{"api.example.com"}, Header: "x-api-key", Variable: "KEY"}}}
+	}
+	for word, starts := range map[v1alpha1.SecretsMode]bool{"": false, v1alpha1.SecretsRefuse: false, v1alpha1.SecretsSealed: true, v1alpha1.SecretsAllow: true} {
+		c := usual(t, sealed)
+		c.policyIs(func(p *v1alpha1.ClusterPolicy) { p.Spec.Secrets = word })
+		c.steps(4)
+		keeper := there[corev1.Pod](c, runNS, "keeper")
+		if (keeper != nil) != starts {
+			t.Errorf("%q: %+v", word, c.run().Status.Failure)
+		}
+		if !starts {
+			c.wantState(v1alpha1.StateFailed)
+			continue
+		}
+		if there[corev1.Secret](c, runNS, givenSecret) != nil || strings.Contains(strings.Join(c.calls, "\n"), "get secrets team/") {
+			t.Errorf("%q: a Secret stands for a sealed value", word)
+		}
+	}
+}

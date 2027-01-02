@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	aviary "github.com/iRavenIO/aviary/go/client"
 	"github.com/iRavenIO/aviary/go/core/front"
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
 	"github.com/iRavenIO/aviary/go/operator/netcheck"
@@ -40,6 +41,7 @@ import (
 
 const (
 	givenName   = "AVIARY_TEST_GIVEN"
+	sealingName = "AVIARY_TEST_SEALING"
 	otherListed = "api.anthropic.com" // a second allowed host, which has no secret
 	plainBody   = "nothing of a secret"
 	team        = "team"
@@ -93,7 +95,8 @@ type theCluster struct {
 	t        *testing.T
 	raw      client.WithWatch
 	operator *runs.Runs
-	read     int // how often the operator asked for a Secret of the team
+	read     int    // how often the operator asked for a Secret of the team
+	request  string // the digest of the request of the run
 }
 
 func newCluster(t *testing.T, core *theCore, secrets v1alpha1.SecretsMode) *theCluster {
@@ -232,15 +235,26 @@ func (c *theCluster) ask(key []byte, argv ...string) (name string) {
 	if err := as.SetSecret(context.Background(), "token", listed, key); err != nil {
 		c.t.Fatal("the key was not stored") // the error is not printed: a fault could put the value in it
 	}
+	return c.askWith(map[string]any{"kubernetes_secret": map[string]any{"name": "token", "key": "value"}}, argv...)
+}
+
+// askWith asks for a run whose key comes from source. Without one the run waits for a sealed value.
+func (c *theCluster) askWith(source map[string]any, argv ...string) (name string) {
+	c.t.Helper()
+	as := front.Front{API: c, Namespace: team}
+	secret := map[string]any{"name": "token", "use": map[string]any{"hosts": []string{listed}, "header": "authorization", "format": "Bearer {secret}", "variable": "TOKEN"}}
+	if source != nil {
+		secret["source"] = source
+	}
 	made, err := as.Create(context.Background(), "key-of-the-test-0001", asJSON(c.t, map[string]any{
 		"program": map[string]any{"kind": "command", "argv": argv}, "interaction": "none", "life": "task", "level": "container",
 		"settings": map[string]any{"run.network.mode": "allowlist", "run.network.allow": []string{listed, otherListed}},
-		"secrets": []any{map[string]any{"name": "token", "source": map[string]any{"kubernetes_secret": map[string]any{"name": "token", "key": "value"}},
-			"use": map[string]any{"hosts": []string{listed}, "header": "authorization", "format": "Bearer {secret}", "variable": "TOKEN"}}},
+		"secrets":  []any{secret},
 	}))
 	if err != nil {
 		c.t.Fatal(err)
 	}
+	c.request = made.Request
 	c.work(made.Name)
 	return made.Name
 }
@@ -313,10 +327,57 @@ type upstreamGot struct {
 // A key that a person stored reaches its host in its header, and nothing else of the run ever has it.
 func TestARunOfTheOperatorWithASecret(t *testing.T) {
 	t.Parallel()
+	aRunWithAKey(t, false)
+}
+
+// The same with a key that the client seals to the injector of the run (docs/adr/0022). No object of the cluster ever has it.
+func TestARunOfTheOperatorWithASealedKey(t *testing.T) {
+	t.Parallel()
+	aRunWithAKey(t, true)
+}
+
+// sendSealed gives the key of the run as a client does: it checks what the core signed, seals and sends.
+func sendSealed(t *testing.T, p *place, c *theCluster, key string) {
+	t.Helper()
+	person := must[*aviary.Client](t)(must[aviary.Place](t)(aviary.ReadPlace(p.core.place("alice"))).Open())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if state, err := person.States(ctx, runID, func(s string) bool { return s != "preparing" && s != "" }); err != nil || state != "waiting" {
+		t.Fatalf("the run is %q: %v", state, err)
+	}
+	use := aviary.SecretUse{Hosts: []string{listed}, Header: "authorization", Format: "Bearer {secret}", Variable: "TOKEN"}
+	send := func(digest string, use aviary.SecretUse) error {
+		return person.SendSecrets(ctx, aviary.Created(runID, digest), []aviary.Secret{{Name: "token", Use: use}}, map[string][]byte{"token": []byte(key)})
+	}
+	if send("sha384:"+strings.Repeat("0", 96), use) == nil {
+		t.Error("a value was sent for another request")
+	}
+	elsewhere := use
+	elsewhere.Hosts = []string{otherListed}
+	if err := send(c.request, elsewhere); err == nil || !strings.Contains(err.Error(), "open") {
+		t.Errorf("a value for another host was taken, or refused for another reason: %v", err)
+	}
+	if err := send(c.request, use); err != nil {
+		t.Fatal(err)
+	}
+	if send(c.request, use) == nil {
+		t.Error("a value was taken after the last one that the run waited for")
+	}
+}
+
+func aRunWithAKey(t *testing.T, sealed bool) {
 	key := newKey()
 	p := &place{t: t, folder: t.TempDir(), core: newCore(t), secrets: map[string][]string{}}
-	c := newCluster(t, p.core, v1alpha1.SecretsAllow)
-	name := c.ask([]byte(key), "send")
+	word, name := v1alpha1.SecretsAllow, ""
+	if sealed {
+		word = v1alpha1.SecretsSealed
+	}
+	c := newCluster(t, p.core, word)
+	if sealed {
+		name = c.askWith(nil, "send")
+	} else {
+		name = c.ask([]byte(key), "send")
+	}
 
 	ns := runs.NamespaceOf(runUID)
 	var m made
@@ -345,6 +406,7 @@ func TestARunOfTheOperatorWithASecret(t *testing.T) {
 		}
 	}
 	p.core.tell(published.Data["run.json"])
+	m.sealed = sealed
 	p.stand(&m)
 	// A failed test shows the output of the processes. This runs before that, and takes the value out of it.
 	t.Cleanup(func() {
@@ -356,6 +418,16 @@ func TestARunOfTheOperatorWithASecret(t *testing.T) {
 			one.log.mu.Unlock()
 		}
 	})
+	if sealed {
+		// As the operator writes it when the keeper runs and is not ready.
+		var about map[string]any
+		if err := json.Unmarshal([]byte(published.Data["run.json"]), &about); err != nil {
+			t.Fatal(err)
+		}
+		about["run"].(map[string]any)["state"], about["keeper_address"] = "waiting", m.session
+		p.core.shown(string(asJSON(t, about)))
+		sendSealed(t, p, c, key)
+	}
 	if code := p.keeper.ends(); code != 0 {
 		t.Errorf("the keeper ended with %d", code)
 	}
@@ -443,7 +515,11 @@ func TestARunOfTheOperatorWithASecret(t *testing.T) {
 	p.core.good(export)
 	objects, holding := c.objects(key)
 	slices.Sort(holding)
-	if want := []string{ns + "/" + m.keeperGiven(), team + "/token"}; !slices.Equal(holding, want) {
+	want := []string{}
+	if !sealed {
+		want = []string{ns + "/" + m.keeperGiven(), team + "/token"}
+	}
+	if !slices.Equal(append([]string{}, holding...), want) {
 		t.Errorf("the Secrets with the value are %v", holding)
 	}
 	write(t, p.folder+"/left/objects.json", objects)
@@ -459,6 +535,9 @@ func TestARunOfTheOperatorWithASecret(t *testing.T) {
 	mounted := p.folder + "/given/token"
 	nowhere(t, forms, []string{p.folder, p.core.folder}, append(p.all(), p.core.all...), mounted)
 	// The search would have found it: the mounted file has it.
+	if sealed {
+		write(t, p.folder+"/given/token", []byte(key))
+	}
 	if found := search(t, forms, []string{p.folder + "/given"}, nil); len(found) == 0 {
 		t.Error("the search does not see the value where it is")
 	}

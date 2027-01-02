@@ -52,7 +52,6 @@ func TestARunIsRefusedForTheShapeOfItsSecrets(t *testing.T) {
 		"a slot":                {withSecrets(allow, `{"name":"a","use":{"slot":"model","choice":"key"},`+cluster+`}`), "slot"},
 		"text behind the value": {withSecrets(allow, secretJSON("a", "api.example.com", "A", `,"format":"{secret} x"`)), "format"},
 		"a long prefix":         {withSecrets(allow, secretJSON("a", "api.example.com", "A", `,"format":"`+strings.Repeat("p", 40)+`{secret}"`)), "cannot"},
-		"a sealed one":          {withSecrets(allow, strings.Replace(a, ","+cluster, "", 1)), "secret set"},
 	} {
 		_, _, err := fold(t, c.body)
 		if err == nil || !strings.Contains(err.Error()+detail(err), c.says) {

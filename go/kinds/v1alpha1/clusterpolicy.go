@@ -72,11 +72,12 @@ type ClusterPolicySpec struct {
 	// +kubebuilder:validation:Enum=never;ask;allow
 	Root RootMode `json:"root,omitempty"`
 
-	// Secrets says whether a run may name a Kubernetes Secret: a key for the gateway, or the login of a clone.
-	// Without it, `refuse`. Set `allow` only after Secrets are encrypted at rest; Aviary cannot check that.
+	// Secrets says whether a run may have a key. `sealed`: one that its client sends to the gateway of the run, which alone
+	// can open it. `allow`: also one from a Kubernetes Secret, and the login of a clone. Without it, `refuse`. Set `allow`
+	// only after Secrets are encrypted at rest; Aviary cannot check that.
 	//
 	// +optional
-	// +kubebuilder:validation:Enum=refuse;allow
+	// +kubebuilder:validation:Enum=refuse;sealed;allow
 	Secrets SecretsMode `json:"secrets,omitempty"`
 
 	// Images are the machines this place offers. A run without an image gets the first one whose `for` names
@@ -129,17 +130,23 @@ const (
 	RootAllow RootMode = "allow"
 )
 
-// SecretsMode says whether a run may name a Kubernetes Secret.
+// SecretsMode says which keys a run may have.
 type SecretsMode string
 
 // The modes of secrets.
 const (
 	SecretsRefuse SecretsMode = "refuse"
+	SecretsSealed SecretsMode = "sealed"
 	SecretsAllow  SecretsMode = "allow"
 )
 
 // AllowsSecrets is true for the word `allow` and for nothing else.
 func (s ClusterPolicySpec) AllowsSecrets() bool { return s.Secrets == SecretsAllow }
+
+// AllowsSealed says whether a client may send a key that only the gateway of its run can open.
+func (s ClusterPolicySpec) AllowsSealed() bool {
+	return s.Secrets == SecretsSealed || s.Secrets == SecretsAllow
+}
 
 // OfferedLevel is a level and the RuntimeClass that gives it.
 //

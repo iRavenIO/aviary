@@ -187,7 +187,6 @@ func missing(what string) error {
 
 // notYet are the calls that this keeper does not serve, with the reason.
 var notYet = map[string]string{
-	"GET sealing-key": "This keeper holds no secrets yet.", "PUT secrets": "This keeper holds no secrets yet.",
 	"PUT files": "This keeper moves no single files yet.", "GET files": "This keeper moves no single files yet.",
 	"PATCH settings": "The settings of a run on a cluster do not change yet.", "POST controls": "The program of this run has no controls.",
 	"GET access-requests": "A run on a cluster asks nobody yet.", "POST access-requests": "A run on a cluster asks nobody yet.",
@@ -225,6 +224,16 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		return http.StatusOK, now, err
 	case (key == "GET inputs" || key == "PUT inputs") && len(rest) == 1:
 		status, err := c.input(w, r, run.InputName(rest[0]))
+		return http.StatusOK, status, err
+	case key == "GET sealing-key" && len(rest) == 0:
+		answer, err := c.k.sealingKey(r.Context())
+		return http.StatusOK, answer, err
+	case key == "PUT secrets" && len(rest) == 1:
+		var in run.SealedSecret
+		if err := body(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		status, err := d.PutSecret(r.Context(), rest[0], in)
 		return http.StatusOK, status, err
 	case key == "GET terminal" && len(rest) == 0:
 		// The run's own program has no terminal here, so this is its output alone, and no input is taken (openapi, attachTerminal).

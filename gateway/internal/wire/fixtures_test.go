@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"math/big"
 	"strings"
@@ -91,6 +92,8 @@ func samples(t testing.TB) []Message {
 		}}, AllowPrivate: []string{"192.168.5.0/24", "fd00::/8"}},
 		AllowRule{Rule: Rule{ID: "extra", Protocol: "http", Host: "example.com", MaxRequestBytes: 1 << 20}},
 		RemoveRule{ID: "extra"},
+		MakeSealingKey{},
+		SealedSecret{For: `{"name":"token"}`, Enc: base64.StdEncoding.EncodeToString(make([]byte, SealingKeyBytes)), Ciphertext: base64.StdEncoding.EncodeToString(make([]byte, sealTagBytes+1))},
 		KeyAnswer{ID: 1, Answer: KeyRun},
 		SetMode{Mode: ModeAllowlist, AgentRules: []Rule{sampleRule()}},
 		SetMode{Mode: ModeOpen},
@@ -115,6 +118,8 @@ func samples(t testing.TB) []Message {
 		DropCounters{Counters: []DropCounter{{Kind: "ipv6", Packets: 3, FirstTs: 1, LastTs: 2}}},
 		DropCounters{},
 		CloneLoginGone{},
+		SealingKey{Public: base64.StdEncoding.EncodeToString(make([]byte, SealingKeyBytes))},
+		SecretOpened{Slot: "token", Opened: true},
 		ModelCallLimit{Limit: 3},
 		CloneLoginGone{Refused: "the id is in use"},
 		KeyQuestion{Ts: 1764633600000000, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"},

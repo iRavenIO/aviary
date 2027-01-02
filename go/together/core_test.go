@@ -298,8 +298,17 @@ func (c *theCore) ask(args ...string) (string, int) {
 	return string(out), run.ProcessState.ExitCode()
 }
 
-// command is `aviary-run` with its place: a relay to the core, which lasts as long as the test.
+// command is `aviary-run` with its place.
 func (c *theCore) command(args ...string) *exec.Cmd {
+	c.t.Helper()
+	run := exec.Command(program(c.t, "aviary-run"), args...)
+	run.Env = append(os.Environ(), "AVIARY_PLACE="+c.place(""))
+	return run
+}
+
+// place writes the file of a place for a client: a relay to the core, which lasts as long as the test. creator is the name under
+// which the client creates runs.
+func (c *theCore) place(creator string) string {
 	c.t.Helper()
 	relay := httptest.NewTLSServer(&httputil.ReverseProxy{
 		Transport: session.Client{Own: c.person, Fingerprint: c.fingerprint}.Transport(new(net.Dialer).DialContext, 4),
@@ -310,10 +319,8 @@ func (c *theCore) command(args ...string) *exec.Cmd {
 	})
 	c.t.Cleanup(relay.Close)
 	write(c.t, c.folder+"/ca.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.Certificate().Raw}))
-	write(c.t, c.folder+"/client.json", asJSON(c.t, map[string]string{"server": relay.URL, "ca_file": "ca.pem", "fingerprint": c.fingerprint, "identity_file": "identity.json"}))
-	run := exec.Command(program(c.t, "aviary-run"), args...)
-	run.Env = append(os.Environ(), "AVIARY_PLACE="+c.folder+"/client.json")
-	return run
+	write(c.t, c.folder+"/client.json", asJSON(c.t, map[string]string{"server": relay.URL, "ca_file": "ca.pem", "fingerprint": c.fingerprint, "identity_file": "identity.json", "created_by": creator}))
+	return c.folder + "/client.json"
 }
 
 // export opens the volume of the core that has ended. With live it takes also a run that has no end.

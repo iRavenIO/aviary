@@ -73,8 +73,11 @@ func (r *Runs) carried(ctx context.Context, run *v1alpha1.Run, policy *v1alpha1.
 			return nil, refuse("not_offered", "This run asks for root in its machine. %s", why)
 		}
 	}
-	if namesSecrets(run.Spec) && !policy.Spec.AllowsSecrets() {
-		return nil, refuse("not_offered", "This cluster does not allow keys for runs. Its administrator turns on encryption at rest first.")
+	switch stored, sealed := namesSecrets(run.Spec); {
+	case (stored || sealed) && !policy.Spec.AllowsSealed():
+		return nil, refuse("not_offered", "This cluster does not allow keys for runs. Its administrator decides that with the word secrets of the ClusterPolicy.")
+	case stored && !policy.Spec.AllowsSecrets():
+		return nil, refuse("not_offered", "This cluster takes no key from a Kubernetes Secret. Send the value sealed: name no source for the secret.")
 	}
 	// An escape from the machine would reach the injector on the same kernel. The login of a clone is a key too.
 	in := run.Spec.Inputs
@@ -85,9 +88,6 @@ func (r *Runs) carried(ctx context.Context, run *v1alpha1.Run, policy *v1alpha1.
 	if len(run.Spec.Secrets) > 0 {
 		for _, want := range run.Spec.Secrets {
 			// Before anything is read: the gateway sends a key to one exact host, and a run that says none gets no copy.
-			if want.Source == nil {
-				continue
-			}
 			if len(want.Use.Hosts) != 1 {
 				return nil, refuse("not_offered", "A secret has one host.")
 			}
@@ -107,11 +107,14 @@ func (r *Runs) carried(ctx context.Context, run *v1alpha1.Run, policy *v1alpha1.
 	return secrets, nil
 }
 
-// namesSecrets says whether the Run has a secret, or names a Kubernetes Secret anywhere.
-func namesSecrets(s v1alpha1.RunSpec) bool {
+// namesSecrets says whether the Run names a Kubernetes Secret anywhere, and whether it waits for a sealed value.
+func namesSecrets(s v1alpha1.RunSpec) (stored, sealed bool) {
+	for _, one := range s.Secrets {
+		stored, sealed = stored || one.Source != nil, sealed || one.Source == nil
+	}
 	in := s.Inputs
-	return len(s.Secrets) > 0 || in != nil && (in.Prompt != nil && in.Prompt.KubernetesSecret != nil ||
-		in.Environment != nil && in.Environment.KubernetesSecret != nil || in.Files != nil && in.Files.KubernetesSecret != nil)
+	return stored || in != nil && (in.Prompt != nil && in.Prompt.KubernetesSecret != nil ||
+		in.Environment != nil && in.Environment.KubernetesSecret != nil || in.Files != nil && in.Files.KubernetesSecret != nil), sealed
 }
 
 func inPEM(c tls.Certificate) (cert, key []byte, err error) {

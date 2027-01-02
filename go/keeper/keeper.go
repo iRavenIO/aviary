@@ -105,6 +105,11 @@ type Keeper struct {
 // check refuses what this keeper cannot do yet, before anything is made.
 func (c Config) check() error {
 	r := c.Request
+	for _, s := range r.Secrets { // before a person sends the key of one that cannot be carried out
+		if _, err := shapeOf(s); err != nil {
+			return err
+		}
+	}
 	switch {
 	case c.Run.Level == levelVM && (c.Isolation == nil || c.Isolation.RuntimeClass == "" || !slices.ContainsFunc(c.Isolation.Nodes, func(n NodeKernel) bool { return n.MayRun })):
 		return errors.New("keeper: a run at the level vm, and nothing is said of its place")
@@ -116,8 +121,6 @@ func (c Config) check() error {
 		return errors.New("keeper: the run had a keeper already, and its program does not start again")
 	case r.Interaction != run.InteractionNone:
 		return refused("interaction", "This keeper gives no terminal yet.")
-	case slices.ContainsFunc(r.Secrets, func(s run.SecretRequest) bool { return s.Source == nil }):
-		return refused("secrets", "This keeper takes no sealed value yet. Store the key with aviary-run secret set and name it as the source of the secret.")
 	case len(c.Blocked) == 0:
 		return errors.New("keeper: the ranges of the cluster are not named")
 	case slices.ContainsFunc(c.Blocked, func(p netip.Prefix) bool { return !p.IsValid() || p.Addr().Is4In6() }):
@@ -248,7 +251,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 	}
 	k.driver, err = run.New(run.Config{
 		GiveRoot: giveRoot,
-		Given:    true, // check() let only secrets of the cluster pass, and av-injector reads their values
+		Given:    true, // av-injector reads the values of secrets of the cluster itself
 		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: settings{
 			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil,
 			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),

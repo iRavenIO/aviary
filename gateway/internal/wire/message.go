@@ -51,6 +51,14 @@ const (
 	// TypeCloneLoginGone says that av-injector has wiped the login of the run's
 	// own clone. Only a keeper on a cluster gives it one.
 	TypeCloneLoginGone Type = "clone-login-gone"
+	// TypeMakeSealingKey asks av-injector for the key that secrets of the run
+	// are sealed to, and TypeSealingKey is the answer (ADR 0022).
+	TypeMakeSealingKey Type = "make-sealing-key"
+	TypeSealingKey     Type = "sealing-key"
+	// TypeSealedSecret hands av-injector a sealed value, and TypeSecretOpened
+	// says whether it opened.
+	TypeSealedSecret Type = "sealed-secret"
+	TypeSecretOpened Type = "secret-opened"
 	// TypeModelCallLimit says that av-proxy refused a call to a model because the run had made all that its limit
 	// allows. It is sent once, by av-proxy.
 	TypeModelCallLimit Type = "model-call-limit"
@@ -120,6 +128,10 @@ var registry = map[Type]entry{
 	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
 	TypeSetCredential:  {ControlChannel, decodeSetCredential},
 	TypeKeyAnswer:      {ControlChannel, decodePlain[KeyAnswer]},
+	TypeMakeSealingKey: {ControlChannel, decodePlain[MakeSealingKey]},
+	TypeSealedSecret:   {ControlChannel, decodePlain[SealedSecret]},
+	TypeSealingKey:     {RecordChannel, decodePlain[SealingKey]},
+	TypeSecretOpened:   {RecordChannel, decodePlain[SecretOpened]},
 	TypeKeyQuestion:    {RecordChannel, decodePlain[KeyQuestion]},
 	TypeKeyUse:         {RecordChannel, decodePlain[KeyUse]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},

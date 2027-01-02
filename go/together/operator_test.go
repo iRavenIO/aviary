@@ -45,6 +45,7 @@ type made struct {
 	run                  *v1alpha1.Run
 	session              string // where the keeper takes the calls of the core
 	keeperAt             string // where the machine is told to look for its keeper
+	sealed               bool   // its injector takes sealed values
 }
 
 // settingsOf gives the settings of a request as its kind has them.
@@ -204,9 +205,12 @@ func (p *place) stand(m *made) {
 			ends, first = append(ends, ours), append(first, theirs)
 		}
 		c := exec.Command(program(t, name), args...)
-		if name == "av-injector" && folders["given"] != "" {
+		if name == "av-injector" && (folders["given"] != "" || m.sealed) {
 			c = exec.Command(injectorWithGiven(t), args...)
-			c.Env = append(os.Environ(), givenName+"="+p.folder+"/given")
+			c.Env = append(os.Environ(), sealingName+"=yes")
+			if folders["given"] != "" {
+				c.Env = append(c.Env, givenName+"="+p.folder+"/given")
+			}
 		}
 		c.ExtraFiles = first
 		p.helpers = append(p.helpers, start(t, name, c))

@@ -156,10 +156,11 @@ type end struct {
 	control, records, frames net.Conn
 	mu                       sync.Mutex
 	got                      []control
-	silent                   bool   // it does not end after a stop
-	keeps                    bool   // it does not say that the login of the clone is gone
-	last                     func() // called before its last record
-	private                  bool   // it has the login of a clone
+	silent                   bool                                  // it does not end after a stop
+	keeps                    bool                                  // it does not say that the login of the clone is gone
+	last                     func()                                // called before its last record
+	private                  bool                                  // it has the login of a clone
+	opens                    func(body map[string]any) pod.Message // what it says to a sealed value
 }
 
 func (e *end) kinds() string {
@@ -277,12 +278,20 @@ func (e *end) serve() {
 		}
 		e.mu.Lock()
 		e.got = append(e.got, m)
-		silent, last, keeps := e.silent, e.last, e.keeps
+		silent, last, keeps, opens := e.silent, e.last, e.keeps, e.opens
 		e.private = e.private || m.Body["cloneRules"] != nil
 		wipes := e.private && !keeps && m.Type == "remove-rule"
 		e.mu.Unlock()
 		if wipes {
 			_ = pod.Send(e.records, pod.CloneLoginGone{})
+		}
+		if m.Type == "make-sealing-key" {
+			_ = pod.Send(e.records, pod.SealingKey{Public: standKey})
+		}
+		if m.Type == "sealed-secret" && opens != nil {
+			if answer := opens(m.Body); answer != nil {
+				_ = pod.Send(e.records, answer)
+			}
 		}
 		if m.Type == "stop" && !silent {
 			if last != nil {

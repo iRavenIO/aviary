@@ -137,8 +137,16 @@ kubectl delete runaccess -n team <name>
 
 ### Keys for runs
 
-A run can name a Kubernetes Secret: a key that the gateway puts into requests, or the login of a private clone. Every
-such run is refused until the administrator sets `clusterPolicy.secrets: allow`. Before he does:
+`clusterPolicy.secrets` says which keys a run may have. Without it, none.
+
+**`sealed`: a person gives a run a key of their own.** The `aviary-run` of the person seals the value, and only the gateway of that one run
+can open it. No object of the cluster and no database has it. The run waits 10 minutes for it. Who can change the images or the
+pods of Aviary, or is root on the node of the gateway, can still reach it
+([ADR 0022](../docs/adr/0022-a-sealed-key-for-one-run.md)). The run has to be made with `aviary-run` or the run API, not with
+`kubectl`.
+
+**`allow`: also keys from Kubernetes Secrets.** A run can name one: a key that the gateway puts into requests, or the login of a
+private clone. Every such run is refused until the administrator sets `clusterPolicy.secrets: allow`. Before he does:
 
 1. **Encryption at rest.** Turn it on and encrypt the existing Secrets again. On k3s, `k3s secrets-encrypt status` on
    each server says whether it is on. Aviary cannot check it, so `allow` is the administrator's statement that it is.
