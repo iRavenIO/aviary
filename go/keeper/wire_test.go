@@ -102,7 +102,7 @@ func TestTheRealWireToTheCore(t *testing.T) {
 		})
 		b.over()
 		if right {
-			if err := b.k.LogFault(); b.run.State != run.Completed || err != nil || c.words() != "start targets opened injector proxy netstack closed end" || len(c.files) != 1 {
+			if err := b.k.LogFault(); b.run.State != run.Completed || err != nil || c.words() != "start targets opened system injector proxy netstack closed end" || len(c.files) != 1 {
 				t.Errorf("%s %v: %s", b.run.State, err, c.words())
 			}
 			continue

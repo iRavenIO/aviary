@@ -20,7 +20,7 @@ type state struct{ db *sql.DB }
 
 const (
 	stateApplication = 0x41764372 // "AvCr"
-	stateVersion     = 2
+	stateVersion     = 3
 )
 
 const stateSchema = `
@@ -94,6 +94,17 @@ CREATE INDEX objects_run ON objects (run);
 CREATE UNIQUE INDEX objects_body ON objects (run, sha256) WHERE sha256 != '';
 `
 
+// stateFrom2 comes after stateSchema, and alone for a database of version 2.
+const stateFrom2 = `
+-- lost is when this core last began anew because its volume had lost something, and 0 when it never did.
+ALTER TABLE core ADD COLUMN lost INTEGER NOT NULL DEFAULT 0;
+-- late: the run was told that its time to start is over.
+ALTER TABLE runs ADD COLUMN late INTEGER NOT NULL DEFAULT 0;
+-- A start is a number that a request named and that is used up. number is a MAC over the creator and the number. It stays
+-- until the time until, also when the records of the run are removed.
+CREATE TABLE starts (number BLOB PRIMARY KEY, run TEXT NOT NULL, until INTEGER NOT NULL) STRICT;
+`
+
 // openState opens the database, and makes it when it is not there.
 func openState(path string) (*state, error) {
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
@@ -135,10 +146,13 @@ func openState(path string) (*state, error) {
 		switch {
 		case app == stateApplication && version == stateVersion:
 			return nil
+		case app == stateApplication && version == 2:
+			_, err := tx.Exec(fmt.Sprintf("%s\nPRAGMA user_version = %d;", stateFrom2, stateVersion))
+			return err
 		case app != 0 || version != 0 || tables != 0:
 			return fmt.Errorf("the database is of something else, or of the form %d and not %d", version, stateVersion)
 		}
-		_, err := tx.Exec(fmt.Sprintf("%s\nPRAGMA application_id = %d; PRAGMA user_version = %d;", stateSchema, stateApplication, stateVersion))
+		_, err := tx.Exec(fmt.Sprintf("%s%s\nPRAGMA application_id = %d; PRAGMA user_version = %d;", stateSchema, stateFrom2, stateApplication, stateVersion))
 		return err
 	})
 	if err != nil {

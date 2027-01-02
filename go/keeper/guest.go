@@ -41,6 +41,7 @@ type machine struct {
 	control *link.Stream
 
 	mu         sync.Mutex
+	greeted    time.Time
 	hello      chan link.Hello
 	configured chan link.Configured
 	started    chan error // of the run's own program
@@ -179,10 +180,20 @@ func (m *machine) greet(ctx context.Context) (link.Hello, error) {
 	m.sendMu.Unlock()
 	go m.listen()
 	hello, err := wait(ctx, m, m.hello)
+	m.mu.Lock()
+	m.greeted = time.Now()
+	m.mu.Unlock()
 	if err == nil && hello.Contract != link.ContractVersion {
 		err = unfit("its guest program speaks version %d of the contract, not %d", hello.Contract, link.ContractVersion)
 	}
 	return hello, err
+}
+
+// greetedAt is when the machine first answered.
+func (m *machine) greetedAt() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.greeted
 }
 
 // Left returns when a machine that lost its keeper is there and no process of its program is left. Its files can be

@@ -461,6 +461,21 @@ spec:
                   dots, and their values. The keeper checks them.
                 maxProperties: 256
                 type: object
+              startBefore:
+                description: |-
+                  StartBefore is a time after which the run must not start, at most 30 days after the creation. Who made the Run can
+                  then tell from its end whether its work may have run: see the failures start_expired and start_unknown. Without it a
+                  run also starts when the cluster was away for long.
+                format: date-time
+                type: string
+              startOnce:
+                description: |-
+                  StartOnce is a number of the caller's own, in any form. Of all Runs of one creator with the same one, only the first
+                  starts. The core keeps it for 30 days from the start, or from startBefore when that is later.
+                maxLength: 128
+                minLength: 1
+                pattern: ^[!-~]+$
+                type: string
               stop:
                 description: |-
                   Stop takes the run back before it begins. It is the one thing that changes after the creation, and only to true. The
@@ -482,7 +497,10 @@ spec:
                 || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction
                 == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest)
                 == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest
-                == oldSelf.requestDigest) && has(self.title) == has(oldSelf.title)
+                == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore)
+                && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore)
+                && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce)
+                || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title)
                 && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes)
                 == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes
                 == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) &&
@@ -597,7 +615,11 @@ spec:
                 format: date-time
                 type: string
               failure:
-                description: RunFailure says why a run is `failed`.
+                description: |-
+                  RunFailure says why a run is `failed`.
+
+                  start_expired is the only one that promises that nothing of the run ran: its time to start was over, and the core had
+                  never let it start and never will. start_unknown says of such a run that its work may have run.
                 properties:
                   code:
                     enum:
@@ -606,6 +628,8 @@ spec:
                     - not_offered
                     - not_supplied
                     - start_failed
+                    - start_expired
+                    - start_unknown
                     - machine_lost
                     type: string
                   message:

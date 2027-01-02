@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/iRavenIO/aviary/go/core/intake"
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
@@ -25,6 +26,8 @@ type report struct {
 	own bool
 	// visit is checked, and told only where the pods of the run are known: see name.
 	visit *run.Visit
+	// known says that the core refused the keeper as it refuses one of a run that it has seen.
+	known bool
 }
 
 // Bounds of a visit that is believed.
@@ -107,6 +110,11 @@ var stateOf = map[v1alpha1.EndReason]v1alpha1.RunState{
 }
 
 var (
+	// aboutStart are the last words of the core for a run whose request says something about its start.
+	aboutStart = map[string]failure{
+		intake.CodeStartExpired: {startExpired, "The time to start this run was over. Nothing of it ran, and nothing will."},
+		intake.CodeStartUnknown: {startUnknown, "The core refused to start this run. Its work may have run already."},
+	}
 	// knownToCore are the words with which the core refuses a keeper for a run that it has seen.
 	knownToCore = []string{intake.CodeOtherSpool, intake.CodeOldKeeper, intake.CodeGone, intake.CodeRestored}
 
@@ -174,9 +182,13 @@ func readMessage(text string, code int32) (*report, error) {
 		}
 		// The core knows the id of the run from before, for example from before the Run lost its status.
 		if in.Failure == "start_failed" && slices.Contains(knownToCore, in.Refusal) {
+			out.known = true
 			said += " The core refused to start it. If this run was known to the core from before, its work may have run already."
 		}
 		out.Failure = &failure{string(in.Failure), said}
+		if word, ok := aboutStart[in.Refusal]; ok && in.Failure == "start_failed" {
+			out.Failure = &word
+		}
 		if in.Failure == "start_failed" && in.Cause == run.CauseVisitor {
 			out.visit = visitOf(in.Visit)
 		}
@@ -194,6 +206,23 @@ func StatusOf(keeper *corev1.Pod) *v1alpha1.RunStatus {
 	out := &v1alpha1.RunStatus{}
 	p.write(out)
 	return out
+}
+
+const (
+	startExpired = "start_expired"
+	startUnknown = "start_unknown"
+)
+
+// doubtful gives a run that did not start, and whose request says something about that, the word start_unknown where
+// nobody can promise that it never ran. Only the core can promise it, with its own word.
+func (p *report) doubtful(r *v1alpha1.Run, now time.Time) {
+	before := r.Spec.StartBefore
+	if p.Reason != v1alpha1.EndNotStarted || p.Failure == nil || p.Failure.Code == startExpired || p.Failure.Code == startUnknown {
+		return
+	}
+	if p.known && (before != nil || r.Spec.StartOnce != "") || before != nil && !now.Before(before.Time) {
+		p.Failure = &failure{startUnknown, cut("Its work may have run already. "+p.Failure.Message, 1024)}
+	}
 }
 
 // reportOf reads the end that the keeper of a pod told. Without one the keeper died.

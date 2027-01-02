@@ -84,6 +84,8 @@ type File struct {
 	OutputBytes int64  `json:"output_bytes"`
 	VolumeBytes int64  `json:"volume_bytes"` // the size of the volume that folder is on
 	MostMinutes int    `json:"most_minutes"`
+	// PreparedAt is when the operator had everything for this keeper ready.
+	PreparedAt time.Time `json:"prepared_at,omitzero"`
 	// ResumeSeconds is how long the program goes on when the way to its keeper is broken. 0 is 20 seconds.
 	ResumeSeconds int `json:"resume_seconds"`
 }
@@ -132,7 +134,7 @@ func (f File) Config(podIP string) (Config, error) {
 	c := Config{
 		Run: f.Run, Number: f.Number, MAC: f.MAC, Blocked: f.Blocked, Dir: f.Folder,
 		ClusterPolicy: f.ClusterPolicy, Exceptions: f.Exceptions, Closed: f.Closed, SharedNode: f.SharedNode, Isolation: f.Isolation, Root: f.Root,
-		LogBytes: f.LogBytes, OutputBytes: f.OutputBytes, VolumeBytes: f.VolumeBytes, MostMinutes: f.MostMinutes,
+		LogBytes: f.LogBytes, OutputBytes: f.OutputBytes, VolumeBytes: f.VolumeBytes, MostMinutes: f.MostMinutes, Prepared: f.PreparedAt,
 		Limits: limits(), Resume: link.DefaultResume,
 		Walls: WallsConfig{Others: f.Walls.Others, Nodes: f.Walls.Nodes, Every: time.Duration(f.Walls.Every) * time.Second},
 	}

@@ -170,6 +170,11 @@ const (
 	CodeOldKeeper = "old-keeper"
 	// CodeOtherSpool: another spool already spoke under this number. A new spool needs a new number.
 	CodeOtherSpool = "other-spool"
+	// CodeStartExpired: the time after which the run must not start is over, and the core has never let it start. It never
+	// will, so nothing of the run ran. Only this word promises that.
+	CodeStartExpired = "start-expired"
+	// CodeStartUnknown: the run must not start, and its work may have run already.
+	CodeStartUnknown = "start-unknown"
 	// CodeHello: the core does not know this keeper yet, or not any more. It says hello first.
 	CodeHello = "hello"
 	// CodeRestored: the core lost what it had confirmed, because its volume was restored. The run belongs to

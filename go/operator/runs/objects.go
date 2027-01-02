@@ -351,9 +351,12 @@ func aboutRun(run *v1alpha1.Run, list []accessFile, address string) string {
 		CreatedBy string         `json:"created_by"`
 		CreatedAt string         `json:"created_at"`
 		// Request and CreatedBy are signed by the core with the keys of the run.
-		Request   v1alpha1.Digest `json:"request_digest,omitempty"`
-		Keeper    int32           `json:"keeper,omitempty"`
-		KeeperKey string          `json:"keeper_key,omitempty"`
+		Request v1alpha1.Digest `json:"request_digest,omitempty"`
+		// StartBefore and StartOnce are for the core, which decides about the start.
+		StartBefore string `json:"start_before,omitempty"`
+		StartOnce   string `json:"start_once,omitempty"`
+		Keeper      int32  `json:"keeper,omitempty"`
+		KeeperKey   string `json:"keeper_key,omitempty"`
 		// KeeperAddress is where the keeper takes the live calls, and Files the upload that the request declares.
 		KeeperAddress string       `json:"keeper_address,omitempty"`
 		Files         *aboutUpload `json:"files,omitempty"`
@@ -363,7 +366,10 @@ func aboutRun(run *v1alpha1.Run, list []accessFile, address string) string {
 		// End is there when the end of the run is the word of its keeper.
 		End *aboutEnd `json:"keeper_end,omitempty"`
 	}{ID: run.Status.ID, UID: string(run.UID), CreatedBy: run.Spec.CreatedBy, Request: run.Spec.RequestDigest,
-		CreatedAt: run.CreationTimestamp.UTC().Format(time.RFC3339), Access: list}
+		CreatedAt: run.CreationTimestamp.UTC().Format(time.RFC3339), Access: list, StartOnce: run.Spec.StartOnce}
+	if before := run.Spec.StartBefore; before != nil {
+		about.StartBefore = before.UTC().Format(time.RFC3339)
+	}
 	// A request that does not fit the contract is refused elsewhere. Its run is shown as far as it goes.
 	request, _, _ := requestOf(run.Spec)
 	shown := described(run, request)

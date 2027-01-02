@@ -142,7 +142,7 @@ type fakeStore struct{ *world }
 
 func (s fakeStore) Record(ctx context.Context, r Record) error {
 	name := r.Kind
-	for _, k := range []string{"marker", "step", "control"} {
+	for _, k := range []string{"note", "marker", "step", "control"} {
 		if v, ok := r.Attrs[k].(string); ok {
 			name = v
 		}
@@ -274,17 +274,17 @@ func (r *driven) is(s State) {
 	}
 }
 
-const wholeStart = "open ready fold log:start gateway-start log:opened start"
+const wholeStart = "open ready fold log:start gateway-start log:opened start log:stages"
 
 // The start is in the log before a clone uses the network, the program comes after all files are there, and the base is
 // taken only for somebody who wants the changes.
 func TestTheOrderOfTheFiles(t *testing.T) {
 	const clone = `"inputs":{"files":{"kind":"git","url":"https://example.com/r"}}`
 	for body, want := range map[string]string{
-		clone + `,"results":{"changes":true}`:  "open ready fold log:start gateway-start clone base log:opened start",
-		clone:                                  "open ready fold log:start gateway-start clone base log:opened start",
-		clone + `,"results":{"changes":false}`: "open ready fold log:start gateway-start clone log:opened start",
-		`"results":{"changes":true}`:           "open ready fold log:start gateway-start base log:opened start",
+		clone + `,"results":{"changes":true}`:  "open ready fold log:start gateway-start clone base log:opened start log:stages",
+		clone:                                  "open ready fold log:start gateway-start clone base log:opened start log:stages",
+		clone + `,"results":{"changes":false}`: "open ready fold log:start gateway-start clone log:opened start log:stages",
+		`"results":{"changes":true}`:           "open ready fold log:start gateway-start base log:opened start log:stages",
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			w := newWorld()
@@ -991,5 +991,39 @@ func TestASecretOfTheClusterIsNotWaitedFor(t *testing.T) {
 		if err := drivable(r, true); err == nil {
 			t.Error(name, "was taken")
 		}
+	}
+}
+
+// The stages are together the whole time of the start. One that nobody saw is in the next one.
+func TestTheStagesOfTheStart(t *testing.T) {
+	for name, one := range map[string]struct {
+		change func(*Config, time.Time)
+		want   string
+	}{
+		"all seen": {func(c *Config, at time.Time) {
+			c.Prepared, c.Greeted = at.Add(2*time.Second), func() time.Time { return at.Add(8 * time.Second) }
+		}, "[map[ms:2000 stage:namespace] map[ms:3000 stage:gateway] map[ms:3000 stage:machine] map[ms:2000 stage:proof] map[ms:4000 stage:files] map[ms:1000 stage:program]]"},
+		"nothing from outside": {func(*Config, time.Time) {},
+			"[map[ms:5000 stage:gateway] map[ms:5000 stage:proof] map[ms:4000 stage:files] map[ms:1000 stage:program]]"},
+		"a clock that is ahead": {func(c *Config, at time.Time) { c.Prepared = at.Add(6 * time.Second) },
+			"[map[ms:6000 stage:namespace] map[ms:0 stage:gateway] map[ms:4000 stage:proof] map[ms:4000 stage:files] map[ms:1000 stage:program]]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld()
+				for step, d := range map[string]time.Duration{"open": 5 * time.Second, "ready": 5 * time.Second, "base": 4 * time.Second, "start": time.Second} {
+					w.at[step] = func() { time.Sleep(d) }
+				}
+				r := driveWith(t, w, with(`"results":{"changes":true}`), func(c *Config) { one.change(c, time.Now()) })
+				time.Sleep(20 * time.Second)
+				r.is(Running)
+				log := w.logs[len(w.logs)-1]
+				if got := fmt.Sprint(log.Attrs["stages"]); log.ID != "stages" || got != one.want || log.Attrs["ms"] != int64(15000) {
+					t.Errorf("%s of %v", got, log.Attrs["ms"])
+				}
+				w.exits <- Exit{}
+				r.ends(Completed, EndExited)
+			})
+		})
 	}
 }

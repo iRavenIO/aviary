@@ -24,6 +24,10 @@ type Config struct {
 	Run     Run
 	// Notes gives what else the log must say right after the start marker. Nil is nothing.
 	Notes func() []Record
+	// Prepared is when the place had everything for the keeper ready, and Greeted when the machine first answered. Zero
+	// and nil: nobody says so. They are for the times of the start in the log.
+	Prepared time.Time
+	Greeted  func() time.Time
 	// Given says that the keeper takes the values of secrets and no client sends them: a secret with a source is
 	// held from the start. Without it such a secret is refused.
 	Given bool
@@ -60,7 +64,9 @@ type Driver struct {
 	trouble    error // why the run did not start, for the keeper's own output
 	exit       *Exit
 	openedAt   time.Time
-	logUntil   time.Time // the end of the time for the last records
+	// When the helpers were there, the walls were proven and the machine had its files.
+	gatewayAt, provenAt, filesAt time.Time
+	logUntil                     time.Time // the end of the time for the last records
 }
 
 // New makes a driver. It refuses what this driver cannot do yet, so that nothing is dropped in silence.
@@ -349,7 +355,10 @@ func (d *Driver) prepare(ctx context.Context) (Cause, *Failure) {
 		if err := d.cfg.Gateway.Open(ctx); err != nil {
 			return err
 		}
-		return d.cfg.Guest.Ready(ctx)
+		d.gatewayAt = d.cfg.Clock.Now()
+		err := d.cfg.Guest.Ready(ctx)
+		d.provenAt = d.cfg.Clock.Now()
+		return err
 	})
 	if why != "" || err != nil {
 		return d.failed(why, err, "The machine did not get ready.")
@@ -465,7 +474,10 @@ func (d *Driver) begin(ctx context.Context) (Cause, *Failure) {
 		steps = append(steps, step{"Root could not be given in this run.", nil, each, d.giveRoot})
 	}
 	steps = append(steps,
-		step{"The start could not be recorded.", &d.opened, each, d.recordOpened},
+		step{"The start could not be recorded.", &d.opened, each, func(ctx context.Context) error {
+			d.filesAt = d.cfg.Clock.Now()
+			return d.recordOpened(ctx)
+		}},
 		step{"The program did not start.", &d.launched, each, func(ctx context.Context) error { return d.cfg.Guest.Start(ctx, r.Program) }},
 	)
 	d.openedAt = d.cfg.Clock.Now()
@@ -482,6 +494,8 @@ func (d *Driver) begin(ctx context.Context) (Cause, *Failure) {
 		r.StartedAt, r.Policies = r.StateSince, append([]PolicyRef{}, terms.Policies...)
 		d.lastUse = r.StartedAt.Time
 	})
+	// The program runs, so a fault here ends nothing. One of the log shows itself.
+	_, _ = d.attempt(ctx, each, d.recordStages)
 	return "", nil
 }
 
@@ -616,6 +630,33 @@ func (d *Driver) GrantRoot() error {
 			"No root in this run: only the pod's own filter closes the way to the machine's node, and root can undo it. %s", text)
 	}
 	return refuse(NotOffered, map[string]any{"member": "root", "reason": "It is not built yet."}, "This keeper gives no root yet.")
+}
+
+// recordStages says how long each stage of the start took, in milliseconds. Each goes from the end of the one before it, so
+// together they are the whole time from the creation of the run to its program. A stage whose end nobody saw is part of
+// the next one. Two clocks are in it, that of the cluster and that of the keeper's node, and the first has whole seconds.
+func (d *Driver) recordStages(ctx context.Context) error {
+	var greeted time.Time
+	if d.cfg.Greeted != nil {
+		greeted = d.cfg.Greeted()
+	}
+	last, list, whole := d.cfg.Run.CreatedAt.Time, []map[string]any{}, int64(0)
+	for _, s := range []struct {
+		name string
+		end  time.Time
+	}{
+		{"namespace", d.cfg.Prepared}, {"gateway", d.gatewayAt}, {"machine", greeted}, {"proof", d.provenAt}, {"files", d.filesAt},
+		{"program", d.run.StartedAt.Time},
+	} {
+		if s.end.IsZero() {
+			continue
+		}
+		took := max(s.end.Sub(last), 0)
+		last = last.Add(took)
+		list, whole = append(list, map[string]any{"stage": s.name, "ms": took.Milliseconds()}), whole+took.Milliseconds()
+	}
+	return d.record(ctx, Record{ID: "stages", Kind: "system", Outcome: "ok", Summary: "The stages of the start",
+		Attrs: map[string]any{"note": "stages", "stages": list, "ms": whole}})
 }
 
 // recordOpened writes the opening of the program.

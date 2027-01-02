@@ -51,7 +51,8 @@ const (
 // status is what HTTP says beside a code. A keeper goes by the code.
 var status = map[string]int{
 	CodeUnavailable: http.StatusServiceUnavailable, CodeBusy: http.StatusTooManyRequests,
-	CodeOldKeeper: http.StatusConflict, CodeOtherSpool: http.StatusConflict, CodeHello: http.StatusConflict,
+	CodeOldKeeper: http.StatusConflict, CodeOtherSpool: http.StatusConflict,
+	CodeStartExpired: http.StatusConflict, CodeStartUnknown: http.StatusConflict, CodeHello: http.StatusConflict,
 	CodeRestored: http.StatusConflict, CodeGap: http.StatusConflict, CodeCut: http.StatusInsufficientStorage,
 	CodeRefused: http.StatusUnprocessableEntity, CodeMalformed: http.StatusBadRequest,
 	CodeNotFound: http.StatusNotFound, CodeGone: http.StatusGone,

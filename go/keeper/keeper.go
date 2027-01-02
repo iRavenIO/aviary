@@ -79,7 +79,8 @@ type Config struct {
 	// VolumeBytes is the size of the volume that Dir is on. Uploads and results get what the log and the output leave of
 	// it: a volume that is full takes the whole pod with it, and the log too.
 	VolumeBytes int64
-	MostMinutes int // the longest limit of a run here
+	Prepared    time.Time // when the place had everything for this keeper ready; zero: it does not say
+	MostMinutes int       // the longest limit of a run here
 
 	Limits run.Limits
 	// Resume is how long a broken link may take to come back.
@@ -252,7 +253,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil,
 			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
 		},
-		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Notes: func() []run.Record {
+		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
 			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes())
 		},
 	})

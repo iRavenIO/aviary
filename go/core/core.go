@@ -77,15 +77,16 @@ const (
 type Core struct {
 	Options
 	// between is nil but in a test: it runs when the keepers of a run are shut out and its end is not written yet.
-	between func() error
-	sender  string
-	signers []record.Signer
-	wrap    crypt.Key
-	markKey []byte
-	held    *os.File
-	state   *state
-	log     *recordsqlite.Store
-	marker  *marker
+	between   func() error
+	sender    string
+	signers   []record.Signer
+	wrap      crypt.Key
+	markKey   []byte
+	startsKey []byte
+	held      *os.File
+	state     *state
+	log       *recordsqlite.Store
+	marker    *marker
 
 	// writer signs. bare writes the same log without keys, when the log must go on and must not be sealed.
 	writer, bare *record.Writer
@@ -203,7 +204,7 @@ func Open(ctx context.Context, options Options) (c *Core, err error) {
 	if err != nil {
 		return c, err
 	}
-	c.wrap, c.markKey = store.wrap, store.mark
+	c.wrap, c.markKey, c.startsKey = store.wrap, store.mark, store.starts
 	if err = makeFolder(c.Dir); err != nil {
 		return c, err
 	}
@@ -466,8 +467,12 @@ func (c *Core) newSender(ctx context.Context, previous string, mark *Mark) (ownR
 		if _, err := tx.Exec("INSERT INTO senders (id, previous) VALUES (?, ?)", own.sender, previous); err != nil {
 			return err
 		}
-		_, err := tx.Exec("INSERT OR REPLACE INTO core (one, sender, boot, next_boot, restored, key_check, seal_keys) VALUES (1, ?, ?, '', 0, ?, ?)",
-			own.sender, own.boot, own.keyCheck, own.sealKeys)
+		lost := int64(0)
+		if link != nil {
+			lost = c.Now().UnixMicro()
+		}
+		_, err := tx.Exec("INSERT OR REPLACE INTO core (one, sender, boot, next_boot, restored, key_check, seal_keys, lost) VALUES (1, ?, ?, '', 0, ?, ?, ?)",
+			own.sender, own.boot, own.keyCheck, own.sealKeys, lost)
 		return err
 	})
 }

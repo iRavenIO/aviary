@@ -79,6 +79,9 @@ func (c *Core) Expire(ctx context.Context, passed time.Duration) error {
 		if _, err := tx.Exec("UPDATE runs SET left = max(0, min(left, ?) - ?) WHERE left >= 0", whole, passed.Microseconds()); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM starts WHERE until < ?", now.UnixMicro()); err != nil {
+			return err
+		}
 		_, err := tx.Exec("UPDATE core SET counted = ?", now.UnixMicro())
 		return err
 	}); err != nil {
