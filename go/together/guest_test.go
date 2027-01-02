@@ -144,7 +144,11 @@ func (g *standIn) run(ctx context.Context, m link.Start) {
 	if err != nil {
 		return
 	}
-	stderr, err := g.link.OpenChannel(ctx, link.ErrorChannel, m.ID)
+	second := link.ErrorChannel
+	if m.Terminal != nil {
+		second = link.InputChannel // a terminal has one output. Nobody types in these tests
+	}
+	stderr, err := g.link.OpenChannel(ctx, second, m.ID)
 	if err != nil {
 		return
 	}
@@ -155,6 +159,9 @@ func (g *standIn) run(ctx context.Context, m link.Start) {
 			_, _ = fmt.Fprintf(stdout, "%s: %s\n", host, g.fetch(ctx, host))
 			time.Sleep(50 * time.Millisecond) // see "Not finished" in the README: no burst
 		}
+	} else if m.Argv[0] == "watch" {
+		g.send(link.Started{ID: m.ID})
+		g.watch(ctx, stdout, m.Argv[1:])
 	} else if m.Argv[0] == "download" {
 		g.send(link.Started{ID: m.ID})
 		_, _ = fmt.Fprintln(stdout, g.download(ctx, m.Argv[1]))
@@ -246,6 +253,55 @@ func (g *standIn) sendKey(ctx context.Context, out io.Writer, env []string) {
 		}
 		_, _ = fmt.Fprintf(out, "%s: %s\n", c.name, said)
 		time.Sleep(50 * time.Millisecond) // as for fetch
+	}
+}
+
+// watch asks hosts again and again, and writes a line when one gives another answer than before. While a host answers, a big
+// file of it is read slowly, and a line says when that ends.
+func (g *standIn) watch(ctx context.Context, out io.Writer, hosts []string) {
+	var mu sync.Mutex
+	say := func(text string) { mu.Lock(); defer mu.Unlock(); _, _ = fmt.Fprintln(out, text) }
+	for _, host := range hosts {
+		go func() {
+			last, reading := "", false
+			for ctx.Err() == nil {
+				if now := g.fetch(ctx, host); now != last {
+					last = now
+					say(host + ": " + now)
+				}
+				if !strings.HasPrefix(last, "4") || strings.HasPrefix(last, "403") {
+					reading = false
+				} else if !reading {
+					reading = true
+					go func() {
+						say(host + " stream: " + g.trickle(ctx, host, say))
+					}()
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+		}()
+	}
+	<-ctx.Done()
+}
+
+// trickle reads the big file of a host in small pieces until it ends.
+func (g *standIn) trickle(ctx context.Context, host string, say func(string)) string {
+	client := g.client()
+	client.Timeout = 0
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/big", nil)
+	if err != nil {
+		return "no address"
+	}
+	w, err := client.Do(r)
+	if err != nil {
+		return "no answer"
+	}
+	defer func() { _ = w.Body.Close() }()
+	say(host + " stream: open")
+	for b := make([]byte, 1000); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := io.ReadFull(w.Body, b); err != nil {
+			return "ended"
+		}
 	}
 }
 

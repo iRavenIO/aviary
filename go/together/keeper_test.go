@@ -35,7 +35,8 @@ const (
 	listed      = "api.openai.com" // the stand-in server has a certificate for it
 	unlisted    = "example.org"
 
-	policyOfTheServer = "policy" // among the settings of a test: the document that its caller sends with the run
+	withAPerson       = "terminal" // among the settings of a test: the run has a terminal, so a person can be asked
+	policyOfTheServer = "policy"   // among the settings of a test: the document that its caller sends with the run
 )
 
 // keeperRole does what `aviary-keeper run` does with a file of a run. Only its way to the helpers is another: seven
