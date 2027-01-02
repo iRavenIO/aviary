@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,12 +22,29 @@ func KnownHost(ctx context.Context, host string, key []byte) HostKnown {
 	ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
 	out, _ := exec.CommandContext(ctx, "ssh-keygen", "-F", host).Output() // it ends with 1 when there is none
-	return knownIn(string(out), key)
+	var all []byte
+	if home, err := os.UserHomeDir(); err == nil {
+		all, _ = os.ReadFile(filepath.Join(home, ".ssh", "known_hosts")) // no list is a list without a name
+	}
+	return knownIn(string(out), string(all), key)
 }
 
-func knownIn(lines string, key []byte) HostKnown {
+// knownIn judges by the lines about the name, and by the whole list. A place can give any name to a server, so a key that the list
+// has under another name is told: the sign-in could be for that one.
+func knownIn(named, all string, key []byte) HostKnown {
 	found := HostUnknown
-	for line := range strings.Lines(lines) {
+	text := base64.StdEncoding.EncodeToString(key)
+	for line := range strings.Lines(all + "\n" + named) {
+		words := strings.Fields(line)
+		if len(words) > 0 && strings.HasPrefix(words[0], "#") || !slices.Contains(words, text) {
+			continue
+		}
+		if words[0] == "@revoked" {
+			return HostOther
+		}
+		found = HostElsewhere
+	}
+	for line := range strings.Lines(named) {
 		words := strings.Fields(line)
 		if len(words) < 3 || strings.HasPrefix(words[0], "#") || strings.HasPrefix(words[0], "@") {
 			continue

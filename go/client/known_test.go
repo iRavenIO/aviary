@@ -19,17 +19,20 @@ func TestWhatThisMacKnowsOfAServer(t *testing.T) {
 		return "git.example ssh-ed25519 " + base64.StdEncoding.EncodeToString(key) + "\n"
 	}
 	for name, one := range map[string]struct {
-		lines string
-		want  HostKnown
+		lines, all string
+		want       HostKnown
 	}{
-		"nothing":               {"", HostUnknown},
-		"its key":               {"# Host git.example found: line 1\n" + line(key), HostSame},
-		"its key beside others": {line(other) + line(key), HostSame},
-		"another key":           {line(other), HostOther},
-		"a key of another kind": {"git.example ssh-rsa " + base64.StdEncoding.EncodeToString(sshText("ssh-rsa", "x")) + "\n", HostUnknown},
-		"a key that was lost":   {"@revoked " + line(key), HostUnknown},
+		"nothing":               {"", "", HostUnknown},
+		"its key":               {"# Host git.example found: line 1\n" + line(key), line(key), HostSame},
+		"its key beside others": {line(other) + line(key), "", HostSame},
+		"another key":           {line(other), line(other), HostOther},
+		"a key of another kind": {"git.example ssh-rsa " + base64.StdEncoding.EncodeToString(sshText("ssh-rsa", "x")) + "\n", "", HostUnknown},
+		"a key that was lost":   {"@revoked " + line(key), "", HostOther},
+		"lost for all names":    {line(key), "@revoked *" + strings.TrimPrefix(line(key), "git.example"), HostOther},
+		"another name":          {"", line(other) + "|1|a|b" + strings.TrimPrefix(line(key), "git.example"), HostElsewhere},
+		"a line that is out":    {"", "#" + line(key), HostUnknown},
 	} {
-		if got := knownIn(one.lines, key); got != one.want {
+		if got := knownIn(one.lines, one.all, key); got != one.want {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

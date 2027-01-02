@@ -126,3 +126,6 @@ func FuzzDecodeAlert(f *testing.F)          { fuzzBody(f, TypeAlert) }
 func FuzzDecodeCACertificate(f *testing.F)  { fuzzBody(f, TypeCACertificate) }
 func FuzzDecodeEvent(f *testing.F)          { fuzzBody(f, TypeEvent) }
 func FuzzDecodeCapture(f *testing.F)        { fuzzBody(f, TypeCapture) }
+func FuzzDecodeLineConfig(f *testing.F)     { fuzzBody(f, TypeLineConfig) }
+func FuzzDecodeLineKey(f *testing.F)        { fuzzBody(f, TypeLineKey) }
+func FuzzDecodeLineState(f *testing.F)      { fuzzBody(f, TypeLineState) }

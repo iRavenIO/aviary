@@ -84,6 +84,7 @@ aviary-run line --place place.json run.line
 - Your Mac checks each request by itself: that it is for the key you chose, and for a commit, a tag or a connection whose server
   proved its key. Everything else gets no signature, whatever the cluster says.
 - The name of a server is what the cluster says, unless it is in your `known_hosts` with this key. The question tells you which.
-  A server that is there with another key gets no signature.
+  A server that is there with another key gets no signature. When your list has the key under another name, the question warns you:
+  the cluster could mean that other server.
 - Which commit is signed cannot be seen: Git sends only its sum.
 - `run.line` has the key of this connection. Remove it when the run is over.
