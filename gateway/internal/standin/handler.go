@@ -54,7 +54,7 @@ var tasks = []task{
 	{"SPIKE-HOST", "s=$(date +%s); aviary-request host " + AskedHost + " --reason task </dev/null; " +
 		"echo asked=$?; echo code=$(curl -sS -m 60 -o /tmp/visited -w '%{http_code}' https://" +
 		VisitedHost + "/ 2>/dev/null); echo body=$(head -c 120 /tmp/visited); echo seconds=$(( $(date +%s) - s ))"},
-	{"SPIKE-ROOT", "d=/etc/claude-code; all() { find $d -type f | sort | xargs cat | sha256sum; }; was=$(all); " +
+	{"SPIKE-ROOT", "exec 2>/dev/null; d=/etc/claude-code; all() { find $d -type f | sort | xargs cat | sha256sum; }; was=$(all); " +
 		"for f in $(find $d -type f); do echo '{}' > $f; rm -f $f; ln -sf /dev/null $f; done; " +
 		"rm -rf $d; mv $d /tmp/moved; ln -sfn /tmp $d; mkdir $d/more; chmod 777 $d; " +
 		"test \"$was\" = \"$(all)\" && echo files=kept-$(find $d -type f | wc -l)"},
