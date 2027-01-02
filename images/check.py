@@ -414,7 +414,11 @@ def dockerfile(text):
     runs = [rest for s in stages for word, rest in s["steps"] if word == "RUN"]
     names = {s["name"] for s in stages}
     # COPY gives a folder that it makes the mode of the file, so the build makes those below /tree first.
-    made = {path.removeprefix("/tree") for run in runs for path in run.split() if path.startswith("/tree/")}
+    made = set()
+    for path in (p for run in runs for p in run.split() if p.startswith("/tree/")):
+        while path != "/tree":
+            made.add(path.removeprefix("/tree"))
+            path = path.rpartition("/")[0]
     used = {s["base"] for s in stages}
     for stage in stages:
         for word, rest in stage["steps"]:
