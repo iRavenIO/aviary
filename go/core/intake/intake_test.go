@@ -185,6 +185,7 @@ func items() []Item {
 		{Kind: ItemInterrupt},
 		{Kind: ItemInterrupt, Loss: &record.Loss{What: "batch", Count: 1, FromTs: 1, Reason: "lost"}},
 		{Kind: ItemEnd, End: record.End{State: "failed", Reason: "machine_lost", Actor: &person, Summary: "x"}},
+		{Kind: ItemEnd, End: record.End{State: "failed", Reason: "not_started", Failure: "not_offered", FailureText: "It is not here."}},
 		{Kind: ItemEnd, End: record.End{State: "completed"}},
 	}
 }
@@ -199,7 +200,7 @@ func TestEverythingArrivesAsItWasSent(t *testing.T) {
 	}
 	sent := Batch{Spool: aSpool, First: 5, Items: items()}
 	taken, err := c.Send(ctx, sent)
-	if err != nil || taken.Position != 14 || taken.Cut != "" {
+	if err != nil || taken.Position != 15 || taken.Cut != "" {
 		t.Fatalf("%+v %v", taken, err)
 	}
 	if got := w.backend.batches[0]; !reflect.DeepEqual(got, sent) {

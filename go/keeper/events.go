@@ -35,6 +35,7 @@ const (
 // The longest texts of a helper in a record, in characters. The program chooses them.
 const (
 	maxSummary = 200
+	maxFailure = 512 // characters of the sentence that says why a run failed
 	maxHost    = 256
 	maxPath    = 1024
 	maxReason  = 512
@@ -77,7 +78,10 @@ func savedOf(r run.Record) (saved, error) {
 	case "end":
 		text, _ := r.Attrs["reason"].(string)
 		reason := strings.ReplaceAll(text, "-", "_")
+		code, _ := r.Attrs["failure"].(string)
+		why, _ := r.Attrs["failureText"].(string)
 		return saved{Type: intake.ItemEnd, End: &record.End{
+			Failure: code, FailureText: first(why, maxFailure),
 			State: fmt.Sprint(r.Attrs["state"]), Reason: reason, Actor: actor, Summary: r.Summary,
 		}}, nil
 	}

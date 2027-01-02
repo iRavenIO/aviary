@@ -67,7 +67,7 @@ func (d *Driver) abandon(ctx context.Context, why Cause, failure *Failure) (Run,
 		problems = append(problems, d.insist(ctx, func(ctx context.Context) error { return d.recordExit(ctx, why, d.endedBy(why)) }))
 	}
 	if d.marked {
-		problems = append(problems, d.recordEnd(ctx, why, to))
+		problems = append(problems, d.recordEnd(ctx, why, to, failure))
 	}
 	problems = append(problems, d.closeRest(ctx))
 	reason := why
@@ -148,12 +148,12 @@ func (d *Driver) end(ctx context.Context, why Cause) (Run, error) {
 		}))
 	}
 	problems = append(problems, d.insist(ctx, func(ctx context.Context) error { return d.cfg.Store.SaveResult(ctx, result) }))
-	problems = append(problems, d.recordEnd(ctx, final, to))
-	problems = append(problems, d.closeRest(ctx))
 	var failure *Failure
 	if to == Failed {
 		failure = &Failure{Code: "machine_lost", Message: "The machine was lost. Work since the last collected result is gone."}
 	}
+	problems = append(problems, d.recordEnd(ctx, final, to, failure))
+	problems = append(problems, d.closeRest(ctx))
 	d.settle(last, final, failure)
 	done, _ := d.Run()
 	return done, errors.Join(problems...)
@@ -288,7 +288,7 @@ func (d *Driver) recordExit(ctx context.Context, why Cause, by *Actor) error {
 }
 
 // recordEnd writes the end marker.
-func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
+func (d *Driver) recordEnd(ctx context.Context, why Cause, to State, failure *Failure) error {
 	reason, text := d.reason(why), endText(why)
 	if reason == EndPaused {
 		text = "Run ended: its program waits for a person"
@@ -301,6 +301,9 @@ func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
 	by := d.endedBy(why)
 	if why == ModelCalls {
 		attrs["modelCallLimit"] = d.calls
+	}
+	if failure != nil { // the place shows only a general word for it, and only for as long as it has the run
+		attrs["failure"], attrs["failureText"] = string(failure.Code), failure.Message
 	}
 	return d.insist(ctx, func(ctx context.Context) error {
 		return d.record(ctx, Record{ID: "end", Kind: "lifecycle", Outcome: "ok", Summary: text, Actor: by, Attrs: attrs})

@@ -3,6 +3,7 @@ package intake
 import (
 	"cmp"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -456,7 +457,8 @@ func (i Item) value() (record.Value, error) {
 		}
 	case ItemHeartbeat:
 	case ItemEnd:
-		members = append(members, text("state", i.End.State), optional("summary", i.End.Summary), actorMember(i.End.Actor))
+		members = append(members, text("state", i.End.State), optional("summary", i.End.Summary), actorMember(i.End.Actor),
+			optional("failure", i.End.Failure), optional("failure_text", i.End.FailureText))
 		reason := i.End.Reason
 		if i.End.TimeLimit {
 			reason = cmp.Or(reason, "time_limit")
@@ -507,9 +509,13 @@ func itemOf(value record.Value) (Item, error) {
 		i.Actor = *actor
 	case ItemHeartbeat:
 	case ItemEnd:
-		i.End = record.End{State: o.text("state", true), Summary: o.text("summary", false), Reason: o.text("reason", false)}
+		i.End = record.End{State: o.text("state", true), Summary: o.text("summary", false), Reason: o.text("reason", false),
+			Failure: o.text("failure", false), FailureText: o.text("failure_text", false)}
 		if i.End.Reason != "" && !record.IsEndReason(i.End.Reason) {
 			return i, malformed("a run cannot end for this reason")
+		}
+		if e := i.End; (e.Failure == "") != (e.FailureText == "") || e.Failure != "" && (e.State != "failed" || !failureForm.MatchString(e.Failure) || len(e.FailureText) > maxFailureText) {
+			return i, malformed("only a run that failed says why, with a code and a sentence")
 		}
 		if i.End.Actor, err = actorOf(&o); err != nil {
 			return i, err
@@ -540,6 +546,11 @@ func actorMember(a *record.Actor) record.Member {
 	return record.Field("actor", record.ObjectValue(text("kind", a.Kind), optional("id", a.ID),
 		text("vouched_by", a.VouchedBy), optional("voucher_id", a.VoucherID)))
 }
+
+// failureForm is a code of the run API.
+var failureForm = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
+
+const maxFailureText = 2048
 
 func actorOf(o *object) (*record.Actor, error) {
 	a, there := o.inner("actor")
