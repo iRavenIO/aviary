@@ -6,6 +6,8 @@ What each version brings for a person who uses Aviary, newest first.
 
 - **A model gateway.** `run.agent.modelGateway.address` sends the model calls of a run to a server of your own, with a key of that
   server. The run then cannot reach the provider, and it ends with a clear reason when it reaches its ceiling there.
+- **The rules of a cluster change with the first upgrade too.** The first `helm upgrade` after an install kept the old `clusterPolicy` and
+  said nothing. Later upgrades were right.
 
 ## 0.15.1
 
