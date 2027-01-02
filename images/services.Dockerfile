@@ -28,7 +28,7 @@ ENV GOFLAGS=-mod=readonly GOPROXY=off GOOS=linux
 RUN --network=none test -n "$VERSION"
 RUN --network=none mkdir -p /out/system /out/keeper
 # The folders of the end images. A COPY with --chmod gives a folder it has to make the mode of the file, and nobody could enter it.
-RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
+RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/local/share/aviary/agents /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
 RUN --network=none cd go/operator && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
     -o /out/system/ ./cmd/aviary-operator ./cmd/aviary-relay ./cmd/aviary-netcheck
 RUN --network=none cd go/core && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
