@@ -476,6 +476,7 @@ func TestTwoCoresNeverHaveOneVolume(t *testing.T) {
 
 func TestTheWireOverTheCore(t *testing.T) {
 	p := newPlace(t)
+	p.now.Store(time.Now().UnixMicro()) // the other side of the wire has the clock of the machine
 	p.options.Origin = func(_ context.Context, run string) (Origin, error) {
 		if run == runA {
 			return Origin{Creator: "alice", Created: time.Unix(1, 0)}, nil
