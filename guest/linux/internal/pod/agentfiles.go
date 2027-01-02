@@ -3,6 +3,7 @@
 package pod
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/iRavenIO/aviary/go/link"
@@ -30,4 +31,12 @@ func putAgent(s link.Start) error {
 // Modes implements Machine.
 func (m *machine) Modes(said func(mode string)) (stop func(), err error) {
 	return run.ListenModes(hook.ModeSocket, said)
+}
+
+// Signs implements Machine.
+func (m *machine) Signs(logf func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error) {
+	if err := run.SignGitOverSSH(); err != nil {
+		return nil, err
+	}
+	return run.ListenSSHAgent(link.SignSocket, programUID, programGID, logf, ask)
 }

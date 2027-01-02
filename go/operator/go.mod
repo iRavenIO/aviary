@@ -57,6 +57,7 @@ require (
 	github.com/iRavenIO/aviary/gateway v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/defaults v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
+	github.com/iRavenIO/aviary/go/line v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect

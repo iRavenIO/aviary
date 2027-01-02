@@ -67,6 +67,9 @@ type sshAgent struct {
 	open    int                   // connections being served
 	lastID  int64                 // ids count up, so none is used twice
 	pending map[int64]chan []byte // the requests in flight, by id
+
+	log func(format string, a ...any)
+	ask func(conn *net.UnixConn, message []byte) []byte // gives the reply to a message of a known type, or nil
 }
 
 // OnSSHAgentRequest sets the function that sends sshAgentRequest to the host. It returns
@@ -111,8 +114,9 @@ func (r *Runner) openSSHAgent(uid, gid int) {
 	s := &sshAgent{
 		ln: ln, path: path, uid: uid,
 		wait: r.cfg.SSHAgentWait, readWait: r.cfg.SSHAgentReadWait,
-		done: make(chan struct{}), pending: map[int64]chan []byte{},
+		done: make(chan struct{}), pending: map[int64]chan []byte{}, log: r.cfg.Log,
 	}
+	s.ask = func(_ *net.UnixConn, message []byte) []byte { return r.askSSHAgent(s, message) }
 	if s.wait <= 0 {
 		s.wait = DefaultSSHAgentWait
 	}
@@ -130,10 +134,10 @@ func (r *Runner) openSSHAgent(uid, gid int) {
 	}
 	r.sshAgent = s
 	r.mu.Unlock()
-	go r.acceptSSHAgent(s)
+	go s.accept()
 }
 
-func (r *Runner) acceptSSHAgent(s *sshAgent) {
+func (s *sshAgent) accept() {
 	defer close(s.done)
 	for {
 		conn, err := s.ln.AcceptUnix()
@@ -142,7 +146,7 @@ func (r *Runner) acceptSSHAgent(s *sshAgent) {
 			return
 		}
 		if uid, err := socketPeerUID(conn); err != nil || uid != s.uid {
-			r.cfg.Log("ssh agent: a connection of another user was closed")
+			s.log("ssh agent: a connection of another user was closed")
 			_ = conn.Close()
 			continue
 		}
@@ -168,14 +172,14 @@ func (r *Runner) acceptSSHAgent(s *sshAgent) {
 			// The run's end closes a connection that is reading or writing.
 			stop := context.AfterFunc(s.ctx, func() { _ = conn.Close() })
 			defer stop()
-			r.serveSSHAgent(s, conn)
+			s.serve(conn)
 		}()
 	}
 }
 
 // serveSSHAgent serves one connection, one message at a time, until it ends or sends a
 // message that cannot be read.
-func (r *Runner) serveSSHAgent(s *sshAgent, conn *net.UnixConn) {
+func (s *sshAgent) serve(conn *net.UnixConn) {
 	for {
 		var head [4]byte
 		// An idle connection may wait; the deadline starts with the first byte.
@@ -201,15 +205,14 @@ func (r *Runner) serveSSHAgent(s *sshAgent, conn *net.UnixConn) {
 		if _, err := io.ReadFull(conn, message); err != nil {
 			return
 		}
-		if !writeSSHAgent(conn, r.askSSHAgent(s, message)) {
+		if !writeSSHAgent(conn, s.reply(conn, message)) {
 			return
 		}
 	}
 }
 
-// askSSHAgent returns the reply to one message: the host's, or a failure.
-func (r *Runner) askSSHAgent(s *sshAgent, message []byte) []byte {
-	failure := []byte{sshAgentFailure}
+// reply answers a message. Only the two known types are asked, and only a reply of the type that fits goes back.
+func (s *sshAgent) reply(conn *net.UnixConn, message []byte) []byte {
 	var want byte
 	switch message[0] {
 	case sshAgentRequestIdentities:
@@ -217,19 +220,27 @@ func (r *Runner) askSSHAgent(s *sshAgent, message []byte) []byte {
 	case sshAgentSignRequest:
 		want = sshAgentSignResponse
 	default:
-		return failure
+		return []byte{sshAgentFailure}
 	}
+	if reply := s.ask(conn, message); len(reply) > 0 && len(reply) <= proto.SSHAgentBytes && reply[0] == want {
+		return reply
+	}
+	return []byte{sshAgentFailure}
+}
+
+// askSSHAgent returns the reply to one message: the host's, or a failure.
+func (r *Runner) askSSHAgent(s *sshAgent, message []byte) []byte {
 	r.mu.Lock()
 	send := r.onSSHAgent
 	r.mu.Unlock()
 	if send == nil {
-		return failure
+		return nil
 	}
 	ch := make(chan []byte, 1)
 	s.mu.Lock()
 	if len(s.pending) >= SSHAgentRequests {
 		s.mu.Unlock()
-		return failure
+		return nil
 	}
 	s.lastID++
 	id := s.lastID
@@ -242,19 +253,17 @@ func (r *Runner) askSSHAgent(s *sshAgent, message []byte) []byte {
 	}()
 	// The wait is registered before the request is sent, so a reply cannot come first.
 	if !send(proto.SSHAgentRequest{ID: id, Message: message}) {
-		return failure
+		return nil
 	}
 	timer := time.NewTimer(s.wait)
 	defer timer.Stop()
 	select {
 	case reply := <-ch:
-		if len(reply) > 0 && len(reply) <= proto.SSHAgentBytes && reply[0] == want {
-			return reply
-		}
+		return reply
 	case <-timer.C:
 	case <-s.ctx.Done():
 	}
-	return failure
+	return nil
 }
 
 // writeSSHAgent writes one message with its length prefix.
@@ -284,9 +293,12 @@ func (r *Runner) closeSSHAgent() {
 	s := r.sshAgent
 	r.sshAgent = nil
 	r.mu.Unlock()
-	if s == nil {
-		return
+	if s != nil {
+		s.close()
 	}
+}
+
+func (s *sshAgent) close() {
 	s.once.Do(func() {
 		s.cancel()
 		_ = s.ln.Close()

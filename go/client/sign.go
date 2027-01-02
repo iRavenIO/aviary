@@ -58,6 +58,7 @@ type SignQuestion struct {
 	User, Host  string
 	HostKey     string // the fingerprint of the server's key
 	HostChecked bool
+	OnceOnly    bool // the policies of the place allow no AnswerSession
 }
 
 // place is what an answer for the session holds for: a commit, or one user at one server.
@@ -85,9 +86,6 @@ func (s *Signer) Answer(ctx context.Context, r *line.Request) error {
 func no(why string) sign.Answer { return sign.Answer{Refused: why} }
 
 func (s *Signer) judge(ctx context.Context, asked sign.Ask) sign.Answer {
-	if sign.IsList(asked.Message) {
-		return sign.Answer{Message: sign.Listed(s.Key, "aviary")}
-	}
 	wish := sign.Parse(asked.Message)
 	if wish == nil {
 		return no(sign.NotKnown)
@@ -95,7 +93,7 @@ func (s *Signer) judge(ctx context.Context, asked sign.Ask) sign.Answer {
 	if !bytes.Equal(wish.Key, s.Key) {
 		return no(sign.NotChosen)
 	}
-	q := SignQuestion{Key: sign.Fingerprint(s.Key), Git: wish.Git}
+	q := SignQuestion{Key: sign.Fingerprint(s.Key), Git: wish.Git, OnceOnly: asked.OnceOnly}
 	if !wish.Git {
 		if !asked.Server.Proves(wish.SignIn) {
 			return no(sign.NotKnown)
@@ -158,9 +156,11 @@ func (s *Signer) answer(ctx context.Context, q SignQuestion) (scope, answer stri
 	if ctx.Err() != nil {
 		return "", "" // the program that asked is gone, or nobody was there
 	}
+	switch {
+	case answer == AnswerOnce, answer == AnswerSession && q.OnceOnly:
+		return sign.Once, AnswerOnce
+	}
 	switch answer {
-	case AnswerOnce:
-		return sign.Once, answer
 	case AnswerSession, AnswerDeny:
 		s.mu.Lock()
 		s.settled[p] = answer == AnswerSession

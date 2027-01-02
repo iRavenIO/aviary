@@ -291,6 +291,13 @@ spec:
                     maxLength: 103
                     pattern: ^sha384:[0-9a-f]{96}$
                     type: string
+                  sshKey:
+                    description: SSHKey is the public half of the SSH key for `sign`,
+                      without a comment. The programs of the run see it.
+                    maxLength: 12100
+                    pattern: ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com)
+                      [A-Za-z0-9+/]{32,}={0,2}$
+                    type: string
                 required:
                 - channels
                 - pin

@@ -85,6 +85,9 @@ jobs:
       - name: Live runs in pods
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/live.sh "$RUNNER_TEMP/place"
+      - name: Signatures with a key that stays with the person
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/sign.sh "$RUNNER_TEMP/place"
       - name: What was not tried
         if: always()
         run: |

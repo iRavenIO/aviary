@@ -70,6 +70,13 @@ type Line struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=3
 	Channels []LineChannel `json:"channels"`
+
+	// SSHKey is the public half of the SSH key for `sign`, without a comment. The programs of the run see it.
+	//
+	// +optional
+	// +kubebuilder:validation:MaxLength=12100
+	// +kubebuilder:validation:Pattern=`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com) [A-Za-z0-9+/]{32,}={0,2}$`
+	SSHKey string `json:"sshKey,omitempty"`
 }
 
 // LineChannel is what one request to the Mac is about.

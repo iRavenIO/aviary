@@ -46,6 +46,7 @@ const (
 // askRules is what the policies say about questions.
 type askRules struct {
 	host    bool     // a host may be asked for
+	ssh     bool     // a signature with the SSH key of the person may be asked for
 	answers []string // beside deny
 	wait    time.Duration
 	list    []any // the allow list of the start, which can be that of a policy
@@ -62,7 +63,7 @@ func askRulesOf(p *policy.Policy, set map[string]policy.Value) askRules {
 		names := strings.Split(key, ".")
 		return err == nil && p.MaySet(policy.KeyPath(names...), one.Get(names[0]).Get(names[1])) == nil
 	}
-	q := askRules{host: may(keyKinds, "host")}
+	q := askRules{host: may(keyKinds, "host"), ssh: may(keyKinds, "ssh")}
 	for _, a := range []string{answerOnce, answerSession} {
 		if may(keyAnswers, a) {
 			q.answers = append(q.answers, a)

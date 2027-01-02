@@ -137,9 +137,4 @@ func TestTheWordOfTheGatewayIsNotEnough(t *testing.T) {
 			t.Errorf("%s: %+v, asked %d, signed %d", name, a, len(p.asked), len(p.signed))
 		}
 	}
-	p := &person{}
-	a := p.signer(key, HostSame).judge(ctx, sign.Ask{Message: sign.List()})
-	if keys, good := sign.Keys(a.Message); !good || len(keys) != 1 || !bytes.Equal(keys[0], key) {
-		t.Errorf("the list is %+v", a)
-	}
 }

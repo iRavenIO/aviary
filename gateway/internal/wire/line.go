@@ -1,6 +1,9 @@
 package wire
 
-import "regexp"
+import (
+	"fmt"
+	"regexp"
+)
 
 const (
 	// linePinBytes is a SHA-384, and linePublicBytes X and Y of a key of P-384.
@@ -9,6 +12,13 @@ const (
 )
 
 var lineChannel = regexp.MustCompile(`^(sign|model|files)$`)
+
+// LineHeadBytes is the length of the first line of every connection to av-line.
+const LineHeadBytes = 27
+
+// LineHead is the first line of a connection on which the keeper asks the Mac over this channel. The name of a link of the Mac
+// is as long, in great letters.
+func LineHead(channel string) string { return fmt.Sprintf("%-*s\n", LineHeadBytes-1, channel) }
 
 // LineConfig is the first message of a keeper to av-line (docs/adr/0025-the-mac-line.md).
 type LineConfig struct {

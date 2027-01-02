@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -215,6 +217,8 @@ type session struct {
 	reportMu sync.Mutex
 	reports  *link.Stream
 	reported uint64
+
+	signs atomic.Uint64 // the questions for a signature so far
 }
 
 // fault ends the link because the keeper broke the protocol. It does not wait, since a goroutine of the link
@@ -406,6 +410,14 @@ func (s *session) configure(m link.Configure) {
 		return
 	}
 	go s.report()
+	if m.Sign {
+		stop, err := g.cfg.Machine.Signs(g.cfg.Logf, s.sign)
+		if err != nil {
+			s.send(link.Configured{Reached: reached, Error: short(fmt.Errorf("the socket for signatures: %w", err))})
+			return
+		}
+		context.AfterFunc(s.ctx, stop)
+	}
 	g.mu.Lock()
 	g.built = true
 	g.mu.Unlock()
@@ -630,6 +642,28 @@ func (s *session) mode(mode string) {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
 	s.tell(s.ctx, link.Mode{Mode: mode})
+}
+
+// sign asks the keeper for the reply to one message of an SSH agent. nil: there is none.
+func (s *session) sign(ctx context.Context, message []byte) []byte {
+	stream, err := s.link.OpenChannel(ctx, link.SignChannel, strconv.FormatUint(s.signs.Add(1), 10))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = stream.Close() }()
+	// The keeper sees the end of the stream, and takes its question back.
+	defer context.AfterFunc(ctx, func() { _ = stream.Close() })()
+	if link.WriteSigned(stream, message) != nil {
+		return nil
+	}
+	reply, err := link.ReadSigned(stream)
+	if errors.Is(err, link.ErrChannel) {
+		s.fault("an answer about a signature")
+	}
+	if err != nil {
+		return nil
+	}
+	return reply
 }
 
 // tell sends one report. The caller holds reportMu.

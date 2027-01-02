@@ -30,7 +30,7 @@ them there. The Mac opens no port, and what lies between the two must learn noth
 
    | Channel | One message | Open at a time | Started in a minute |
    |---|---|---|---|
-   | `sign` | 256 KiB | 4 | 30 |
+   | `sign` | 64 KiB | 4 | 30 |
    | `model` | the head 64 KiB, the body 32 MiB, in pieces | 16 | 240 |
    | `files` | the head 64 KiB, in pieces | 4 | 600 |
 

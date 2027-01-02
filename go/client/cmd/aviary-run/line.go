@@ -1,0 +1,200 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/iRavenIO/aviary/go/client"
+	"github.com/iRavenIO/aviary/go/line"
+	"github.com/iRavenIO/aviary/go/line/sign"
+	"github.com/iRavenIO/aviary/go/record"
+)
+
+// mostLineFile is the size of a file of a line, which is far smaller.
+const mostLineFile = 64 << 10
+
+// keeping is the line of a run that is being made.
+type keeping struct {
+	to      string
+	own     tls.Certificate
+	asked   client.Line
+	signers []byte
+}
+
+// wantsLine gives the line that the command line asks for, or nil.
+func (o *options) wantsLine() (*keeping, error) {
+	if o.signWith == "" && o.line == "" {
+		return nil, nil
+	}
+	if o.signWith == "" || o.line == "" {
+		return nil, wrongf("--sign-with and --line go together: the key that may sign, and the file for the key of the line")
+	}
+	text, err := small(o.signWith, mostLineFile)
+	if err != nil {
+		return nil, wrong{err}
+	}
+	if bytes.Contains(text, []byte("PRIVATE KEY")) {
+		return nil, wrongf("--sign-with takes the public half of the key, the file that ends with .pub")
+	}
+	key, good := client.PublicKey(string(text))
+	if !good {
+		return nil, wrongf("--sign-with: there is no public SSH key in %s", o.signWith)
+	}
+	own, asked, err := client.NewLine(line.Sign)
+	if err != nil {
+		return nil, err
+	}
+	asked.SSHKey = strings.Join(strings.Fields(string(text))[:2], " ")
+	return &keeping{to: o.line, own: own, asked: *asked, signers: key}, nil
+}
+
+// save writes the file of the line. The first time it must not be there, so that no line of another run is lost.
+func (k *keeping) save(run client.Run, first bool) error {
+	kept, err := client.KeepLine(run, k.own, k.asked)
+	if err != nil {
+		return err
+	}
+	kept.SignWith = k.signers
+	b, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	to, how := k.to, os.O_WRONLY|os.O_CREATE|os.O_EXCL
+	if !first {
+		to += ".new"
+	}
+	f, err := os.OpenFile(to, how, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil && !first {
+		err = os.Rename(to, k.to)
+	}
+	if err != nil {
+		_ = os.Remove(to)
+	}
+	return err
+}
+
+// holdLine answers the questions of a run on this machine until it is stopped.
+func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
+	if len(args) != 1 {
+		return exitUsage, wrongf("give the file that create wrote with --line")
+	}
+	text, err := small(args[0], mostLineFile)
+	if err != nil {
+		return exitUsage, wrong{err}
+	}
+	var kept client.KeptLine
+	if err := json.Unmarshal(text, &kept); err != nil || !record.IsRunID(kept.Run) || len(kept.SignWith) == 0 {
+		return exitUsage, wrongf("%s is no file of a line, or its run was not made", args[0])
+	}
+	socket := os.Getenv("SSH_AUTH_SOCK")
+	if socket == "" {
+		return exitUsage, wrongf("there is no SSH agent: SSH_AUTH_SOCK is not set")
+	}
+	agent := client.SSHAgent(socket)
+	if reply, err := agent(ctx, sign.List()); err != nil {
+		return exitUnavailable, fmt.Errorf("the SSH agent does not answer: %w", err)
+	} else if keys, good := sign.Keys(reply); !good || !contains(keys, kept.SignWith) {
+		return exitUnavailable, fmt.Errorf("the SSH agent does not have the key %s: add it with ssh-add", sign.Fingerprint(kept.SignWith))
+	}
+	typed := make(chan string)
+	go func() {
+		defer close(typed)
+		in := bufio.NewScanner(c.in)
+		for in.Scan() {
+			typed <- in.Text()
+		}
+	}()
+	signer := &client.Signer{Key: kept.SignWith, Agent: agent, Known: client.KnownHost, Ask: func(ctx context.Context, q client.SignQuestion) string {
+		return c.askToSign(ctx, kept.Run, q, typed)
+	}}
+	c.screen.say("run %s may ask for signatures with %s; stop this with Ctrl-C", kept.Run, sign.Fingerprint(kept.SignWith))
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	over := make(chan string, 1)
+	go func() {
+		state, err := c.States(ctx, kept.Run, func(state string) bool { return client.Run{State: state}.Ended() })
+		if err == nil {
+			over <- state
+			stop()
+		}
+	}()
+	err = c.TakeUp(ctx, kept, client.LineAnswers{line.Sign: signer.Answer}, func(up bool) {
+		if up {
+			c.screen.say("the line stands")
+		} else if ctx.Err() == nil {
+			c.screen.say("the line is broken; it is tried again")
+		}
+	})
+	select {
+	case state := <-over:
+		c.screen.say("run %s is %s; its line is over", kept.Run, orNothing(state))
+		return exitGood, nil
+	default:
+	}
+	if ctx.Err() != nil {
+		return exitGood, nil
+	}
+	return exitUnavailable, err
+}
+
+func contains(keys [][]byte, key []byte) bool {
+	for _, k := range keys {
+		if bytes.Equal(k, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// askToSign shows the question and reads the answer. What was typed before the question is no answer to it.
+func (c *command) askToSign(ctx context.Context, run string, q client.SignQuestion, typed <-chan string) string {
+	for waiting := true; waiting; {
+		select {
+		case _, more := <-typed:
+			waiting = more
+		default:
+			waiting = false
+		}
+	}
+	what := "sign a commit or a tag of Git. Which one cannot be seen here"
+	if !q.Git {
+		what = fmt.Sprintf("sign in as %s at %s", q.User, q.Host)
+		if q.HostChecked {
+			what += fmt.Sprintf(". Your list of servers has its key %s", q.HostKey)
+		} else {
+			what += fmt.Sprintf(". The name is what the place says: your list of servers does not have it. The server proved the key %s", q.HostKey)
+		}
+	}
+	choices := "deny, once or session"
+	if q.OnceOnly {
+		choices = "deny or once"
+	}
+	c.screen.say("run %s asks to %s.", run, what)
+	for {
+		c.screen.say("Use the key %s? Type %s:", q.Key, choices)
+		select {
+		case <-ctx.Done():
+			c.screen.say("nobody answered in time, or the run asks no more")
+			return ""
+		case text, more := <-typed:
+			if !more {
+				return ""
+			}
+			switch text = strings.TrimSpace(text); {
+			case text == client.AnswerDeny, text == client.AnswerOnce, text == client.AnswerSession && !q.OnceOnly:
+				return text
+			}
+		}
+	}
+}

@@ -92,6 +92,8 @@ type machineConfig struct {
 	drops func(uint64)
 	// mode is told each permission mode that the agent's own hook reports.
 	mode func(string)
+	// sign answers a question for a signature, one call for each. nil: the programs have no socket for it.
+	sign func(context.Context, *link.Stream)
 	// isolation is set at the level vm: the guest's kernel must be one of its own.
 	isolation *Isolation
 	// output takes what the program writes. It must not wait.
@@ -252,7 +254,7 @@ func (m *machine) Ready(ctx context.Context) error {
 	m.mu.Lock()
 	m.state.configure = true
 	m.mu.Unlock()
-	if err := m.send(link.Configure{MAC: m.cfg.mac, CertificateAuthority: authority, Probes: m.cfg.walls.Addresses(), Canary: m.cfg.walls.Canary(), ResumeSeconds: int(m.cfg.resume / time.Second)}); err != nil {
+	if err := m.send(link.Configure{MAC: m.cfg.mac, CertificateAuthority: authority, Probes: m.cfg.walls.Addresses(), Canary: m.cfg.walls.Canary(), ResumeSeconds: int(m.cfg.resume / time.Second), Sign: m.cfg.sign != nil}); err != nil {
 		return err
 	}
 	done, err := wait(ctx, m, m.configured)
@@ -489,6 +491,12 @@ func (m *machine) serve(s *link.Stream, ch link.Channel, id string) error {
 		_ = s.CloseWrite()
 		go m.readReports(s)
 		return nil
+	case link.SignChannel.Name:
+		if m.cfg.sign == nil || !m.state.configure {
+			break
+		}
+		go m.cfg.sign(context.Background(), s) // the end of the link ends the stream, and that the question
+		return nil
 	case link.TunnelChannel.Name:
 		// Before configure there is no network.
 		if !m.state.configure {
@@ -640,6 +648,9 @@ func (m *machine) environment() map[string]string {
 	m.mu.Unlock()
 	if m.cfg.placeholders != nil {
 		maps.Copy(env, m.cfg.placeholders())
+	}
+	if m.cfg.sign != nil {
+		env["SSH_AUTH_SOCK"] = link.SignSocket
 	}
 	return env
 }

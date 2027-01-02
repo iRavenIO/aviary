@@ -63,12 +63,15 @@ var (
 	FilesChannel = Channel{Name: "files", Lane: Main, Class: Bulk, Opener: KeeperSide, Many: true}
 	// ReportsChannel carries what the guest saw, as messages.
 	ReportsChannel = Channel{Name: "reports", Lane: Main, Class: Interactive, Opener: GuestSide, Sender: GuestSide}
+	// SignChannel carries one question for a signature with the SSH key of the person, and its answer: one message of an SSH
+	// agent each way, with its length before it (WriteSigned). The guest opens one only after a Configure that allowed it.
+	SignChannel = Channel{Name: "sign", Lane: Main, Class: Interactive, Opener: GuestSide, Many: true}
 	// TunnelChannel carries the packets of the program's network. See WritePacket.
 	TunnelChannel = Channel{Name: "tunnel", Lane: Frames, Class: Interactive, Opener: GuestSide}
 )
 
 var channels = []Channel{
-	ControlChannel, InputChannel, OutputChannel, ErrorChannel, FilesChannel, ReportsChannel, TunnelChannel,
+	ControlChannel, InputChannel, OutputChannel, ErrorChannel, FilesChannel, ReportsChannel, SignChannel, TunnelChannel,
 }
 
 // MainExec is the id of the run's own program. Every other id is an exec beside it.
@@ -240,6 +243,9 @@ type Configure struct {
 	// ResumeSeconds is how long the program may go on without its keeper when the link breaks. 0 is DefaultResume; at
 	// most MaxResume.
 	ResumeSeconds int `json:"resume_seconds"`
+	// Sign says that programs may ask for a signature with the SSH key of the person. A guest that does not know the member
+	// refuses the message.
+	Sign bool `json:"sign,omitempty"`
 }
 
 // The time that a program goes on without its keeper.

@@ -64,6 +64,31 @@ func setGitHTTPS(etc string, uid, gid int, on bool) error {
 	return replaceSystemFile(dir, gitConfigName, uid, gid, 0o644, []byte(text))
 }
 
+// signSection makes git sign with SSH, when it signs, and take the key that the socket of the run shows.
+const signSection = "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tdefaultKeyCommand = ssh-add -L\n"
+
+// SignGitOverSSH adds to the settings of git for the whole system how a commit is signed. Whether one is signed stays with the
+// person and the program. The image sends the SSH addresses of GitHub over HTTPS; that ends here.
+func SignGitOverSSH() error {
+	dir, err := openNoFollowDir(unix.AT_FDCWD, gitRoot)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", gitRoot, err)
+	}
+	defer func() { _ = unix.Close(dir) }()
+	if err := checkSystemFolder(dir, gitUID); err != nil {
+		return fmt.Errorf("%s: %w", gitRoot, err)
+	}
+	text, _, err := readGitConfig(dir)
+	if err != nil || strings.Contains(text, signSection) {
+		return err
+	}
+	text = withoutGitHubRewrite(text) // with a key, SSH stays SSH
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return replaceSystemFile(dir, gitConfigName, gitUID, gitGID, 0o644, []byte(text+signSection))
+}
+
 // readGitConfig returns the content of a plain file. A link, a pipe or a
 // device exists but is not plain and has no content here.
 func readGitConfig(dir int) (text string, exists bool, err error) {
