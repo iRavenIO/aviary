@@ -93,9 +93,10 @@ enum ChangeRequests {
         guard id.rawValue == RunIDPrefix.prefix + id.ulid.string else {
             throw AviaryError(.notFound, message: "The run does not exist.")
         }
-        // The external form of an administrator's authorisation, 32 bytes. The
-        // service checks that it holds the right; a request without one goes no further.
-        guard request.authorization?.count == 32 else {
+        // The external form of an administrator's authorisation, 32 bytes, or none. The service
+        // checks that it holds the right, and lets a request without one pass only while the
+        // lock is open.
+        guard request.authorization.map({ $0.count == 32 }) ?? true else {
             throw AviaryError(
                 .invalidState,
                 message: "Deleting a run needs an administrator's name and password.")

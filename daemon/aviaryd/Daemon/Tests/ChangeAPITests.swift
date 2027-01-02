@@ -411,14 +411,26 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         #expect(changes.calls.withLock { $0 }.isEmpty)
     }
 
-    /// Security negative test: a delete without the 32-byte external form of an
-    /// administrator's authorisation, or with one of another length, never reaches the service.
-    @Test func deleteRunRefusesAMissingAuthorisationBeforeTheService() async throws {
+    /// While the lock is open a delete carries no form; the service asks the lock.
+    @Test func aDeleteWithoutAFormReachesTheService() async throws {
         let fixture = try ServeFixture()
         defer { fixture.remove() }
         let changes = FakeChanges()
         let api = api(changes, fixture)
-        for authorization in [nil, Data(), Data(count: 31), Data(count: 33), Data(count: 64)] {
+        _ = try await ask(DeleteRunReply.self) {
+            api.deleteRun(request: encode(DeleteRunRequest(runId: run)), reply: $0)
+        }.get()
+        #expect(changes.calls.withLock { $0 } == ["deleteRun"])
+    }
+
+    /// Security negative test: a delete with an external form that is not 32 bytes long never
+    /// reaches the service.
+    @Test func deleteRunRefusesAFormOfAnotherLengthBeforeTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        for authorization in [Data(), Data(count: 31), Data(count: 33), Data(count: 64)] {
             let reply = await ask(DeleteRunReply.self) {
                 api.deleteRun(
                     request: encode(DeleteRunRequest(runId: run, authorization: authorization)),
