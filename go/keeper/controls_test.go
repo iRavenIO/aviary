@@ -131,9 +131,7 @@ func TestAPersonUsesTheControlsOfAnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("a line that was sent", "effort", "low", "at work")
-	if got := who.typed(); got != all+"half a line\r" {
-		t.Errorf("%q", got)
-	}
+	eventually(t, "the typed line", func() bool { return who.typed() == all+"half a line\r" })
 	text := b.core.text()
 	for _, want := range []string{`"control":"mode"`, `"control":"model"`, `"control":"effort"`, `"value":"sonnet"`} {
 		if !strings.Contains(text, want) {
