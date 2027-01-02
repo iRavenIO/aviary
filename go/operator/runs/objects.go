@@ -87,6 +87,9 @@ func (r *Runs) carried(ctx context.Context, run *v1alpha1.Run, policy *v1alpha1.
 	}
 	if len(run.Spec.Secrets) > 0 {
 		for _, want := range run.Spec.Secrets {
+			if want.Use.Slot != "" && want.Source == nil && run.Spec.Program.Kind == "agent" {
+				continue // the definition of the agent names the host, and the keeper has it
+			}
 			// Before anything is read: the gateway sends a key to one exact host, and a run that says none gets no copy.
 			if len(want.Use.Hosts) != 1 {
 				return nil, refuse("not_offered", "A secret has one host.")

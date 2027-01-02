@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/iRavenIO/aviary/go/agentdef"
 	"github.com/iRavenIO/aviary/go/link"
@@ -82,12 +84,45 @@ func agentOf(r run.Request, folder string) (*agent, error) {
 	return a, nil
 }
 
+// signIn puts the host, the header and the variable of the agent's definition in the place of a slot. The definition and
+// not the request says where such a secret goes.
+func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
+	out := slices.Clone(asked)
+	for i, s := range out {
+		if s.Use.Slot == "" && s.Use.Choice == "" {
+			continue
+		}
+		if a == nil {
+			return nil, refused("secrets", "A command has no slot. Name a host and a header.")
+		}
+		slot, way, ok := a.definition.Way(s.Use.Slot, s.Use.Choice)
+		switch {
+		case !ok:
+			return nil, refused("secrets", "The agent has no such way to sign in.")
+		case s.Source != nil:
+			return nil, refused("secrets", "A slot takes a sealed value. A Kubernetes Secret needs a host and a header.")
+		case way.Setup.HostKeychain != "" || way.Setup.HostFile != "":
+			return nil, refused("secrets", "This way to sign in needs the Mac, and the run has no line to one.")
+		case a.choices.SignIn != "":
+			return nil, refused("secrets", "An agent signs in once.")
+		}
+		a.choices.SignIn = way.ID
+		out[i].Use = run.SecretUse{Hosts: slot.Hosts, Header: strings.ToLower(way.Header), Format: way.Format, Variable: way.Env}
+	}
+	return out, nil
+}
+
 // take reads the settings that came out of the fold. A choice that the agent cannot take ends the run before its start.
 func (a *agent) take(settings map[string]any) error {
 	c := a.choices
 	c.Model, _ = settings[keyAgentModel].(string)
 	c.Effort, _ = settings[keyAgentEffort].(string)
-	c.SignIn, _ = settings[keyAgentSignIn].(string)
+	if id, named := settings[keyAgentSignIn].(string); named {
+		if c.SignIn != "" && c.SignIn != id {
+			return refused("settings", keyAgentSignIn+": the run signs in another way.")
+		}
+		c.SignIn = id
+	}
 	c.Args, _ = settings[keyAgentArgs].([]string)
 	c.SkipPermissions, _ = settings[keyAgentSkip].(bool)
 	trial := c

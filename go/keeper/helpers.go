@@ -69,6 +69,7 @@ type gateway struct {
 	connect func(context.Context) (*pod.Conns, error)
 	// secrets are those of the request, and variables the placeholders that the last start made for them.
 	secrets   []run.SecretRequest
+	asked     []run.SecretRequest // the same as the client wrote them, which is what it seals to
 	variables map[string]string
 	clone     []pod.Rule     // allow the clone of the run, from the start until cloned
 	private   bool           // the injector has a login for it, which nobody else knows

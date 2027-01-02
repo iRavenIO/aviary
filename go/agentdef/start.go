@@ -132,14 +132,20 @@ func (d *Definition) HomeForm() ([]byte, error) {
 
 // SignIn finds a way to sign in by its id.
 func (d *Definition) SignIn(id string) (DefinitionCredentialsItemChoicesItem, bool) {
-	for _, slot := range d.Credentials {
-		for _, way := range slot.Choices {
-			if way.ID == id {
-				return way, true
+	_, way, ok := d.Way("", id)
+	return way, ok
+}
+
+// Way finds a way to sign in and the slot that has it. An empty slot stands for every one.
+func (d *Definition) Way(slot, id string) (DefinitionCredentialsItem, DefinitionCredentialsItemChoicesItem, bool) {
+	for _, s := range d.Credentials {
+		for _, way := range s.Choices {
+			if way.ID == id && (slot == "" || slot == s.Slot) {
+				return s, way, true
 			}
 		}
 	}
-	return DefinitionCredentialsItemChoicesItem{}, false
+	return DefinitionCredentialsItem{}, DefinitionCredentialsItemChoicesItem{}, false
 }
 
 func filled(args []string, place, value string) []string {
