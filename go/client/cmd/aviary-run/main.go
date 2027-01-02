@@ -40,7 +40,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run follow  [--json] [--raw] <run>
   aviary-run attach  [--raw] <run>
   aviary-run change  --set <key=json>... <run>
-  aviary-run line    <file>
+  aviary-run line    [--awake] <file>
   aviary-run requests [--json] <run>
   aviary-run answer  <run> <question> deny|once|session
   aviary-run control <run> mode|model|effort <value>
@@ -95,6 +95,7 @@ It lets text, colours and the cursor through and nothing that reaches further; -
 line holds the line to a run that was made with --line, until the run ends or Ctrl-C. Each signature is asked for here, with
 the server or Git as its use, and the SSH agent at SSH_AUTH_SOCK signs. This machine checks each question by itself. Without the
 line the program that asked waits, and so does a call to the model with the sign-in of this machine. The file has the key of the line: remove it when the run is over.
+With --awake this Mac does not go to sleep by itself while the line is held and it is on power.
 
 change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
 whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
@@ -138,7 +139,7 @@ func (l *list) Set(text string) error {
 
 type options struct {
 	place, to                                                                string
-	json, raw, force, staying, terminal                                      bool
+	json, raw, force, staying, terminal, awake                               bool
 	paused                                                                   int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
 	signWith, line, app                                                      string
@@ -224,6 +225,7 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = one(c.attach)
 	case "line":
+		flags.BoolVar(&o.awake, "awake", false, "")
 		do = c.holdLine
 	case "requests":
 		do = one(c.requests)
@@ -309,8 +311,15 @@ func (c *command) create(ctx context.Context, args []string) (int, error) {
 		if err != nil {
 			return exitUnavailable, err
 		}
-		c.screen.say("the sign-in %q of this machine pays for the calls of this run to its model, and stays here. The run stands still while "+
-			"`aviary-run line` does not run here", way.Title)
+		c.screen.say("the sign-in %q of this machine pays for the calls of this run to its model, and stays here", way.Title)
+	}
+	switch {
+	case what.line == nil:
+		c.screen.say("this machine may be closed: the run goes on without it")
+	case what.model != nil:
+		c.screen.say("the run needs this machine: while `aviary-run line` does not run here it stands still, and it goes on by itself afterwards")
+	default:
+		c.screen.say("this machine may be closed: the run goes on without it, and only a program that asks for a signature waits for `aviary-run line`")
 	}
 	if what.line != nil {
 		if err := what.line.save(client.Run{}, true); err != nil {
@@ -410,6 +419,9 @@ func (c *command) show(run client.Run) error {
 		return nil
 	}
 	c.screen.answer("%s %s%s", run.ID, record.Show(run.State), record.Show(ending(run)))
+	if run.Standby != nil {
+		c.screen.answer("  stands still since %s, until the line to its Mac is back", record.Show(run.Standby.Since))
+	}
 	if run.WaitingFor != nil {
 		for _, in := range run.WaitingFor.Inputs {
 			c.screen.answer("  waits for %s: %s", record.Show(in.Input), record.Show(in.State))

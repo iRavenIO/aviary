@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,6 +98,8 @@ type Known struct {
 	ResultsRemoved *ResultsRemoval
 	// Cut: the run is over its quota.
 	Cut bool
+	// Standby is since when the program stands still, for its Mac is away. Zero: it does not.
+	Standby time.Time
 	// Shown is the run as the place showed it last, by [Core.Show]. Nil: it never did.
 	Shown []byte
 }
@@ -113,6 +116,34 @@ type LogEnd struct {
 
 // endRecords is how far back from the head the two records are looked for: a keeper writes them last.
 const endRecords = 1000
+
+// standbyRecords is how far back from the head the record of a standby is looked for. Meanwhile hardly more than one record a
+// minute is written, and no run is longer than a day.
+const standbyRecords = 2000
+
+// standby reads since when the program stands still.
+func standby(r record.Reader, run string, head int64) (since time.Time, err error) {
+	for one, err := range r.Records(run, max(1, head-standbyRecords)) {
+		if err != nil {
+			return since, err
+		}
+		if !bytes.Contains(one.Bytes, []byte(`"note":"standby"`)) {
+			continue
+		}
+		var said struct {
+			Kind  string
+			Attrs struct{ Note, Step, Since string }
+		}
+		if json.Unmarshal(one.Bytes, &said) != nil || said.Kind != "system" || said.Attrs.Note != "standby" {
+			continue
+		}
+		since = time.Time{}
+		if said.Attrs.Step == "begun" {
+			since, _ = time.Parse(time.RFC3339, said.Attrs.Since)
+		}
+	}
+	return since, nil
+}
 
 func logEnd(r record.Reader, run string, head int64) (*LogEnd, error) {
 	out := &LogEnd{}
@@ -181,6 +212,8 @@ func (c *Core) Look(ctx context.Context, run string) (out Known, there bool, err
 		}
 		if err == nil && out.Row.State != "" {
 			out.End, err = logEnd(r, run, out.Head.Seq)
+		} else if err == nil && out.Row.Started {
+			out.Standby, err = standby(r, run, out.Head.Seq)
 		}
 		return err
 	})
