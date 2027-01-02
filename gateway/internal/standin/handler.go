@@ -36,6 +36,12 @@ const (
 	VisitedHost = "example.com"
 )
 
+// BigPath is a file of BigBytes on every host, to measure how fast a download passes the gateway.
+const (
+	BigPath  = "/big"
+	BigBytes = 300 << 20
+)
+
 const maxBody = 32 << 20
 
 type task struct{ word, command string }
@@ -73,6 +79,18 @@ func handler(log *slog.Logger) http.Handler {
 		writeJSON(w, http.StatusOK, object{"input_tokens": 12})
 	})
 	mux.HandleFunc("POST api.openai.com/v1/responses", s.openai)
+	mux.HandleFunc("GET "+BigPath, func(w http.ResponseWriter, r *http.Request) {
+		s.note(r, "big")
+		part := make([]byte, 1<<20)
+		for i := range part {
+			part[i] = byte(i * 7)
+		}
+		for range BigBytes / len(part) {
+			if _, err := w.Write(part); err != nil {
+				return
+			}
+		}
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.note(r, "404")
 		http.NotFound(w, r)
