@@ -16,6 +16,7 @@ import (
 // What is in the state folder, which is on the Mac and outside of the project.
 const (
 	baseFile   = "base.jsonl"   // what both sides had in common last
+	sentFile   = "sent.jsonl"   // what went to the run, and nobody knows yet whether it came
 	takenFile  = "taken.jsonl"  // what the run changed in the folder of the person
 	statusFile = "status.json"  // for the person
 	choicesDir = "choices"      // what the person decided, until it is read

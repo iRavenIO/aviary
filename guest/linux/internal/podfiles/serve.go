@@ -5,8 +5,10 @@ package podfiles
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 
+	"github.com/iRavenIO/aviary/go/files/live"
 	"github.com/iRavenIO/aviary/go/link"
 )
 
@@ -21,6 +23,9 @@ func Serve(in io.Reader, out io.Writer, live bool) int { return serve(in, out, n
 func serve(in io.Reader, out io.Writer, gitMore []string, live bool) int {
 	w := bufio.NewWriterSize(out, 64<<10)
 	err := answer(bufio.NewReaderSize(in, 64<<10), w, gitMore, live)
+	if errors.Is(err, errLive) {
+		return 1
+	}
 	if err != nil {
 		err = link.WriteMessage(w, Failure(err))
 	}
@@ -30,7 +35,7 @@ func serve(in io.Reader, out io.Writer, gitMore []string, live bool) int {
 	return 0
 }
 
-func answer(in io.Reader, out io.Writer, gitMore []string, live bool) error {
+func answer(in io.Reader, out io.Writer, gitMore []string, running bool) error {
 	m, err := link.ReadMessage(in, link.FilesChannel, link.KeeperSide)
 	if err != nil {
 		return err
@@ -42,7 +47,7 @@ func answer(in io.Reader, out io.Writer, gitMore []string, live bool) error {
 		}
 		return link.WriteMessage(out, link.Done{})
 	case link.Get:
-		return get(m, out, live)
+		return get(m, out, running)
 	case link.Clone:
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -51,6 +56,31 @@ func answer(in io.Reader, out io.Writer, gitMore []string, live bool) error {
 			cancel()
 		}()
 		return clone(ctx, m, out, gitMore)
+	case link.Live:
+		box := live.Box{Dir: m.Path, Phase: m.Phase}
+		if err := box.Serve(context.Background(), &twoWays{in, out}); err != nil {
+			return errLive
+		}
+		return nil
 	}
 	return fail(link.FailedRefused, "a request that is not for this process")
 }
+
+// errLive says that a live folder came to no good end. The stream has no room for a message of the link then.
+var errLive = errors.New("podfiles: the live folder broke off")
+
+// twoWays is the input and the output of this process as one stream.
+type twoWays struct {
+	io.Reader
+	out io.Writer
+}
+
+func (t *twoWays) Write(b []byte) (int, error) {
+	n, err := t.out.Write(b)
+	if w, is := t.out.(*bufio.Writer); is && err == nil {
+		err = w.Flush()
+	}
+	return n, err
+}
+
+func (*twoWays) Close() error { return nil }

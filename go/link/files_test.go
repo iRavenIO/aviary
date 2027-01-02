@@ -11,7 +11,7 @@ import (
 
 func TestFilesMessagesArriveAsSent(t *testing.T) {
 	for _, m := range []Message{
-		Put{Path: "/work"}, Get{Path: "/work/a", WithoutGit: true, MaxBytes: 9}, Base{Path: "/work"},
+		Put{Path: "/work"}, Get{Path: "/work/a", WithoutGit: true, MaxBytes: 9}, Base{Path: "/work"}, Live{Path: "/work", Phase: LiveLast},
 		Clone{
 			Path: "/work", URL: "https://git.example:8443/a/b.git", Ref: "feature/x", Commit: strings.Repeat("a", 40), Depth: 1,
 			Exclude: []string{"*.pem"},

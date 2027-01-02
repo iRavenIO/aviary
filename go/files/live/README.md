@@ -12,6 +12,7 @@ a run cannot do with it, is in [ADR 0026](../../../docs/adr/0026-a-live-copy-of-
 | `tree.go` | A folder on either side: looks, and each change in one step that checks what it replaces |
 | `git.go`, `config.go` | A folder `.git` as one thing, and the settings of Git that may go over |
 | `wire.go` | The messages, and the content of files in pieces |
+| `lock.go` | One live copy for a folder at a time, and the names that stay on their side |
 | `entry.go` | What an entry is, and which paths and links are taken |
 | `swap_darwin.go`, `swap_linux.go` | The exchange of two names in one step |
 

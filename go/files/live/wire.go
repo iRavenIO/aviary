@@ -27,7 +27,6 @@ const (
 	doMembers = "members"
 	doMember  = "member"
 	doGit     = "git"
-	doReady   = "ready"
 	doDone    = "done"
 )
 
@@ -51,10 +50,10 @@ type answer struct {
 	Unclear map[string]string `json:"unclear,omitempty"`
 	Closed  []string          `json:"closed,omitempty"`
 	Members []Member          `json:"members,omitempty"`
-	// Ending: the program of the run has ended, and the run waits for the last changes to be taken.
-	Ending bool   `json:"ending,omitempty"`
-	Code   string `json:"code,omitempty"`
-	Text   string `json:"text,omitempty"`
+	// Phase is what the run waits for. See Box.
+	Phase string `json:"phase,omitempty"`
+	Code  string `json:"code,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 func answerOf(err error) answer {

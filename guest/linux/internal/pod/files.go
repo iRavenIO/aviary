@@ -38,6 +38,15 @@ func (s *session) files(stream *link.Stream) {
 		}
 		return
 	}
+	if m, is := m.(link.Live); is {
+		if err := s.liveFolder(m, stream); err != nil {
+			s.guest.cfg.Logf("the live folder: %v", err)
+			stream.Reset(resetBroken)
+			return
+		}
+		_ = stream.CloseWrite()
+		return
+	}
 	last, err := s.transfer(m, stream)
 	switch {
 	case errors.Is(err, errFilesRule):
@@ -94,6 +103,49 @@ func (s *session) transfer(m link.Message, stream *link.Stream) (last link.Messa
 	return s.pass(m, stream)
 }
 
+// resetBroken is the code with which a live folder that broke off ends its stream.
+const resetBroken = 2
+
+// liveFolder carries the bytes between the stream and the process that serves the folder. That process has the rights of the
+// program, and the other end believes nothing of it. nil: it came to its end.
+func (s *session) liveFolder(m link.Live, stream *link.Stream) error {
+	g := s.guest
+	if m.Phase == link.LiveLast {
+		if err := g.leftOver(s.ctx); err != nil {
+			return err
+		}
+	} else {
+		done, err := g.enter(m.Phase == link.LiveFirst)
+		if err != nil {
+			return err
+		}
+		defer done()
+	}
+	select {
+	case g.transfers <- struct{}{}:
+		defer func() { <-g.transfers }()
+	default:
+		return refusal("too many transfers at one time")
+	}
+	h, _, done, err := s.begin(m, stream)
+	if err != nil {
+		return err
+	}
+	defer done()
+	go func() {
+		_, _ = io.Copy(h.Input(), stream)
+		_ = h.Input().Close()
+	}()
+	if _, err := io.Copy(stream, h.out); err != nil {
+		return err
+	}
+	<-h.gone
+	if h.status != 0 {
+		return fmt.Errorf("the process ended with %d", h.status)
+	}
+	return nil
+}
+
 // enter lets something write into the program's tree, and says when it has ended.
 func (g *Guest) enter(first bool) (done func(), err error) {
 	g.mu.Lock()
@@ -142,6 +194,8 @@ type helper struct {
 	Process
 	out  *bufio.Reader
 	gone chan struct{} // closed when it was waited for
+	// status is the exit status, once gone is closed.
+	status int
 }
 
 // helper starts the process that does one request, and gives it the request. It is waited for from the start: a
@@ -172,7 +226,10 @@ func (s *session) helper(m link.Message) (*helper, error) {
 	out, errOut := proc.Outputs()
 	h := &helper{Process: proc, out: bufio.NewReaderSize(out, 64<<10), gone: make(chan struct{})}
 	go func() {
-		_, _ = proc.Wait()
+		status, signal := proc.Wait()
+		if h.status = status; signal != 0 {
+			h.status = 128 + signal
+		}
 		close(h.gone)
 	}()
 	go func() { _, _ = io.Copy(io.Discard, errOut) }()

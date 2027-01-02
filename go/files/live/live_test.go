@@ -3,6 +3,7 @@ package live
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,21 +14,18 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // pair is a folder on a Mac, one in a run, and the two sides between them.
 type pair struct {
-	t                *testing.T
-	mac, box, state  string
-	sync             *Sync
-	w                net.Conn
-	ready            atomic.Int32
-	ending           atomic.Bool
-	first            bool
-	served, finished chan error
+	t               *testing.T
+	mac, box, state string
+	sync            *Sync
+	w               net.Conn
+	first           bool
+	served          chan error
 }
 
 func newPair(t *testing.T, exclude ...string) *pair {
@@ -50,15 +48,14 @@ func (p *pair) open() {
 		p.t.Fatal(err)
 	}
 	p.t.Cleanup(func() { _ = p.sync.Close() })
-	p.connect()
+	p.connect(PhaseRun)
 }
 
-func (p *pair) connect() {
+func (p *pair) connect(phase string) {
 	a, b := net.Pipe()
-	p.w, p.first, p.served = a, true, make(chan error, 1)
-	go func() {
-		p.served <- Box{Dir: p.box, Ending: p.ending.Load, Ready: func() { p.ready.Add(1) }}.Serve(p.t.Context(), b)
-	}()
+	served := make(chan error, 1)
+	p.w, p.first, p.served = a, true, served
+	go func() { served <- Box{Dir: p.box, Phase: phase}.Serve(p.t.Context(), b) }()
 	p.sync.box = map[string]Entry{}
 	p.t.Cleanup(func() { _ = a.Close() })
 }
@@ -364,6 +361,45 @@ func TestTheLineBreaksAndComesBack(t *testing.T) {
 	has(t, p.mac, "b", "-")
 }
 
+func TestOneLiveCopyForAFolder(t *testing.T) {
+	p := newPair(t)
+	for _, other := range []*Sync{{Dir: p.mac, State: t.TempDir()}, {Dir: p.box, State: p.state}} {
+		if err := other.Open(t.Context()); !errors.Is(err, ErrBusy) {
+			t.Error(err)
+		}
+	}
+	inside := &Sync{Dir: p.box, State: p.box + "/state"}
+	if err := inside.Open(t.Context()); err == nil {
+		t.Error("the state is inside the folder")
+	}
+	if err := p.sync.Close(); err != nil {
+		t.Error(err)
+	}
+	after := &Sync{Dir: p.mac, State: p.state}
+	if err := errors.Join(after.Open(t.Context()), after.Close()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestLocalNamesAreTheBuiltInOnes(t *testing.T) {
+	b, err := os.ReadFile("../../../shared/defaults/defaults.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Tree struct {
+			Run struct {
+				Filesystem struct {
+					VMLocal []string `json:"vmLocal"`
+				} `json:"filesystem"`
+			} `json:"run"`
+		} `json:"tree"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil || !slices.Equal(file.Tree.Run.Filesystem.VMLocal, Local) {
+		t.Error(file, err)
+	}
+}
+
 func TestUndo(t *testing.T) {
 	p := newPair(t)
 	put(t, p.mac, "a", "a")
@@ -551,32 +587,44 @@ func TestSharedConfig(t *testing.T) {
 	}
 }
 
-func TestRunWaitsForTheEnd(t *testing.T) {
+func TestThePhasesOfARun(t *testing.T) {
 	p := newPair(t)
+	_ = p.w.Close()
 	put(t, p.mac, "a", "a")
-	done := make(chan error, 1)
-	go func() { done <- p.sync.Run(t.Context(), p.w) }()
-	for end := time.Now().Add(20 * time.Second); p.ready.Load() == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("never ready")
-		}
+	p.connect(PhaseFirst)
+	if phase, err := p.sync.Run(t.Context(), p.w); phase != PhaseFirst || err != nil || <-p.served != nil {
+		t.Fatal(phase, err)
 	}
 	has(t, p.box, "a", "a")
-	// Written at the very end, and so not taken by the first look after it.
+	p.connect(PhaseRun)
+	done := make(chan error, 1)
+	go func() {
+		phase, err := p.sync.Run(t.Context(), p.w)
+		if phase != "" {
+			t.Error(phase)
+		}
+		done <- err
+	}()
+	put(t, p.box, "b", "b")
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(p.mac + "/b"); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("it never came")
+		}
+	}
+	_ = p.w.Close()
+	if err := <-done; err == nil {
+		t.Error("the end of the stream was no error")
+	}
+	// Written at the very end, so that the first look finds it still written.
 	if err := os.WriteFile(p.box+"/last", []byte("last"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p.ending.Store(true)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(60 * time.Second):
-		t.Fatal("no end")
-	}
-	if err := <-p.served; err != nil {
-		t.Error(err)
+	p.connect(PhaseLast)
+	if phase, err := p.sync.Run(t.Context(), p.w); phase != PhaseLast || err != nil || <-p.served != nil {
+		t.Fatal(phase, err)
 	}
 	has(t, p.mac, "last", "last")
 	if s, err := ReadStatus(p.state); err != nil || !s.Done {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,7 +39,8 @@ type Sync struct {
 	Told func(Status)
 
 	mac, before, theirs *Tree
-	base, taken         *journal
+	base, sent, taken   *journal
+	locks               []*os.File
 	box                 map[string]Entry
 	boxLook             *Look // only for what is unclear
 	kept                map[string]held
@@ -54,7 +56,7 @@ type held struct {
 	until time.Time // zero: as long as the disk has another file there under nearly the same name
 }
 
-// Open prepares the folders. Close gives them back. One Sync at a time may have a state folder: the caller sees to it.
+// Open prepares the folders. Close gives them back. One Sync at a time has them: the next one gets ErrBusy.
 func (s *Sync) Open(ctx context.Context) error {
 	list, err := exclude.New(s.Exclude)
 	if err != nil {
@@ -64,20 +66,27 @@ func (s *Sync) Open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.State, 0o700); err != nil {
-		return err
-	}
-	state, err := filepath.EvalSymlinks(s.State)
+	state, err := resolved(s.State)
 	if err != nil {
 		return err
 	}
-	if rel, err := filepath.Rel(dir, state); err != nil || rel == "." || !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(dir, state); err != nil || rel != ".." && !strings.HasPrefix(rel, "../") {
 		return errors.New("live: the state folder is inside the project folder")
+	}
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		return err
 	}
 	for _, name := range []string{beforeDir, theirsDir} {
 		if err := os.MkdirAll(filepath.Join(state, name), 0o700); err != nil {
 			return err
 		}
+	}
+	for _, d := range []string{dir, state} {
+		f, err := hold(d)
+		if err != nil {
+			return errors.Join(err, s.Close())
+		}
+		s.locks = append(s.locks, f)
 	}
 	none := exclude.List{}
 	if s.mac, err = NewTree(dir, list); err == nil {
@@ -95,6 +104,9 @@ func (s *Sync) Open(ctx context.Context) error {
 		s.base, err = openJournal(filepath.Join(state, baseFile))
 	}
 	if err == nil {
+		s.sent, err = openJournal(filepath.Join(state, sentFile))
+	}
+	if err == nil {
 		s.taken, err = openJournal(filepath.Join(state, takenFile))
 	}
 	if err != nil {
@@ -102,6 +114,23 @@ func (s *Sync) Open(ctx context.Context) error {
 	}
 	s.kept, s.allowed, s.status = map[string]held{}, map[string]bool{}, Status{}
 	return nil
+}
+
+// resolved follows the links in a path whose end may not be there yet.
+func resolved(name string) (string, error) {
+	name, err := filepath.Abs(name)
+	if err != nil {
+		return "", err
+	}
+	for rest := ""; ; name, rest = filepath.Dir(name), filepath.Join(filepath.Base(name), rest) {
+		there, err := filepath.EvalSymlinks(name)
+		if err == nil {
+			return filepath.Join(there, rest), nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) || name == filepath.Dir(name) {
+			return "", err
+		}
+	}
 }
 
 // Close gives back what Open took.
@@ -112,12 +141,15 @@ func (s *Sync) Close() error {
 			errs = append(errs, t.Close())
 		}
 	}
-	for _, j := range []*journal{s.base, s.taken} {
+	for _, j := range []*journal{s.base, s.sent, s.taken} {
 		if j != nil {
 			errs = append(errs, j.close())
 		}
 	}
-	s.mac, s.before, s.theirs, s.base, s.taken = nil, nil, nil, nil, nil
+	for _, f := range s.locks {
+		errs = append(errs, f.Close())
+	}
+	s.mac, s.before, s.theirs, s.base, s.sent, s.taken, s.locks = nil, nil, nil, nil, nil, nil, nil
 	return errors.Join(errs...)
 }
 
@@ -139,54 +171,41 @@ func (t *Tree) keepsNames() error {
 	return err
 }
 
-// Run keeps both sides the same over c. It returns nil when the run has ended and its last changes are here. After an error
-// the stream is over, and Run can be called again with the next one.
-func (s *Sync) Run(ctx context.Context, c io.ReadWriteCloser) error {
+// Run keeps both sides the same over c until the phase of the run is over, and returns it. After PhaseLast all is done.
+// After an error the stream is over. In both cases Run can be called again with the next stream.
+func (s *Sync) Run(ctx context.Context, c io.ReadWriteCloser) (phase string, err error) {
 	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
 	w := newWire(c)
 	s.box = map[string]Entry{}
-	ready, began, last := false, time.Now(), time.Time{}
+	began := time.Now()
 	for first := true; ; first = false {
 		looked := time.Now()
 		r, err := s.round(ctx, w, first)
-		if flush := s.base.flush(); err == nil {
-			err = flush
-		}
-		if flush := s.taken.flush(); err == nil {
-			err = flush
-		}
+		err = errors.Join(err, s.base.flush(), s.sent.flush(), s.taken.flush())
 		if err != nil {
-			return errors.Join(err, ctx.Err())
+			return "", errors.Join(err, ctx.Err())
 		}
-		quiet := r.steps == 0 && !r.busy
-		if r.ending && last.IsZero() {
-			last = looked
-		}
-		over := r.ending && (quiet || time.Since(last) > lastWait)
-		s.status.Done = over
+		quiet, waited := r.steps == 0 && !r.busy, time.Since(began)
+		over := r.phase == PhaseFirst && (quiet || waited > firstWait && r.steps == 0) ||
+			r.phase == PhaseLast && (quiet || waited > lastWait)
+		s.status.Done = over && r.phase == PhaseLast
 		s.tell()
 		if over {
-			return s.simple(w, question{Do: doDone})
-		}
-		if !ready && (quiet || time.Since(began) > firstWait) {
-			if err := s.simple(w, question{Do: doReady}); err != nil {
-				return err
-			}
-			ready = true
+			return r.phase, s.end(w)
 		}
 		pause := s.Pause
-		if pause == 0 {
-			pause = min(max(2*time.Second, 10*time.Since(looked)), 4*time.Second)
-			if r.ending || r.busy || r.steps > 0 {
-				pause = time.Second
-			}
-			if !ready {
-				pause = 200 * time.Millisecond
-			}
+		switch {
+		case pause != 0:
+		case r.phase == PhaseFirst:
+			pause = 200 * time.Millisecond
+		case r.phase == PhaseLast || !quiet:
+			pause = time.Second
+		default:
+			pause = min(max(2*time.Second, 10*time.Since(looked)), 3*time.Second)
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		case <-time.After(pause):
 		}
 	}
@@ -199,8 +218,9 @@ func (s *Sync) tell() {
 	}
 }
 
-func (s *Sync) simple(w *wire, q question) error {
-	if err := errors.Join(w.say(q), w.w.Flush()); err != nil {
+// end tells the run that its phase is over.
+func (s *Sync) end(w *wire) error {
+	if err := errors.Join(w.say(question{Do: doDone}), w.w.Flush()); err != nil {
 		return err
 	}
 	var a answer
@@ -213,7 +233,8 @@ func (s *Sync) simple(w *wire, q question) error {
 // result is what one look led to.
 type result struct {
 	steps, failed int
-	busy, ending  bool
+	busy          bool
+	phase         string
 }
 
 // step is one thing to do on one side: put is what shall be there, and was what is there.
@@ -238,12 +259,12 @@ func (s *Sync) round(ctx context.Context, w *wire, first bool) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	ending, err := s.hearLook(w)
+	phase, err := s.hearLook(w)
 	if err != nil {
 		return result{}, err
 	}
 	s.status.At, s.status.Files = time.Now().UTC(), len(mac.Entries)
-	r := result{ending: ending}
+	r := result{phase: phase}
 	toMac, toBox := s.decide(mac, &r)
 	r.steps = len(toMac) + len(toBox)
 	if r.steps == 0 && !r.busy && !s.status.Waiting() {
@@ -259,19 +280,19 @@ func (s *Sync) round(ctx context.Context, w *wire, first bool) (result, error) {
 }
 
 // hearLook takes the news of the run. All of it is hostile input.
-func (s *Sync) hearLook(w *wire) (ending bool, err error) {
+func (s *Sync) hearLook(w *wire) (phase string, err error) {
 	s.boxLook = &Look{unclear: map[string]string{}}
 	for {
 		var a answer
 		if err := w.hear(&a); err != nil {
-			return false, err
+			return "", err
 		}
 		if err := a.err(); err != nil {
-			return false, err
+			return "", err
 		}
 		for _, e := range a.Entries {
 			if err := e.check(); err != nil {
-				return false, err
+				return "", err
 			}
 			s.box[e.Path] = e
 		}
@@ -285,10 +306,10 @@ func (s *Sync) hearLook(w *wire) (ending bool, err error) {
 		}
 		s.boxLook.closed = append(s.boxLook.closed, a.Closed...)
 		if len(s.box) > mostEntries || len(s.boxLook.unclear) > mostEntries || len(s.boxLook.closed) > mostEntries {
-			return false, errors.New("live: the run has too many files")
+			return "", errors.New("live: the run has too many files")
 		}
 		if !a.More {
-			return a.Ending, nil
+			return a.Phase, nil
 		}
 	}
 }
@@ -335,6 +356,17 @@ func (s *Sync) decide(mac *Look, r *result) (toMac, toBox []step) {
 			continue
 		}
 		m, b, o := at(mac.Entries, p), at(s.box, p), s.base.all[p]
+		if sent, is := s.sent.all[p]; is {
+			// The line broke before the answer. What the run has now is what it got from here, and no change of its own.
+			if same(b, sent) {
+				if o = sent; o == nil {
+					s.base.drop(p)
+				} else {
+					s.base.set(p, o)
+				}
+			}
+			s.sent.drop(p)
+		}
 		switch {
 		case same(m, b):
 			if m == nil {
@@ -530,6 +562,13 @@ func (s *Sync) toBox(ctx context.Context, w *wire, mac *Look, steps []step, r *r
 			asked = append(asked, t)
 		}
 	}
+	// Noted before it goes, for a line that breaks before the answer.
+	for _, t := range steps {
+		s.sent.set(t.path, t.put)
+	}
+	if err := s.sent.flush(); err != nil {
+		return err
+	}
 	answers := make([]answer, len(asked))
 	err := both(w, func() error {
 		for _, t := range asked {
@@ -588,6 +627,7 @@ func (nothing) Read([]byte) (int, error) { return 0, errors.New("live: it cannot
 
 // gave notes what became of a step on the side of the run.
 func (s *Sync) gave(t step, err error, r *result) {
+	s.sent.drop(t.path)
 	switch {
 	case err == nil:
 		s.status.Gave++

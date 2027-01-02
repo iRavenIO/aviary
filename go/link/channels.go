@@ -195,6 +195,7 @@ const (
 	kindClone   kind = 0x23
 	kindBase    kind = 0x24
 	kindResult  kind = 0x25
+	kindLive    kind = 0x26
 	kindDone    kind = 0x71
 	kindCloned  kind = 0x72
 	kindFailed  kind = 0x73
@@ -639,6 +640,8 @@ func decodeMessage(k kind, b []byte) (Message, error) {
 		return strictly[Base](b)
 	case kindResult:
 		return strictly[Result](b)
+	case kindLive:
+		return strictly[Live](b)
 	case kindDone:
 		return strictly[Done](b)
 	case kindCloned:

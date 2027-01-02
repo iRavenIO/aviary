@@ -13,13 +13,21 @@ import (
 type Box struct {
 	// Dir is the project folder there.
 	Dir string
-	// Ending says whether the program of the run has ended. nil: it never does.
-	Ending func() bool
-	// Ready is called each time the Mac says that the folder is as its own.
-	Ready func()
+	// Phase says what the run does while it is served.
+	Phase string
 }
 
-// Serve does what the Mac asks over c until the Mac says that it is done. An error is one of the stream.
+// The phases of a run.
+const (
+	// PhaseFirst: the program waits for the first copy. The Mac ends it when both sides are the same.
+	PhaseFirst = "first"
+	// PhaseRun: the program runs. Only the run ends it, by the end of the stream.
+	PhaseRun = "run"
+	// PhaseLast: the program has ended, and the run waits for its last changes to be taken. The Mac ends it.
+	PhaseLast = "last"
+)
+
+// Serve does what the Mac asks over c until the Mac ends the phase. An error is one of the stream.
 func (b Box) Serve(ctx context.Context, c io.ReadWriteCloser) error {
 	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
 	s := &serving{box: b, w: newWire(c)}
@@ -104,11 +112,6 @@ func (s *serving) do(ctx context.Context, q question) error {
 		return s.w.list(s.look.Members[entry.Path])
 	case doGit:
 		return s.git(ctx, q, entry)
-	case doReady:
-		if s.box.Ready != nil {
-			s.box.Ready()
-		}
-		return s.w.say(answer{})
 	}
 	return s.w.say(answerOf(refuse(NotAllowed, "the question is not known")))
 }
@@ -144,8 +147,6 @@ func (s *serving) give(r io.ReadCloser, err error) error {
 
 // tell says what changed since the last time.
 func (s *serving) tell(ctx context.Context) error {
-	// Asked before the look: what the program wrote before its end is in it.
-	ending := s.box.Ending != nil && s.box.Ending()
 	look, err := s.tree.Look(ctx)
 	if err != nil {
 		return s.w.say(answerOf(err))
@@ -191,7 +192,7 @@ func (s *serving) tell(ctx context.Context) error {
 		}
 	}
 	s.look, s.last = look, maps.Clone(look.Entries)
-	part.More, part.Ending = false, ending
+	part.More, part.Phase = false, s.box.Phase
 	return s.w.say(part)
 }
 

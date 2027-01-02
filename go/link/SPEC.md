@@ -241,6 +241,7 @@ fault that ends the link, as in section 8. The keeper gives a request up with RE
 | `0x23` | clone | keeper | `path`, `url`, `ref`, `commit`, `depth`, `exclude` |
 | `0x24` | base | keeper | `path` |
 | `0x25` | result | keeper | `form`: `changes` or `patch`, and `max_bytes` |
+| `0x26` | live | keeper | `path`, and `phase`: `first`, `run` or `last` |
 | `0x71` | done | guest | none |
 | `0x72` | cloned | guest | `commit`, `excluded`, `no_list` |
 | `0x73` | failed | guest | `code`: `refused`, `not_found`, `too_large`, `changed` or `failed`, and `error` |

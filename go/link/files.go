@@ -89,6 +89,21 @@ type Base struct {
 	Path string `json:"path"`
 }
 
+// The phases of a Live.
+const (
+	LiveFirst = "first" // before the first Start: the program waits for the files
+	LiveRun   = "run"   // beside the program
+	LiveLast  = "last"  // after the end of the program
+)
+
+// Live keeps the folder Path the same as one on the Mac of the person. After this message the stream carries bytes of another
+// protocol in both directions, go/files/live, whose side in the run the guest serves. The guest ends its side when that
+// protocol came to its end, and resets the stream when it did not.
+type Live struct {
+	Path  string `json:"path"`
+	Phase string `json:"phase"`
+}
+
 // The forms of a Result.
 const (
 	ChangesForm = "changes" // the files that are new or differ, and the deleted ones
@@ -153,6 +168,7 @@ func (Get) kind() kind     { return kindGet }
 func (Clone) kind() kind   { return kindClone }
 func (Base) kind() kind    { return kindBase }
 func (Result) kind() kind  { return kindResult }
+func (Live) kind() kind    { return kindLive }
 func (Done) kind() kind    { return kindDone }
 func (Cloned) kind() kind  { return kindCloned }
 func (Failed) kind() kind  { return kindFailed }
@@ -251,6 +267,10 @@ func (m Clone) check() error {
 
 func (m Base) check() error {
 	return must(validFolder(m.Path) && m.Path != "/", "the folder of a base")
+}
+
+func (m Live) check() error {
+	return must(validFolder(m.Path) && m.Path != "/" && slices.Contains([]string{LiveFirst, LiveRun, LiveLast}, m.Phase), "a live folder")
 }
 
 func (m Result) check() error {

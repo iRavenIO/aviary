@@ -290,7 +290,7 @@ func (s *Sync) keepTheirs(ctx context.Context, w *wire) error {
 const keptBeside = "a copy of it is beside"
 
 // Undo gives the folder dir back what the run took from it, and takes away what the run made. A thing that somebody changed
-// after the run did stays, and its path is returned. Nobody else may use the state folder then.
+// after the run did stays, and its path is returned.
 func (s *Sync) Undo(ctx context.Context) (stays []string, err error) {
 	paths := map[string]bool{}
 	for p := range s.taken.all {
