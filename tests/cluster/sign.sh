@@ -66,6 +66,12 @@ fi
 wait "$follows"
 cat sign.txt sign.err
 for what in 'keys: ssh-ed25519' committed pushed 'cloned one' over; do has sign.txt "$what" || bad "the box did not say: $what"; done
+if [ "$fault" != 0 ]; then
+  kubectl get clusterpolicies.aviary.iraven.io aviary -o jsonpath='{.spec.guardExceptions}'; echo
+  kubectl -n servers get service,endpointslices -o wide
+  av verify --to sign.log "$run" > /dev/null || true
+  grep -a '"kind":"system"\|"kind":"network"\|ssh' sign.log | cut -c1-900 | head -40
+fi
 ! has sign.txt 'signed a file' || bad "something that is no commit was signed"
 
 say "the signature is good for the public key"

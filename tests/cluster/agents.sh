@@ -13,6 +13,8 @@ ANSWER='SPIKE-ANSWER forty-two'
 
 helm upgrade aviary "$root/chart" --namespace aviary-system --values values.yaml --set "keeperImage=$(cat double.image)" --wait --timeout 5m > /dev/null
 
+has() { grep -qaF -- "$2" "$1"; }
+
 # task <agent> <slot> <word>: one run with nobody there. Leaves <agent>.<word>.out and .err and prints the run's id.
 task() {
   printf 'Reply. %s' "$3" > prompt.txt
@@ -35,6 +37,31 @@ for pair in claude-code:anthropic codex:openai; do
     ! grep -qF "$KEY" "$agent.$word.log" "$agent.$word.out" || bad "the key is in the log or the output of $agent"
   done
   grep -qF "$ANSWER" "$agent.SPIKE-TEXT.out" || bad "$agent did not show the answer of the model"
+done
+
+# The model gateway of the double takes a call only with the key, the id of a run and this ceiling.
+GATEWAY=https://models.example.com/huginn
+for pair in claude-code:anthropic codex:openai; do
+  agent=${pair%:*} slot=${pair#*:}
+  through() {
+    printf 'Reply. %s' "$1" > prompt.txt
+    MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --level container --follow --agent "$agent" --prompt-file prompt.txt \
+      --set "run.agent.modelGateway.address=\"$GATEWAY\"" --set run.agent.modelGateway.ceiling=500 \
+      --secret "name=model,slot=$slot,choice=gateway-key,env=MODEL_KEY" > "$agent.$1.out" 2> "$agent.$1.err" || return 1
+  }
+  say "$agent reaches its model through a model gateway, and no provider"
+  through SPIKE-TEXT || bad "the run of $agent failed"
+  cat "$agent.SPIKE-TEXT.out" "$agent.SPIKE-TEXT.err"
+  has "$agent.SPIKE-TEXT.out" "$ANSWER" || bad "$agent did not show the answer of the gateway"
+  through SPIKE-GATEWAY || bad "the run of $agent failed"
+  cat "$agent.SPIKE-GATEWAY.out" "$agent.SPIKE-GATEWAY.err"
+  grep -qE 'provider=(000|403) other=(000|403)' "$agent.SPIKE-GATEWAY.out" || bad "$agent can reach a provider"
+  ./aviary-run verify --place place.json --to "$agent.gateway.log" "$(id "$agent.SPIKE-GATEWAY.err")" > /dev/null || bad "the log of $agent is not good"
+  ! has "$agent.gateway.log" "$KEY" || bad "the key is in the log of $agent"
+  say "$agent ends at the ceiling of the gateway, with the reason"
+  ! through SPIKE-CEILING || bad "$agent went on over its ceiling"
+  cat "$agent.SPIKE-CEILING.out" "$agent.SPIKE-CEILING.err"
+  has "$agent.SPIKE-CEILING.err" model_gateway_ceiling || bad "the end of $agent does not say why"
 done
 
 # hostile <name> [option]...: Claude Code in a project that wants more than the rules allow. What came out is in <name>.result.

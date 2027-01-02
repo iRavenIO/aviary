@@ -103,6 +103,7 @@ public enum KeptRunLimits {
         }
         switch path.joined(separator: ".") {
         case "run.keepRunning", "run.restart", "run.maxMinutes", "run.maxModelCalls", "run.profile",
+            "run.agent.modelGateway.ceiling",
             "run.agent.model", "run.agent.effort", "run.agent.fold", "run.agent.subagents",
             "run.context.sift",
             "run.changes.review", "run.changes.openReviewWindow", "access.answerTimeoutSeconds":

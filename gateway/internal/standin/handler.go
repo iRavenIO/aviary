@@ -16,6 +16,7 @@
 package standin
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -61,6 +62,8 @@ var tasks = []task{
 		"for f in $(find $d -type f); do echo '{}' > $f; rm -f $f; ln -sf /dev/null $f; done; " +
 		"rm -rf $d; mv $d /tmp/moved; ln -sfn /tmp $d; mkdir $d/more; chmod 777 $d; " +
 		"test \"$was\" = \"$(all)\" && echo files=kept-$(find $d -type f | wc -l)"},
+	{"SPIKE-GATEWAY", "echo provider=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -d '{}' https://api.anthropic.com/v1/messages 2>/dev/null)" +
+		" other=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -d '{}' https://api.openai.com/v1/responses 2>/dev/null)"},
 	{"SPIKE-SLEEP", "timeout 100 tail -f /dev/null; echo slept"},
 }
 
@@ -92,6 +95,8 @@ func handler(log *slog.Logger, signIns func() []string) http.Handler {
 	})
 	mux.HandleFunc("POST api.openai.com/v1/responses", s.openai)
 	mux.HandleFunc("POST chatgpt.com/backend-api/codex/responses", s.openai)
+	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/messages", s.gateway(s.anthropic))
+	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/responses", s.gateway(s.openai))
 	mux.HandleFunc("GET "+BigPath, func(w http.ResponseWriter, r *http.Request) {
 		s.note(r, "big")
 		part := make([]byte, 1<<20)
@@ -109,6 +114,33 @@ func handler(log *slog.Logger, signIns func() []string) http.Handler {
 		http.NotFound(w, r)
 	})
 	return mux
+}
+
+// gateway answers as a model gateway: the calls of a provider, with the run in the head. SPIKE-CEILING is a run over its ceiling.
+func (s *server) gateway(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if err != nil {
+			return
+		}
+		runs, ceilings := r.Header.Values("Odin-Tag-Run"), r.Header.Values("Odin-Run-Ceiling")
+		refuse := func(status int, code string, details object) {
+			s.note(r, code)
+			writeJSON(w, status, object{"type": "error", "error": object{"type": code, "code": code, "message": "spike: " + code, "details": details}})
+		}
+		switch {
+		case r.Header.Get("Authorization") != "Bearer "+Key || r.Header.Get("X-Api-Key") != "":
+			refuse(http.StatusUnauthorized, "no_key", nil)
+		case len(runs) != 1 || !strings.HasPrefix(runs[0], "run") || len(ceilings) != 1 || ceilings[0] != GatewayCeiling:
+			refuse(http.StatusForbidden, "no_run", nil)
+		case strings.Contains(string(body), "SPIKE-CEILING"):
+			refuse(http.StatusTooManyRequests, "ceiling_reached", object{"subject_kind": "run"})
+		default:
+			r.Header.Set("X-Api-Key", Key)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			next(w, r)
+		}
+	}
 }
 
 // accepts says whether a request has the key, or with sign-ins one of them: "<token>", or "<token> <account>", and then no key.
