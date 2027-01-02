@@ -663,7 +663,7 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 		m.mu.Lock()
 		prompt := m.prompt
 		m.mu.Unlock()
-		s, err := a.start(prompt, env, msg.Root)
+		s, err := a.start(prompt, env)
 		if err != nil {
 			return err
 		}

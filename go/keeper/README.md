@@ -14,6 +14,7 @@ other:
 |---|---|
 | `keeper.go` | `Config`, `New`, `Drive`; what this keeper refuses |
 | `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
+| `agent.go` | The coding agent of a run: its definition, its settings, its sign-in, and how it is started |
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |
@@ -152,7 +153,10 @@ named sockets and the system call filter of a pod need Linux and are not tested 
 
 ## Not finished
 
-- No terminal and no agent.
+- An agent starts from the definition in the folder of `--agents`. It has no hooks and no managed settings yet, so the keys
+  `run.agent.hookSet`, `fold`, `subagents` and `mcp.allow` are refused, and so is a sign-in that is on a Mac. An
+  agent does not start as root. Agents ran
+  in tests with a stand-in of the guest, not in a pod.
 - A secret comes from a Kubernetes Secret or sealed from the client ([ADR 0022](../../docs/adr/0022-a-sealed-key-for-one-run.md)). The
   gateway gets the slot and the marked rules, the program a placeholder, and the keeper never has the value. Sealed values were
   tried with the real programs on one machine, not on a cluster. A run with a private clone from the
@@ -163,7 +167,8 @@ named sockets and the system call filter of a pod need Linux and are not tested 
 - The bodies of requests and answers are not sent to the core: no policy asks for them yet.
 - Of the calls of the run API these are refused as `not_offered`: single files,
   changes of settings, controls and access requests. An exec has no other user than the program.
-  `GET /runs/{id}/terminal` gives the output of the run's own program, which has no terminal, and takes no input.
+  `GET /runs/{id}/terminal` is the terminal of the run's own program when `interaction` is `terminal`. Otherwise it gives the
+  output and takes no input.
   It can be asked for from before the program starts until the run is over. Who asks before the start is written into
   the log right before the program starts, and not at all for a run whose program never starts.
 - On a real cluster runs of the level `container` have gone through since 26 December 2026. The level `vm` has not.

@@ -2,7 +2,7 @@
 
 A Go library with what a run on a cluster is, without the cluster: the types of the
 [run API](../../api/run/v1/README.md), the states of a run, the create that can be sent twice, and the
-driver that takes one run of a command from its first state to its last.
+driver that takes one run of a command or an agent from its first state to its last.
 
 It does no input or output. The keeper ([`go/keeper`](../keeper/README.md)) gives it the time, the
 machine, the gateway, the store and the policy.
@@ -71,7 +71,7 @@ GOWORK=off go test -run '^$' -fuzz '^FuzzParseRequest$' -fuzztime 30s .
 
 ## Not finished
 
-- `New` refuses agents, saved states and a text of the environment from a Kubernetes Secret. They come. A secret
+- `New` refuses saved states, an agent without `Config.Agents`, and a text of the environment from a Kubernetes Secret. They come. A secret
   from a Kubernetes Secret passes only with `Config.Given`, for a keeper that takes the value itself; the run does not
   wait for it.
 - A new keeper that collects what a lost one left is not built.

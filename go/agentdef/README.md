@@ -10,6 +10,8 @@ started and signed in. The Mac's daemon reads the same files with Swift types fr
 | `definition_gen.go` | The types, generated from [`agent-definition-v1.schema.json`](../../schemas/agent-definition-v1.schema.json) |
 | `agentdef.go` | `Read`: one definition |
 | `check.go` | What `Read` refuses: the checks of the schema, on the JSON as it is written |
+| `start.go` | `Start`: the command and the variables of a run of the agent. `Way`: a way to sign in. `HomeForm`: what the guest writes into its home |
+| `start_test.go` | The order of the arguments, what is refused, and that every shipped agent starts |
 | `agentdef_test.go` | The shipped definitions are read and written again without a loss; faults are refused |
 
 ## How to use it
@@ -28,12 +30,14 @@ fmt.Println(definition.Name, definition.Launch.Argv)
 
 - Standard library only.
 - The definitions are in [`apps/Aviary/Resources/agents/`](../../apps/Aviary/Resources/agents/README.md).
-- No program uses it yet. The start of a run on a cluster will.
+- [`keeper`](../keeper/README.md) starts an agent on a cluster with it. The Mac has its own code for the start
+  (`daemon/aviaryd/Runs/RunStartPlan.swift`): a change of the order goes into both.
 
 ## Rules here
 
 - Never edit `definition_gen.go`. Change the schema, then run `make schemas-write`.
 - `Read` refuses what the schema refuses. The rules between keys are checked by the daemon.
+- A choice that the agent cannot take is an error. `Start` never leaves one out.
 - No error holds a value of the file: a secret may have been put in the wrong place.
 
 ## Tests

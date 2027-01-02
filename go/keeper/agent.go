@@ -137,17 +137,8 @@ func (a *agent) take(settings map[string]any) error {
 }
 
 // start is what the machine is told.
-func (a *agent) start(prompt string, environment map[string]string, root bool) (agentdef.Start, error) {
+func (a *agent) start(prompt string, environment map[string]string) (agentdef.Start, error) {
 	c := a.choices
 	c.Prompt, c.Environment = prompt, environment
-	s, err := a.definition.Start(c)
-	if err != nil {
-		return s, err
-	}
-	if root {
-		for name, value := range a.definition.Launch.RootEnv {
-			s.Environment[name] = value
-		}
-	}
-	return s, nil
+	return a.definition.Start(c)
 }

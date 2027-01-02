@@ -71,7 +71,11 @@ func newCalls(k *Keeper) *calls {
 	c := &calls{k: k, made: map[string]*made{}}
 	c.ctx, c.end = context.WithCancel(context.Background())
 	r, terminal := k.cfg.Run, k.cfg.Request.Interaction == run.InteractionTerminal
-	c.main = newLive(run.Exec{ID: link.MainExec, Kind: run.KindExec, Argv: k.cfg.Request.Program.Argv, Cwd: k.cfg.Request.Program.Cwd, State: "running", OpenedBy: r.CreatedBy}, r.CreatedBy, terminal, terminal)
+	argv := k.cfg.Request.Program.Argv
+	if k.cfg.Request.Program.Kind == run.KindAgent {
+		argv = []string{k.cfg.Request.Program.Agent}
+	}
+	c.main = newLive(run.Exec{ID: link.MainExec, Kind: run.KindExec, Argv: argv, Cwd: k.cfg.Request.Program.Cwd, State: "running", OpenedBy: r.CreatedBy}, r.CreatedBy, terminal, terminal)
 	c.main.touch = func() { k.driver.Touch() }
 	c.main.starting = c.launch
 	c.server = &http.Server{

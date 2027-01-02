@@ -121,6 +121,8 @@ func (c Config) check() error {
 		return errors.New("keeper: a run at the level vm, and nothing is said of its place")
 	case wantsRoot(r) && c.Run.Level != levelVM:
 		return refused("settings", keyUser+": root is given only at the level vm, where the machine is a VM of its own.")
+	case wantsRoot(r) && r.Program.Kind == run.KindAgent:
+		return refused("settings", keyUser+": an agent does not start as root here.")
 	case wantsRoot(r) && !c.Root:
 		return refused("settings", keyUser+": the ClusterPolicy gives no root.")
 	case c.Number > 1:
