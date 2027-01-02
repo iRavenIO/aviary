@@ -127,6 +127,27 @@ func TestTheFoldRefusesWhatItCanNotRead(t *testing.T) {
 	}
 }
 
+// What the caller's own server closes holds here as well, and the request opens none of it again. A country is a rule that
+// this place does not carry out: such a run is refused and never runs without the rule.
+func TestTheFirewallOfTheCallersServer(t *testing.T) {
+	t.Parallel()
+	theirs := forced("acme", "{run: {network: {deny: [closed.example.com], blockAddresses: [198.51.100.0/24]}}}")
+	terms, err := folded(t, nil, theirs, `"run.network.deny":[],"run.network.blockAddresses":[],"run.network.allow":["closed.example.com"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deny, _ := terms.Settings[keyDeny].([]string); !slices.Contains(deny, "closed.example.com") {
+		t.Errorf("the host is open: %v", terms.Settings)
+	}
+	if ranges, _ := terms.Settings[keyBlock].([]netip.Prefix); !slices.Contains(ranges, netip.MustParsePrefix("198.51.100.0/24")) {
+		t.Errorf("the addresses are open: %v", terms.Settings)
+	}
+	_, err = folded(t, nil, forced("acme", "{run: {network: {blockCountries: [RU]}}}"), ``)
+	if err == nil || !strings.Contains(err.Error(), "blockCountries") {
+		t.Errorf("a country that nobody closes: %v", err)
+	}
+}
+
 func TestExceptionsThatAreNone(t *testing.T) {
 	t.Parallel()
 	closed := []netip.Prefix{netip.MustParsePrefix("10.43.0.1/32")}

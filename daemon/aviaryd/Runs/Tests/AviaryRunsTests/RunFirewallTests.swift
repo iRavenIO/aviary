@@ -1,12 +1,13 @@
-import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
 import AviaryKit
 import AviaryStorage
 import AviaryVM
 import Foundation
+import Synchronization
 import Testing
 
+@testable import AviaryConfig
 @testable import AviaryRuns
 
 /// The run's firewall ranges: `LiveRunGateways.prepare` resolves them into the
@@ -72,6 +73,73 @@ import Testing
         #expect(gatewayPlan.blockRanges == entry.blockRanges)
         #expect(gatewayPlan.injectorConfig.blockRanges == entry.blockRanges.count)
         await rig.remove()
+    }
+
+    /// The document of a server as the daemon takes it, then a person who tries to open everything
+    /// again in the settings. The host, the address range and the country stay closed in what the
+    /// gateway of a new run is given.
+    @Test func whatTheServerClosesNobodyOpensAgain() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "aviary-fw-server-\(UUID().uuidString)", isDirectory: true)
+        let settings = home.appendingPathComponent(".aviary", isDirectory: true)
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let server = ServerPolicyStore(folder: home.path + "/server", marks: Marks())
+        let document = Data(
+            """
+            schema: 1
+            kind: Policy
+            id: acme
+            version: 1
+            force:
+              run:
+                network:
+                  deny: [closed.example.com]
+                  blockAddresses: [198.51.100.0/24]
+                  blockCountries: [RU]
+            """.utf8)
+        _ = try server.take(address: ServerDefaults.address, bytes: document, fetchedAt: 7)
+        try Data(
+            """
+            schema: 1
+            kind: Global
+            run:
+              network:
+                mode: open
+                deny: []
+                blockAddresses: []
+                blockCountries: []
+                allow:
+                  - {id: mine, host: closed.example.com}
+            """.utf8
+        ).write(to: settings.appendingPathComponent("config.yaml"))
+        let loader = ConfigLoader(
+            homeDirectory: home.path, root: ConfigRoot(path: settings.path),
+            fileSystem: LocalConfigFileSystem(), physicalMemory: 16 << 30,
+            clock: { Date(timeIntervalSince1970: 0) }, serverPolicy: server)
+        let resolved = try RunConfigResolver(physicalMemory: 16 << 30).resolve(
+            loader.load(), projectFolder: nil)
+        #expect(resolved.policyStamp?.source == .server)
+        let network = try #require(resolved.config.run.network)
+        #expect(network.allow?.contains { $0.host == "closed.example.com" } == true)
+        let plan = try RunNetworkPlan.make(network, agentCredentials: [])
+
+        let rig = try await GatewayRig()
+        let run = RunID(generator: ULIDGenerator())
+        _ = try await Self.gateways(rig, table: Self.realTable()).prepare(
+            plan, run: run, agentCredentials: [], handlers: Self.handlers)
+        let entry = try #require(rig.plans.claim(.run(run), vm: VMID(rawValue: "vm-fw-3")))
+        #expect(entry.deny.contains("closed.example.com"))
+        #expect(entry.blockRanges.contains { $0.reason != .country && $0.from == "198.51.100.0" })
+        #expect(entry.blockRanges.contains { $0.reason == .country && $0.country == "RU" })
+        await rig.remove()
+    }
+
+    private final class Marks: ServerPolicyMarkStore {
+        let service = "com.example.mark-of-a-test"
+        private let data = Mutex<Data?>(nil)
+        func read() throws -> Data? { data.withLock { $0 } }
+        func write(_ data: Data) throws { self.data.withLock { $0 = data } }
     }
 
     @Test func missingTableFailsTheStartWhenACountryIsBlocked() async throws {

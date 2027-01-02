@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -33,6 +34,8 @@ const (
 	elsewhereAt = "192.0.2.1:443"
 	listed      = "api.openai.com" // the stand-in server has a certificate for it
 	unlisted    = "example.org"
+
+	policyOfTheServer = "policy" // among the settings of a test: the document that its caller sends with the run
 )
 
 // keeperRole does what `aviary-keeper run` does with a file of a run. Only its way to the helpers is another: seven
@@ -148,6 +151,11 @@ func runFile(t *testing.T, at runPlace, settings map[string]any, argv []string, 
 	}
 	command := map[string]any{"kind": "command", "argv": argv}
 	request := map[string]any{"program": command, "interaction": "none", "life": "task", "level": "container", "paused_status": 7}
+	if document, is := settings[policyOfTheServer].(string); is {
+		settings = maps.Clone(settings)
+		delete(settings, policyOfTheServer)
+		request["policy"] = map[string]string{"document": document, "sha384": run.DigestOf([]byte(document))}
+	}
 	if settings != nil {
 		request["settings"] = settings
 	}
@@ -275,6 +283,25 @@ func (p *place) all() []*process { return append([]*process{p.keeper, p.machine}
 func (p *place) clean() {
 	p.t.Helper()
 	nowhere(p.t, p.secrets, []string{p.folder}, append(p.all(), p.core.all...), p.folder+"/keeper/tls.key", p.folder+"/guest/tls.key", p.folder+"/probe/tls.key")
+}
+
+// A caller that is signed in sends the document of its server with the run. A host that it closes stays closed, also for a
+// request that lists it.
+func TestAHostThatTheServerCloses(t *testing.T) {
+	t.Parallel()
+	p := begin(t, map[string]any{
+		"run.network.mode": "allowlist", "run.network.allow": []string{listed, unlisted},
+		policyOfTheServer: "schema: 1\nkind: Policy\nid: acme\nversion: 1\nforce: {run: {network: {deny: [" + unlisted + "]}}}\n",
+	}, "fetch", listed, unlisted)
+	if code := p.keeper.ends(); code != 0 {
+		t.Errorf("the keeper ended with %d", code)
+	}
+	if out := read(t, p.folder+"/log/stdout"); out != listed+": 404 Not Found\n"+unlisted+": 403 Forbidden\n" {
+		t.Errorf("the program got %q", out)
+	}
+	if got := asked(p.records()); got[listed+" allowed"] != 1 || got[unlisted+" blocked"] != 1 || len(got) != 2 {
+		t.Errorf("the log says %v", got)
+	}
 }
 
 func TestAProgramRunsAndEnds(t *testing.T) {
