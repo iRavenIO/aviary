@@ -87,7 +87,7 @@ jobs:
           done
           try base /usr/local/bin/node --version
           # An image for everybody holds the agents of its label, and no program without an open licence.
-          IFS=, read -ra agents < out/prep-agents/agents.label
+          IFS=, read -ra agents <<< "$(cat out/prep-agents/agents.label)" # the file ends without a new line
           for agent in "${agents[@]}"; do try agents "/usr/local/bin/$agent" --version; done
           for definition in apps/Aviary/Resources/agents/*.json; do
             id=$(jq -r .id "$definition") command=$(jq -r .command "$definition")
