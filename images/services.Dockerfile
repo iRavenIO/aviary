@@ -27,6 +27,8 @@ ARG VERSION
 ENV GOFLAGS=-mod=readonly GOPROXY=off GOOS=linux
 RUN --network=none test -n "$VERSION"
 RUN --network=none mkdir -p /out/system /out/keeper
+# The folders of the end images. A COPY with --chmod gives a folder it has to make the mode of the file, and nobody could enter it.
+RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
 RUN --network=none cd go/operator && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
     -o /out/system/ ./cmd/aviary-operator ./cmd/aviary-relay ./cmd/aviary-netcheck
 RUN --network=none cd go/core && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
@@ -38,6 +40,7 @@ RUN --network=none cd gateway && GOARCH="$TARGETARCH" go build -trimpath -ldflag
 
 FROM scratch AS system
 ARG VERSION
+COPY --from=build --chown=0:0 /tree/ /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
 COPY --from=build --chown=0:0 --chmod=0755 /out/system/ /usr/local/bin/
@@ -47,6 +50,7 @@ USER 10010:10010
 
 FROM scratch AS keeper
 ARG VERSION
+COPY --from=build --chown=0:0 /tree/ /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
 # The request schemas av-proxy reads (--rules).
