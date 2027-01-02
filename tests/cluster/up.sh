@@ -86,4 +86,8 @@ done
 jq -n --arg api "$server" --arg print "$print" '{api: $api, namespace: "team", relay: ($api + "/api/v1/namespaces/aviary-system/services/relay:session/proxy"),
   ca_file: "ca.pem", token_file: "token", key_file: "key.pem", fingerprint: $print, identity_file: "core.json",
   created_by: "system:serviceaccount:team:tester"}' > "$to/place.json"
+# The operator trusts nothing that is older than one minute after the rule aviary-runs.
+rule=$(kubectl get validatingadmissionpolicybindings aviary-runs -o jsonpath='{.metadata.creationTimestamp}')
+left=$(($(date -d "$rule" +%s) + 62 - $(date +%s)))
+[ "$left" -le 0 ] || sleep "$left"
 echo "Aviary is there; the place is $to/place.json"

@@ -16,10 +16,10 @@ helm upgrade aviary "$root/chart" --namespace aviary-system --values values.yaml
 # task <agent> <slot> <word>: one run with nobody there. Leaves <agent>.<word>.out and .err and prints the run's id.
 task() {
   printf 'Reply. %s' "$3" > prompt.txt
-  MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --follow --agent "$1" --prompt-file prompt.txt \
+  MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --level container --follow --agent "$1" --prompt-file prompt.txt \
     --secret "name=model,slot=$2,choice=api-key,env=MODEL_KEY" > "$1.$3.out" 2> "$1.$3.err"
 }
-id() { sed -n 's/.*run \([0-9A-Z]\{26\}\) was created.*/\1/p' "$1" | head -1; }
+id() { sed -n 's/.*run \(run_[0-9A-Z]*\) was created.*/\1/p' "$1" | head -1; }
 
 for pair in claude-code:anthropic codex:openai; do
   agent=${pair%:*} slot=${pair#*:}
