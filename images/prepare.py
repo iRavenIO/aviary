@@ -5,9 +5,10 @@ Nothing here holds a version, an address or a sum of its own: they are read from
 builder's pins, its seed template, its Ubuntu release and the agent definitions. Usage, from the
 repository root:
 
-    python3 -I images/prepare.py [--arch arm64] --out <folder> [--image <name@sha256:...>]...
+    python3 -I images/prepare.py [--arch arm64] [--layer agents [--public]] --out <folder> [--image <name@sha256:...>]...
 
-`--image` refuses a container image that is not named by digest.
+`--image` refuses a container image that is not named by digest. `--public` leaves out every agent
+whose licence is not in images/licenses, and adds the licences of the others.
 """
 import argparse
 import json
@@ -18,11 +19,13 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = "imagebuilder/templates/base-user-data.tmpl"
-# One pins file per processor. Only arm64 has one today.
-PINS = {"arm64": "imagebuilder/templates/pins.json", "amd64": "imagebuilder/templates/pins-amd64.json"}
+# One pins file per processor. The VM images are arm64, so the pins of amd64 serve only the images here.
+PINS = {"arm64": "imagebuilder/templates/pins.json", "amd64": "images/pins-amd64.json"}
 ARCH_IN_URL = {"arm64": ("arm64", "aarch64"), "amd64": ("x64", "x86_64", "amd64")}
 UBUNTU = "imagebuilder/internal/fetch/source.go"
 DEFINITIONS = "apps/Aviary/Resources/agents"
+# An agent is in an image for everybody only when its licence allows it: the folder with its id holds that licence.
+LICENSES = "images/licenses"
 # What the VM image installs and a pod does not have: containers and the SSH server,
 # and the libraries and fonts of the browser, which is a layer of its own.
 VM_ONLY = re.compile(r"^(podman.*|uidmap|slirp4netns|fuse-overlayfs|docker-.*|openssh-server|lib.*|fonts-.*)$")
@@ -79,15 +82,26 @@ def download(arch, url, digest):
     return url, digest
 
 
-def agents(root, arch, pins):
+def licenses(root, name):
+    """The licence files of an agent, by their place in the context. None: it may not be given to everybody."""
+    folder = os.path.join(root, LICENSES, name)
+    files = [f for f in ("LICENSE", "NOTICE") if os.path.isfile(os.path.join(folder, f))]
+    if "LICENSE" not in files:
+        return {}
+    return {f"licenses/{name}/{file}": read(root, os.path.join(LICENSES, name, file)) for file in files}
+
+
+def agents(root, arch, pins, public=False):
     """One row per download: command, form, address, sum, member, destination."""
-    rows, verify, names = [], [], []
+    rows, verify, names, texts = [], [], [], {}
     folder = os.path.join(root, DEFINITIONS)
     for file in sorted(f for f in os.listdir(folder) if f.endswith(".json")):
         definition = json.loads(read(root, os.path.join(DEFINITIONS, file)))
         if "linux" not in definition.get("guests", []):
             continue
         name, command, install = definition["id"], definition["command"], definition["install"]
+        if public and not licenses(root, name):
+            continue
         pin = pins["agents"].get(name)
         if pin is None:
             raise Refused(f"{PINS[arch]} has no pin for {name}")
@@ -107,20 +121,22 @@ def agents(root, arch, pins):
                 rows.append((command, "tar", url, digest, member, dest))
         verify.append('runuser -u agent -- env HOME="$1" sh -c %s' % shlex.quote(install["verify"]))
         names.append(command)
+        if public:
+            texts.update(licenses(root, name))
     if not names:
         raise Refused("no definition has a Linux guest")
-    return rows, verify, names
+    return rows, verify, names, texts
 
 
-def prepare(arch, root=ROOT, layer="base"):
+def prepare(arch, root=ROOT, layer="base", public=False):
     """The files of the context as name and text."""
     pins = json.loads(read(root, PINS[arch]))
     if layer == "agents":
-        rows, verify, names = agents(root, arch, pins)
+        rows, verify, names, texts = agents(root, arch, pins, public)
         return {"agents.tsv": "".join("\t".join(r) + "\n" for r in rows),
                 "verify.sh": "set -eu\n" + "".join(v + "\n" for v in verify),
                 "agents.label": ",".join(names),
-                "download.sh": define(read(root, TEMPLATE), "download")}
+                "download.sh": define(read(root, TEMPLATE), "download"), **texts}
     template = read(root, TEMPLATE)
     node = pins["shared"]["node"]
     url, digest = download(arch, node["TarballURL"], node["SHA256"])
@@ -139,6 +155,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--arch", choices=sorted(PINS), default="arm64")
     parser.add_argument("--layer", choices=("base", "agents"), default="base")
+    parser.add_argument("--public", action="store_true", help="only agents that everybody may be given")
     parser.add_argument("--out", required=True)
     parser.add_argument("--image", action="append", default=[])
     args = parser.parse_args()
@@ -146,12 +163,13 @@ def main():
         for image in args.image:
             if not re.fullmatch(r"[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}", image):
                 raise Refused(f"the image {image!r} is not named by digest")
-        files = prepare(args.arch, layer=args.layer)
+        files = prepare(args.arch, layer=args.layer, public=args.public)
     except Refused as error:
         print(f"prepare: {error}", file=sys.stderr)
         return 1
     os.makedirs(args.out, exist_ok=True)
     for name, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(args.out, name)), exist_ok=True)
         with open(os.path.join(args.out, name), "w", encoding="utf-8") as handle:
             handle.write(text)
     return 0

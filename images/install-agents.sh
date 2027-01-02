@@ -29,6 +29,12 @@ while IFS=$'\t' read -r command form url want member dest; do
   install -o root -g root -m 0755 "$file" "$dest"
 done < "$prep/agents.tsv"
 
+# The licences of the programs, in an image for everybody.
+if [ -d "$prep/licenses" ]; then
+  install -d -o root -g root -m 0755 /usr/share/licenses
+  cp -R --no-preserve=mode,ownership "$prep/licenses/." /usr/share/licenses/
+fi
+
 # Each definition's own check, as agent, with a home that is thrown away.
 home=$(mktemp -d)
 chown agent:agent "$home"

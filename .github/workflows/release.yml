@@ -171,9 +171,21 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  publish:
+  images:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/images.yml
+    with:
+      push: true
+
+  publish:
+    needs: [release, images]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.images.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -196,6 +208,14 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/release/Aviary-${{ github.ref_name }}.dmg
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: chart
+          path: ${{ runner.temp }}/release
+      - name: Attest where the chart was packed
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/aviary-chart-${{ github.ref_name }}.tgz
       # A draft until every file is there, so that nobody sees half a release.
       - name: Publish the release on GitHub
         env:

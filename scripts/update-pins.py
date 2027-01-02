@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PINS = ROOT / "imagebuilder/internal/seed/pins.go"
 SOURCE = ROOT / "imagebuilder/internal/fetch/source.go"
 AGENTS = ROOT / "apps/Aviary/Resources/agents"
+AMD64 = ROOT / "images/pins-amd64.json"
 BROWSER = ROOT / "guest/linux/internal/browser/chromium.go"
 
 UBUNTU = "https://cloud-images.ubuntu.com/releases/noble/"
@@ -201,9 +202,9 @@ def newest():
         return {name: job.result() for name, job in running.items()}
 
 
-def node_values(version):
+def node_values(version, arch="arm64"):
     base = f"{NODE}v{version}/"
-    name = f"node-v{version}-linux-arm64.tar.xz"
+    name = f"node-v{version}-linux-{arch}.tar.xz"
     sums = get(base + "SHASUMS256.txt")
     check_signature(sums, get(base + "SHASUMS256.txt.sig"), get(NODE_KEYS))
     found = re.search(rf"^([0-9a-f]{{64}})  {re.escape(name)}$", sums.decode(), re.M)
@@ -212,24 +213,24 @@ def node_values(version):
     return {"NodeVersion": version, "NodeTarballURL": base + name, "NodeSHA256": found.group(1)}
 
 
-def claude_values(version):
+def claude_values(version, arch="arm64"):
     manifest = get(f"{CLAUDE}{version}/manifest.json")
     check_signature(manifest, get(f"{CLAUDE}{version}/manifest.json.sig"), get(CLAUDE_KEYS), CLAUDE_KEY)
     told = json.loads(manifest)
     if told["version"] != version:
         fail(f"the manifest of Claude Code {version} names {told['version']}")
     return {"ClaudeCodeVersion": version,
-            "ClaudeCodeSHA256": told["platforms"]["linux-arm64"]["checksum"]}
+            "ClaudeCodeSHA256": told["platforms"][f"linux-{arch}"]["checksum"]}
 
 
-def codex_values(version):
+def codex_values(version, arch="aarch64"):
     release = get_json(CODEX)
     if release["tag_name"] != f"rust-v{version}":
         fail("Codex was released again just now; run this once more")
     files = {f["name"]: f for f in release["assets"]}
     values = {"CodexVersion": version}
-    for prefix, member in (("Codex", "codex-aarch64-unknown-linux-musl"),
-                           ("CodexHost", "codex-code-mode-host-aarch64-unknown-linux-musl")):
+    for prefix, member in (("Codex", f"codex-{arch}-unknown-linux-musl"),
+                           ("CodexHost", f"codex-code-mode-host-{arch}-unknown-linux-musl")):
         file = files.get(member + ".tar.gz") or fail(f"Codex {version} has no {member}.tar.gz")
         values[prefix + "TarballURL"] = file["browser_download_url"]
         values[prefix + "SHA256"] = file["digest"].removeprefix("sha256:")
@@ -251,6 +252,27 @@ def mcp_values(version):
         fail("chrome-devtools-mcp does not match npm's digest")
     return {"ChromeDevtoolsMCPVersion": version, "ChromeDevtoolsMCPURL": dist["tarball"],
             "ChromeDevtoolsMCPSHA256": sha256}
+
+
+def amd64_pins(text, latest, old):
+    """images/pins-amd64.json with the new versions: the container images are built for amd64 too."""
+    pins = json.loads(text)
+    if "Node.js" in old:
+        new = node_values(latest["Node.js"], "x64")
+        pins["shared"]["node"] = {"Version": new["NodeVersion"], "TarballURL": new["NodeTarballURL"],
+                                  "SHA256": new["NodeSHA256"]}
+    if "Claude Code" in old:
+        version = latest["Claude Code"]
+        pins["agents"]["claude-code"] = {
+            "Version": version, "BinaryURL": f"{CLAUDE}{version}/linux-x64/claude",
+            "BinarySHA256": claude_values(version, "x64")["ClaudeCodeSHA256"]}
+    if "Codex" in old:
+        new = codex_values(latest["Codex"], "x86_64")
+        codex = pins["agents"]["codex"]
+        codex["Version"] = new["CodexVersion"]
+        for pin, prefix in ((codex, "Codex"), (codex["Host"], "CodexHost")):
+            pin["URL"], pin["SHA256"] = new[prefix + "TarballURL"], new[prefix + "SHA256"]
+    return json.dumps(pins, indent=2) + "\n"
 
 
 def replace_constants(text, values):
@@ -300,7 +322,10 @@ def main():
         if name in makers:
             values |= makers[name](latest[name])
 
+    amd64 = amd64_pins(AMD64.read_text(), latest, old)
+
     # Everything is read and checked before the first file is written.
+    AMD64.write_text(amd64)
     PINS.write_text(replace_constants(pins, values))
     if "Ubuntu" in old:
         SOURCE.write_text(replace_constants(source, {"PinnedRelease": latest["Ubuntu"]}))
