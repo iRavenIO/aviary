@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -160,7 +161,7 @@ func TestProcess(t *testing.T) {
 		_, _ = os.Stdout.WriteString("core " + strconv.FormatUint(uint64(core.Cur), 10) + " " + strconv.FormatUint(uint64(core.Max), 10) + "\n")
 		os.Exit(0)
 	case "hold":
-		if err := keepOutOfDumps(); err != nil {
+		if err := nodump.Set(); err != nil {
 			os.Exit(3)
 		}
 		var cfg inject.Config

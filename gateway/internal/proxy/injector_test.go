@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"io"
 	"net"
 	"os"
@@ -176,7 +177,7 @@ func TestInjectorChannel(t *testing.T) {
 func TestInjectorChannelRefusesBadMessages(t *testing.T) {
 	t.Run("no descriptor", func(t *testing.T) {
 		a, b := unixPair(t)
-		go func() { _, _ = a.Write([]byte(streamMessage)) }()
+		go func() { _, _ = a.Write([]byte(passfd.Message)) }()
 		if _, err := ReceiveInjectorStream(b); !errors.Is(err, ErrInjectorMessage) {
 			t.Fatalf("got %v", err)
 		}
@@ -204,7 +205,7 @@ func TestInjectorChannelRefusesBadMessages(t *testing.T) {
 		fdx, fdy := int(fx.Fd()), int(fy.Fd())
 		done := make(chan struct{})
 		go func() {
-			_, _, _ = a.WriteMsgUnix([]byte(streamMessage), syscall.UnixRights(fdx, fdy), nil)
+			_, _, _ = a.WriteMsgUnix([]byte(passfd.Message), syscall.UnixRights(fdx, fdy), nil)
 			close(done)
 		}()
 		if _, err := ReceiveInjectorStream(b); !errors.Is(err, ErrInjectorMessage) {

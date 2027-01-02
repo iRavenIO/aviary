@@ -9,7 +9,7 @@ checks model API requests and sends each allowed one to `av-injector`.
 |---|---|
 | `proxy.go` | `Config`, `Server`, start and control messages |
 | `source.go`, `conn.go`, `stream.go`, `exchange.go` | Streams from the stack and one request at a time |
-| `injector_channel.go`, `injector_header.go` | The channel to the injector |
+| `injector_channel.go`, `injector_header.go` | The channel to the injector (see [passfd](../passfd/README.md)) |
 | `budget.go` | Memory budget for buffered bodies |
 | `bypass.go` | The TLS bypass list, and the relay to the injector it shares with SSH |
 | `ssh.go` | SSH on port 22 |

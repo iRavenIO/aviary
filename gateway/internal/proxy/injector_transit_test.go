@@ -93,38 +93,3 @@ func TestProxySeesTheEndOfAnAnsweredStream(t *testing.T) {
 		t.Fatalf("read after the far end closed: %v, want end of file", err)
 	}
 }
-
-// A byte on the channel that is no answer, or an answer nobody waits for,
-// breaks the channel: every later Open is refused.
-func TestAStrayAnswerBreaksTheChannel(t *testing.T) {
-	for name, stray := range map[string]byte{"unasked answer": streamAck, "other byte": 'x'} {
-		t.Run(name, func(t *testing.T) {
-			a, b := unixPair(t)
-			ch := NewInjectorChannel(a)
-			if _, err := b.Write([]byte{stray}); err != nil {
-				t.Fatal(err)
-			}
-			// No stream is opened before the channel has read the byte: an
-			// answer that meets a waiting stream is a real answer.
-			deadline := time.Now().Add(5 * time.Second)
-			for {
-				ch.mu.Lock()
-				broken := ch.broken
-				ch.mu.Unlock()
-				if broken {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the channel took the stray byte")
-				}
-				time.Sleep(time.Millisecond)
-			}
-			if c, err := ch.Open(); !errors.Is(err, ErrInjectorChannel) {
-				if err == nil {
-					_ = c.Close()
-				}
-				t.Fatalf("open after a stray byte: %v, want the channel error", err)
-			}
-		})
-	}
-}

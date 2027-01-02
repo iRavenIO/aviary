@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"io"
 	"net/http"
 	"strings"
@@ -331,13 +332,13 @@ func TestStreamUnavailableFailsOneRequest(t *testing.T) {
 func TestInjectorChannelSocketPairFails(t *testing.T) {
 	a, b := unixPair(t)
 	ch := NewInjectorChannel(a)
-	socketpair = func(int, int, int) ([2]int, error) { return [2]int{}, syscall.EMFILE }
-	t.Cleanup(func() { socketpair = syscall.Socketpair })
+	passfd.Socketpair = func(int, int, int) ([2]int, error) { return [2]int{}, syscall.EMFILE }
+	t.Cleanup(func() { passfd.Socketpair = syscall.Socketpair })
 	_, err := ch.Open()
 	if !errors.Is(err, ErrStreamUnavailable) || !errors.Is(err, syscall.EMFILE) || errors.Is(err, ErrInjectorChannel) {
 		t.Fatalf("open: %v", err)
 	}
-	socketpair = syscall.Socketpair
+	passfd.Socketpair = syscall.Socketpair
 	local, err := ch.Open()
 	if err != nil {
 		t.Fatalf("open after a failed pair: %v", err)

@@ -8,7 +8,6 @@ The credential injector of one run and its only outbound dialer.
 |---|---|
 | `main.go` | Flags, descriptors, start of `inject.Server` |
 | `signins.go` | Where the value of an agent's sign-in goes, out of the definitions in `--agents` (cluster only) |
-| `memory_linux.go`, `memory_other.go` | No core file, and on Linux no dump, before a key is read in a pod |
 | `upstream.go` | The product's way out: the guarded dial and the system's certificate roots |
 | `upstream_standin.go` | Only with the build tag `aviary_standin`: a stand-in model in place of the network, for the integration runner |
 | `given_test.go`, `memory_linux_test.go` | The files of a pod, and what an abort leaves behind |
@@ -35,7 +34,7 @@ which a mounted Secret has, are passed by; any other name ends the start.
 
 ## Depends on / used by
 
-- Uses `internal/inject` and `internal/proxy` (the injector header and channel).
+- Uses `internal/nodump` (no core file before a key is read in a pod), `internal/inject` and `internal/proxy` (the injector header and channel).
 - Used by the daemon.
 
 ## Rules here
