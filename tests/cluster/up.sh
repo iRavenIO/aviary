@@ -32,6 +32,7 @@ done
 
 nodes=$(docker network inspect kind | jq -c '[.[0].IPAM.Config[].Subnet | select(contains(":") | not)]')
 api=$(kubectl get endpointslices -n default kubernetes -o jsonpath='{.endpoints[0].addresses[0]}')
+mkdir -m 700 "$to/core-keys"
 "$to/aviary-core" make-keys "$to/core-keys"
 "$to/aviary-core" identity "$to/core-keys" > "$to/core.json"
 kubectl create namespace aviary-system
