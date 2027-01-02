@@ -166,4 +166,13 @@ import Testing
             allowed: RunCoordinator.directProtectedPaths)
         #expect(sent == [".git/hooks", ".git/config", ".claude"])
     }
+
+    /// A live copy of a cluster run asks for the same files as the Direct mount protects. `.git` is one thing there.
+    @Test func aLiveCopyKnowsTheSameFilesThatStartAProgram() throws {
+        let text = try String(
+            contentsOf: AgentStartGolden.root.appendingPathComponent("go/files/live/starters.txt"),
+            encoding: .utf8)
+        let here = RunCoordinator.directProtectedPaths.filter { !$0.hasPrefix(".git/") }
+        #expect(text.split(whereSeparator: \.isNewline).map(String.init) == here)
+    }
 }

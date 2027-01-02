@@ -1,0 +1,15 @@
+.gitmodules
+.gitattributes
+.claude
+.codex
+.cursor
+.factory
+.mcp.json
+.vscode
+.idea
+.zed
+.husky
+.pre-commit-config.yaml
+lefthook.yml
+.lefthook.yml
+.envrc

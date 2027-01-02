@@ -48,6 +48,7 @@ ALLOWED = [re.compile(p) for p in (
     r"^benchmarks/",                            # compares named agents, and refuses the paid providers
     r"^docs/|\.md$|^spikes/",                   # documents, and trials that are no part of the product
     r"(^|/)Generated/",                         # written from the schemas, which are read
+    r"^go/files/live/starters\.txt$",            # names that programs of a Mac obey in a project, as data
     r"^images/licenses/",                       # the licence of each agent that an image for everybody holds
     r"^images/pins-amd64\.json$",               # where each program is downloaded, with its checksum
     r"^scripts/update-pins\.py$",               # asks each publisher for its newest version; not in the product

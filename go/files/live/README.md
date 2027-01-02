@@ -6,6 +6,7 @@ a run cannot do with it, is in [ADR 0026](../../../docs/adr/0026-a-live-copy-of-
 | File | Content |
 |---|---|
 | `sync.go` | `Sync`, the side on the Mac: compares three lists and decides |
+| `starters.txt` | The names of files that can start a program on the Mac. A change of them waits for the person |
 | `take.go` | How the Mac takes what the run changed, what it keeps of the person before that, and `Undo` |
 | `state.go` | The files of the state folder, `Status` for the person, and `Choose` for a conflict |
 | `serve.go` | `Box`, the side in the run: does what the Mac asks |

@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"io"
 	"io/fs"
@@ -428,12 +429,13 @@ func (s *Sync) decide(mac *Look, r *result) (toMac, toBox []step) {
 	return toMac, toBox
 }
 
-// starters are files of a project that an editor, a shell, an agent or Git of the Mac runs or obeys without being asked. They are those
-// that the Direct mount of a run on the Mac protects (RunCoordinator.directProtectedPaths), at any depth.
-var starters = []string{
-	".gitmodules", ".gitattributes", ".claude", ".codex", ".cursor", ".factory", ".mcp.json", ".vscode", ".idea", ".zed",
-	".husky", ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", ".envrc",
-}
+// starters are names of a project that an editor, a shell, an agent or Git of the Mac runs or obeys without being asked. They are those
+// that the Direct mount of a run on the Mac protects (RunCoordinator.directProtectedPaths), at any depth. A test of the daemon compares both.
+//
+//go:embed starters.txt
+var startersText string
+
+var starters = strings.Fields(startersText)
 
 // startsPrograms says whether the run may change the thing at p on the Mac only after the person has said so.
 func startsPrograms(p string) bool {
