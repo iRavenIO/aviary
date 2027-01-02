@@ -11,14 +11,6 @@ import (
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
 )
 
-// modelPaths are the paths on which a model answers, by the host of its provider. A count of tokens is not one. They count
-// whatever rule let the request pass, so a rule of the person's own does not lift the limit.
-var modelPaths = map[string][]string{
-	"api.anthropic.com": {"/v1/messages", "/v1/messages/batches", "/v1/complete"},
-	"api.openai.com":    {"/v1/responses", "/v1/chat/completions", "/v1/completions", "/v1/batches"},
-	"chatgpt.com":       {"/backend-api/codex/responses"},
-}
-
 // modelCalls counts the calls of the run to a model. All programs of a run share it, and it lives as long as the run does:
 // a run whose gateway ends is over.
 type modelCalls struct {
@@ -48,7 +40,7 @@ func (ex *exchange) takeModelCall() bool {
 		return true
 	}
 	path := strings.TrimRight(strings.ReplaceAll(req.Path, "%2F", "/"), "/")
-	known := ex.d.Schema != "" || slices.Contains(modelPaths[strings.ToLower(ex.rec.Host)], path)
+	known := decoderMakers[ex.d.Schema] != nil || slices.Contains(modelPaths[strings.ToLower(ex.rec.Host)], path)
 	switch {
 	case !known || req.Method != http.MethodPost && req.WebSocket == nil:
 		return true

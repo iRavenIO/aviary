@@ -62,6 +62,14 @@ var decoderMakers = map[string]func(emit func(wire.Event)) decoder{
 	openai.ChatGPTSchema: func(emit func(wire.Event)) decoder { return chatgptDecoder{openaiDecoder{openai.NewAdapter(emit)}} },
 }
 
+// modelPaths are the paths on which a model answers, by the host of its provider. A count of tokens is not one. They count
+// whatever rule let the request pass, so a rule of the person's own does not lift the limit.
+var modelPaths = map[string][]string{
+	anthropic.Host:     {anthropic.Path, "/v1/messages/batches", "/v1/complete"},
+	openai.Host:        {openai.Path, "/v1/chat/completions", "/v1/completions", "/v1/batches"},
+	openai.ChatGPTHost: {openai.ChatGPTPath},
+}
+
 // decoderSet is the decoders of one run, keyed by schema id.
 type decoderSet map[string]decoder
 

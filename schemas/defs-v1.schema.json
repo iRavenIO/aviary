@@ -266,7 +266,7 @@
           "x-aviary-order-why": "The run ends sooner. Without a value a run has no limit.",
           "x-aviary-title": "Most model calls",
           "x-aviary-group": "Virtual machine",
-          "x-aviary-help": "Ends a run that asks for more than this many calls to a model. Not set: no limit."
+          "x-aviary-help": "Ends a run at more than this many calls to a model. Not set: no limit."
         },
         "profile": {
           "$ref": "#/$defs/securityProfile",
