@@ -29,7 +29,7 @@ tree := set.Tree(16<<30, true) // level 1 of the configuration
 
 ## Depends on / used by
 
-- The standard library only. Nothing uses it yet; the keeper of a cluster run will.
+- The standard library only. [`go/keeper`](../keeper/README.md) uses the country table. Nothing uses `Load` yet.
 
 ## Rules here
 

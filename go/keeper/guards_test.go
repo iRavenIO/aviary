@@ -127,8 +127,8 @@ func TestTheFoldRefusesWhatItCanNotRead(t *testing.T) {
 	}
 }
 
-// What the caller's own server closes holds here as well, and the request opens none of it again. A country is a rule that
-// this place does not carry out: such a run is refused and never runs without the rule.
+// What the caller's own server closes holds here as well, and the request opens none of it again. The
+// country table has tests of its own (countries_test.go).
 func TestTheFirewallOfTheCallersServer(t *testing.T) {
 	t.Parallel()
 	theirs := forced("acme", "{run: {network: {deny: [closed.example.com], blockAddresses: [198.51.100.0/24]}}}")
@@ -141,10 +141,6 @@ func TestTheFirewallOfTheCallersServer(t *testing.T) {
 	}
 	if ranges, _ := terms.Settings[keyBlock].([]netip.Prefix); !slices.Contains(ranges, netip.MustParsePrefix("198.51.100.0/24")) {
 		t.Errorf("the addresses are open: %v", terms.Settings)
-	}
-	_, err = folded(t, nil, forced("acme", "{run: {network: {blockCountries: [RU]}}}"), ``)
-	if err == nil || !strings.Contains(err.Error(), "blockCountries") {
-		t.Errorf("a country that nobody closes: %v", err)
 	}
 }
 

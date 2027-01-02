@@ -81,6 +81,7 @@ type gateway struct {
 	ownAddress netip.Addr
 	coreHost   string
 	resolve    func(context.Context, string) ([]netip.Addr, error)
+	countries  Countries
 	walls      *Walls
 	// record takes what a helper reports. An error is for the store to tell; the helper is not at fault.
 	record func(helper string, m pod.Message)
@@ -349,7 +350,12 @@ func (g *gateway) Start(ctx context.Context, t run.Terms) error {
 	start.Policy.Rules = secrets.rules
 	// What the policy blocks holds for every request, also for one to an exception.
 	denied, _ := t.Settings[keyBlock].([]netip.Prefix)
-	blocks := blockMessages(slices.Concat(g.blocked, denied))
+	codes, _ := t.Settings[keyCountry].([]string)
+	abroad, err := g.countries.of(codes)
+	if err != nil {
+		return err
+	}
+	blocks := blockMessages(slices.Concat(g.blocked, denied), abroad)
 	total := 0
 	for _, b := range blocks {
 		total += len(b.Ranges)
@@ -644,46 +650,3 @@ func (v *valve) Read(b []byte) (int, error) {
 
 // Close closes the socket.
 func (v *valve) Close() error { return v.socket().Close() }
-
-// blockMessages puts the ranges of the cluster into the form of the injector: sorted, joined where they
-// meet, IPv4 before IPv6. The injector refuses them also when a policy opens private ranges.
-func blockMessages(prefixes []netip.Prefix) []pod.BlockRanges {
-	type span struct{ from, to netip.Addr }
-	var spans []span
-	for _, p := range prefixes {
-		p = p.Masked()
-		spans = append(spans, span{p.Addr(), lastOf(p)})
-	}
-	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
-	var joined []span
-	for _, s := range spans {
-		if n := len(joined); n > 0 && joined[n-1].from.Is4() == s.from.Is4() && !joined[n-1].to.Less(s.from) {
-			if joined[n-1].to.Less(s.to) {
-				joined[n-1].to = s.to
-			}
-			continue
-		}
-		joined = append(joined, s)
-	}
-	var ranges []pod.BlockRange
-	for _, s := range joined {
-		ranges = append(ranges, pod.BlockRange{From: s.from.String(), To: s.to.String(), Reason: pod.BlockReasonAddress})
-	}
-	var out []pod.BlockRanges
-	for part := range slices.Chunk(ranges, pod.MaxBlockRangesPerFrame) {
-		out = append(out, pod.BlockRanges{Ranges: part, Total: len(ranges)})
-	}
-	for i := range out {
-		out[i].Part, out[i].Parts = i+1, len(out)
-	}
-	return out
-}
-
-func lastOf(p netip.Prefix) netip.Addr {
-	b := p.Addr().AsSlice()
-	for i := p.Bits(); i < len(b)*8; i++ {
-		b[i/8] |= 1 << (7 - i%8)
-	}
-	a, _ := netip.AddrFromSlice(b)
-	return a
-}

@@ -25,6 +25,7 @@ const (
 	keyAllow   = "run.network.allow"
 	keyDeny    = "run.network.deny"
 	keyBlock   = "run.network.blockAddresses"
+	keyCountry = "run.network.blockCountries"
 	keyCPUs    = "run.vm.cpus" // the operator has given the machine its size already
 	keyMemory  = "run.vm.memory"
 )
@@ -68,10 +69,11 @@ var asIs = map[string]any{
 
 // settings is run.Policy: it folds the policy of the cluster and the one of the client over what the request asks for.
 type settings struct {
-	most    int                 // the longest run of this place in minutes
-	root    bool                // the ClusterPolicy grants root to this run
-	cluster *run.PolicyDocument // of the ClusterPolicy
-	level   func() error        // whether the run may have its level where it is. nil: yes
+	most      int                 // the longest run of this place in minutes
+	root      bool                // the ClusterPolicy grants root to this run
+	cluster   *run.PolicyDocument // of the ClusterPolicy
+	countries Countries
+	level     func() error // whether the run may have its level where it is. nil: yes
 }
 
 // Fold implements run.Policy.
@@ -138,6 +140,15 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 		return nil
 	}
 	// A list that the helpers would refuse fails here, where the answer can say so.
+	codes, _ := c.out[keyCountry].([]string)
+	abroad, err := s.countries.of(codes)
+	if err != nil {
+		return run.Terms{}, notHere(keyCountry, err.Error())
+	}
+	named, _ := c.out[keyBlock].([]netip.Prefix)
+	if n := len(blockSpans(named, abroad)); n > pod.MaxBlockRanges {
+		return run.Terms{}, notHere(keyCountry, fmt.Sprintf("the blocked countries make %d ranges, and %d are the most", n, pod.MaxBlockRanges))
+	}
 	start, err := startMessage(t)
 	if err != nil {
 		return run.Terms{}, err
@@ -430,6 +441,13 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 			return notHere(name, "it is no list of hosts")
 		}
 		c.out[name] = list
+	case keyCountry:
+		var codes []string
+		if json.Unmarshal(raw, &codes) != nil {
+			return notHere(name, "it is no list of countries")
+		}
+		slices.Sort(codes)
+		c.out[name] = slices.Compact(codes)
 	case keyBlock:
 		var list []string
 		if json.Unmarshal(raw, &list) != nil {
@@ -488,7 +506,7 @@ func (c *carrier) limits(p *policy.Policy) error {
 		switch {
 		case name == "log.heartbeatSeconds":
 			v = beatSeconds
-		case known && v == nil, name == keyAllow, name == keyDeny, name == keyBlock: // an empty list is within each limit
+		case known && v == nil, name == keyAllow, name == keyDeny, name == keyBlock, name == keyCountry: // an empty list is within each limit
 			continue
 		case !known:
 			return notHere(name, "a policy limits the key, and the request does not name a value")

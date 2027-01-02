@@ -14,14 +14,14 @@ A rule is a company rule: a person cannot open what it closes. A personal settin
 | The hosts that a person may allow | `run.network.allow` under `allow` | Yes | Yes |
 | A host that is always closed | `run.network.deny` | Yes | Yes |
 | Addresses that are always closed | `run.network.blockAddresses` | Yes | Yes |
-| Countries that are always closed | `run.network.blockCountries` | Yes | No. A run under such a rule is refused ([#73](https://github.com/iRavenIO/aviary/issues/73)) |
+| Countries that are always closed | `run.network.blockCountries` | Yes | Yes |
 | Services in the private network | `run.network.allowPrivate` | Yes | Not from here. The `guardExceptions` of the `ClusterPolicy` do this |
 | QUIC, and connections that stay closed to Aviary | `run.network.quic`, `run.network.tlsPassthrough` | Yes | Both stay off. A document that wants them on refuses the run |
 | The contents of requests in the record | `run.network.recordBodies` | Yes | Stays off. A document that wants it on refuses the run |
 | New versions of packages wait some days; no install scripts | `run.network.registry.*` | Yes | No. A run under such a rule is refused |
 
-Two tests hold this from end to end: on a Mac `whatTheServerClosesNobodyOpensAgain`, on a cluster
-`TestAHostThatTheServerCloses` and `TestTheFirewallOfTheCallersServer`.
+Tests hold this: on a Mac `whatTheServerClosesNobodyOpensAgain`, on a cluster
+`TestAHostThatTheServerCloses`, `TestTheFirewallOfTheCallersServer` and `TestACountryReachesTheGateway`.
 
 **A rule that a place cannot carry out never falls away in silence.** The run is refused, and the message names the key.
 

@@ -14,6 +14,7 @@ other:
 |---|---|
 | `keeper.go` | `Config`, `New`, `Drive`; what this keeper refuses |
 | `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
+| `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |
 | `guards.go` | The exceptions of the cluster, what stays closed for all of them, and the rule about a shared node |

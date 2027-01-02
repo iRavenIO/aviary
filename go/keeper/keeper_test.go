@@ -543,7 +543,7 @@ func TestBlockMessages(t *testing.T) {
 	for _, p := range []string{"fd00::/8", "10.96.0.0/12", "10.42.0.0/16", "192.168.1.7/32", "10.0.0.0/8"} {
 		in = append(in, netip.MustParsePrefix(p))
 	}
-	out := blockMessages(in)
+	out := blockMessages(in, nil)
 	if len(out) != 1 || out[0].Validate() != nil || out[0].Total != 3 {
 		t.Fatalf("%+v", out)
 	}
