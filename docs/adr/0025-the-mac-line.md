@@ -42,7 +42,9 @@ them there. The Mac opens no port, and what lies between the two must learn noth
 8. **One line for a run.** A new link takes the place of the old one only when that one is broken. A client can end the line for good; after that
    this run takes none any more.
 9. **The keeper knows only whether the line stands.** `av-line` tells it `up` or `down`, and the run shows it. Standby
-   builds on that.
+   builds on that: after 30 seconds without the line the guest stops every process of a run whose calls or files need the Mac, and
+   lets them go on when it stands. The pods and the memory stay, and the time limit runs on. A run that asks only for signatures is
+   not stopped: only the program that asked waits. The time of a question never runs while the line is broken.
 10. **A keeper that is new has new keys.** The line of a run does not outlive its keeper, as the run itself does not.
 
 ## What an attacker can do

@@ -281,6 +281,7 @@ type Run struct {
 	IdleMinutes int               `json:"idle_minutes,omitempty"`
 	Resumes     string            `json:"resumes,omitempty"`
 	WaitingFor  *WaitingFor       `json:"waiting_for,omitempty"`
+	Standby     *Standby          `json:"standby,omitempty"`
 	CutOff      *CutOff           `json:"cut_off,omitempty"`
 	Policies    []PolicyRef       `json:"policies,omitzero"`
 	End         *End              `json:"end,omitempty"`
@@ -300,6 +301,15 @@ type WaitingFor struct {
 	Secrets []SecretStatus `json:"secrets"`
 	Until   Time           `json:"until"`
 }
+
+// Standby says why the program of a run stands still, and since when.
+type Standby struct {
+	Reason string `json:"reason"`
+	Since  Time   `json:"since"`
+}
+
+// StandbyLine is the one reason: the run needs its Mac, and the line is broken.
+const StandbyLine = "line"
 
 // CutOff says why a run is cut off.
 type CutOff struct {

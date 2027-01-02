@@ -1949,6 +1949,17 @@ components:
               type: array
               items: { $ref: "#/components/schemas/SecretStatus" }
             until: { $ref: "#/components/schemas/Time" }
+        standby:
+          description: >-
+            The program stands still, and no part of it has ended. Only in `running`, and only for a run with `line`: it needs its Mac
+            for all that it does, and the line has been broken for 30 seconds. It goes on by itself when the line stands. The time
+            limit runs on, and the time of a question does not.
+          type: object
+          required: [reason, since]
+          additionalProperties: false
+          properties:
+            reason: { type: string, enum: [line] }
+            since: { $ref: "#/components/schemas/Time" }
         cut_off:
           description: Only in `cut_off`.
           type: object
@@ -1987,6 +1998,8 @@ components:
         - if: { properties: { state: { const: waiting } } }
           then: { required: [waiting_for] }
           else: { properties: { waiting_for: false } }
+        - if: { properties: { state: { const: running } } }
+          else: { properties: { standby: false } }
         - if: { properties: { state: { const: cut_off } } }
           then: { required: [cut_off] }
           else: { properties: { cut_off: false } }
@@ -2104,6 +2117,8 @@ components:
         The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine`
         ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the
         public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.
+        Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole
+        (`standby`). Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.
       type: object
       required: [pin, channels]
       additionalProperties: false

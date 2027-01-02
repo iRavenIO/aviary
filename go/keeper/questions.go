@@ -108,6 +108,7 @@ type asks struct {
 	order   []uint64
 	over    bool
 	timers  []*time.Timer
+	since   time.Time // the line of the run is broken since then, and the time of the questions stands still; or zero
 }
 
 func (a *asks) init() {
@@ -278,6 +279,9 @@ func (r *rules) raise(host string, port int) {
 	}
 	q := &question{about: about, host: host, port: port}
 	q.late = time.AfterFunc(time.Until(about.ExpiresAt.Time), func() { r.expire(q) })
+	if !a.since.IsZero() {
+		q.late.Stop()
+	}
 	a.all = append(a.all, q)
 	if at := slices.IndexFunc(a.all, func(o *question) bool { return o.answer != "" }); len(a.all) > mostKept+mostOpen && at >= 0 {
 		a.all = slices.Delete(a.all, at, at+1)
@@ -312,7 +316,7 @@ func (r *rules) note(q run.AccessRequest, step, answer string, by *run.Actor, mo
 func (r *rules) expire(q *question) {
 	a := &r.asks
 	a.mu.Lock()
-	if a.over || q.taken || q.answer != "" {
+	if a.over || q.taken || q.answer != "" || !a.since.IsZero() {
 		a.mu.Unlock()
 		return
 	}
@@ -325,10 +329,12 @@ func (r *rules) expire(q *question) {
 func (r *rules) open() []run.AccessRequest {
 	r.asks.mu.Lock()
 	defer r.asks.mu.Unlock()
-	out := []run.AccessRequest{}
+	out, now := []run.AccessRequest{}, time.Now()
 	for _, q := range r.asks.all {
 		if q.answer == "" {
-			out = append(out, q.about)
+			about := q.about
+			about.ExpiresAt = r.asks.endOf(q, now)
+			out = append(out, about)
 		}
 	}
 	return out
@@ -368,8 +374,9 @@ func (r *rules) answer(ctx context.Context, by run.Actor, id, answer string) err
 	a.mu.Lock()
 	q.taken = false
 	if err != nil {
+		over := !time.Now().Before(q.about.ExpiresAt.Time)
 		a.mu.Unlock()
-		if !time.Now().Before(q.about.ExpiresAt.Time) { // its time was over meanwhile
+		if over { // its time was over meanwhile
 			r.expire(q)
 		}
 		return err

@@ -524,6 +524,13 @@ func TestFold(t *testing.T) {
 	if err != nil || *terms.MaxMinutes != 60 {
 		t.Errorf("%+v %v", terms, err)
 	}
+	line, _, err := run.ParseRequest([]byte(lineAsked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if terms, err := (settings{most: 90}).Fold(context.Background(), line); err != nil || *terms.MaxMinutes != 90 {
+		t.Errorf("a run with a line: %+v %v", terms, err)
+	}
 	if m, err := startMessage(terms); err != nil || len(m.Policy.Rules) != 0 || m.Mode != pod.ModeAllowlist {
 		t.Errorf("a run that names nothing may reach something: %+v %v", m, err)
 	}
