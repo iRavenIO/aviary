@@ -485,7 +485,8 @@ func (t *tapper) begin(ex *exchange) *tap {
 	}
 	// A WebSocket is never decoded: its frames pass no schema check.
 	if t.decode && req.WebSocket == nil {
-		if d := t.decoders.pick(ex.d.Schema, ex.rec.Host, req.Method, req.Path); d != nil {
+		host, path := ex.d.ModelGateway.Call(ex.rec.Host, req.Path)
+		if d := t.decoders.pick(ex.d.Schema, host, req.Method, path); d != nil {
 			tp.decode, tp.dec = true, d
 		}
 	}

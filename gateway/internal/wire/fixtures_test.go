@@ -125,7 +125,7 @@ func samples(t testing.TB) []Message {
 		CloneLoginGone{},
 		SealingKey{Public: base64.StdEncoding.EncodeToString(make([]byte, SealingKeyBytes))},
 		SecretOpened{Slot: "token", Opened: true},
-		ModelCallLimit{Limit: 3},
+		ModelCallLimit{Limit: 3}, ModelGatewayCeiling{Of: "run"},
 		CloneLoginGone{Refused: "the id is in use"},
 		KeyQuestion{Ts: 1764633600000000, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"},
 		KeyUse{Ts: 1764633600000000, Slot: "github", Host: "api.github.com"},

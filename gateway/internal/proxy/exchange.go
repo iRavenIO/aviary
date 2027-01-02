@@ -274,6 +274,7 @@ func (ex *exchange) forward() bool {
 		req.ContentLength = int64(len(ex.folded.body))
 		req.BodyDeclared = true
 	}
+	ex.nameRun()
 	up := &countReader{r: req.Body}
 	req.Body = up
 
@@ -333,6 +334,7 @@ func (ex *exchange) forward() bool {
 		return false
 	}
 	ex.rec.Status = resp.StatusCode
+	ex.ceilingReached(resp)
 	ex.foldAnswered(resp.StatusCode)
 	if ex.tap != nil {
 		ex.tap.response(resp)
@@ -432,7 +434,7 @@ func (ex *exchange) checkModelRequest(coding string) bool {
 	}
 	// Endpoints other than the schema's are denied on the model
 	// API host.
-	if sc.Method != req.Method || sc.Path != req.Path {
+	if _, path := d.ModelGateway.Call("", req.Path); sc.Method != req.Method || sc.Path != path {
 		ex.block(http.StatusForbidden, "Aviary blocked this model API request: the endpoint has no request schema.\n",
 			"model API check: endpoint has no request schema")
 		return false

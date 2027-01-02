@@ -142,26 +142,28 @@ type (
 	SetRules        = wire.SetRules
 	Stop            = wire.Stop
 
-	Connection        = wire.Connection
-	Exchange          = wire.Exchange
-	DropCounters      = wire.DropCounters
-	CloneLoginGone    = wire.CloneLoginGone
-	RulesSet          = wire.RulesSet
-	MakeSealingKey    = wire.MakeSealingKey
-	SealedSecret      = wire.SealedSecret
-	SealingKey        = wire.SealingKey
-	LineConfig        = wire.LineConfig
-	LineKey           = wire.LineKey
-	LineState         = wire.LineState
-	SecretOpened      = wire.SecretOpened
-	ModelCallLimit    = wire.ModelCallLimit
-	Alert             = wire.Alert
-	Event             = wire.Event
-	Capture           = wire.Capture
-	CACertificate     = wire.CACertificate
-	SSHStream         = wire.SSHStream
-	SSHSession        = wire.SSHSession
-	BrowserCookieSeen = wire.BrowserCookieSeen
+	Connection          = wire.Connection
+	Exchange            = wire.Exchange
+	DropCounters        = wire.DropCounters
+	CloneLoginGone      = wire.CloneLoginGone
+	RulesSet            = wire.RulesSet
+	MakeSealingKey      = wire.MakeSealingKey
+	SealedSecret        = wire.SealedSecret
+	SealingKey          = wire.SealingKey
+	LineConfig          = wire.LineConfig
+	LineKey             = wire.LineKey
+	LineState           = wire.LineState
+	SecretOpened        = wire.SecretOpened
+	ModelCallLimit      = wire.ModelCallLimit
+	ModelGatewayCeiling = wire.ModelGatewayCeiling
+	ModelGateway        = wire.ModelGateway
+	Alert               = wire.Alert
+	Event               = wire.Event
+	Capture             = wire.Capture
+	CACertificate       = wire.CACertificate
+	SSHStream           = wire.SSHStream
+	SSHSession          = wire.SSHSession
+	BrowserCookieSeen   = wire.BrowserCookieSeen
 )
 
 // Network modes, and the numbers of a BlockRanges.

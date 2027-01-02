@@ -205,6 +205,37 @@ type Rule struct {
 	WebSocket bool
 	// Schema is a request schema the body must match, or empty.
 	Schema string
+	// ModelGateway says that Host is a model gateway in the place of a provider, or nil.
+	ModelGateway *ModelGateway
+}
+
+// ModelGateway is a server that takes the calls of a provider's API and holds the keys and the ceilings of cost.
+type ModelGateway struct {
+	// For is the provider's host, and Base stands before its paths.
+	For, Base string
+	// Run is the run that the calls count for, and Ceiling what it may cost, in the unit of the gateway. 0 is none.
+	Run     string
+	Ceiling int64
+}
+
+// GatewayOf gives a copy of g, or nil when it is empty.
+func GatewayOf(g ModelGateway) *ModelGateway {
+	if g == (ModelGateway{}) {
+		return nil
+	}
+	return &g
+}
+
+// Call gives the host and the path that the provider itself would have got.
+func (g *ModelGateway) Call(host, path string) (string, string) {
+	if g == nil {
+		return host, path
+	}
+	rest, ok := strings.CutPrefix(path, g.Base)
+	if !ok || !strings.HasPrefix(rest, "/") {
+		return host, path
+	}
+	return g.For, rest
 }
 
 // Policy is everything Decide needs besides the request.
@@ -341,8 +372,9 @@ type Decision struct {
 	// RuleID is the id of the matching rule, or empty.
 	RuleID string
 	// Credential and Schema come from the matching rule.
-	Credential string
-	Schema     string
+	Credential   string
+	Schema       string
+	ModelGateway *ModelGateway
 	// MaxRequestBytes is the body limit to enforce while streaming, or
 	// NoLimit.
 	MaxRequestBytes int64
@@ -500,7 +532,7 @@ func decideRules(p Policy, mode Mode, host string, req Request, defaultPort int,
 		case matchYes:
 			return Decision{
 				Allowed: true, Reason: ReasonRuleMatched, RuleID: r.ID,
-				Credential: r.Credential, Schema: r.Schema, MaxRequestBytes: limit,
+				Credential: r.Credential, Schema: r.Schema, ModelGateway: r.ModelGateway, MaxRequestBytes: limit,
 				Host: host, Path: path,
 			}
 		case matchCleartext:
