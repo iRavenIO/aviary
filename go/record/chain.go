@@ -10,6 +10,25 @@ import (
 // heartbeatLimit is the least time, in microseconds, that may pass between two markers.
 const heartbeatLimit = 150_000_000
 
+// Beginning says where the records of a run begin whose first ones are gone, because the time to keep them was over. It
+// has to come from somewhere that the caller trusts: what somebody took away at the front shows nowhere else.
+type Beginning struct {
+	// Seq is the one of the first record that is given. Up to 1 the run is whole.
+	Seq int64
+	// PrevHash is the hash of the record before it, which the first record must name.
+	PrevHash Hash
+	// HeartbeatSeconds is the interval that the start marker named, or 0 when nobody knows it: then the least one counts.
+	HeartbeatSeconds int64
+}
+
+// from is the seq of the first record that must be there.
+func (b *Beginning) from() int64 {
+	if b == nil {
+		return 1
+	}
+	return max(1, b.Seq)
+}
+
 // Options says what the records are held against.
 type Options struct {
 	// RunID is the run that every record must name.
@@ -27,6 +46,8 @@ type Options struct {
 	// Heads are the places in the run whose hash the Result gives, because a seal or an entry of the
 	// installation log names them.
 	Heads []int64
+	// Begin is for a run whose first records are gone, and nil for a whole one.
+	Begin *Beginning
 }
 
 // Stored is one record as it is stored.
@@ -100,6 +121,14 @@ func NewChain(options Options) *Chain {
 	for _, seq := range options.Heads {
 		c.wanted[seq] = true
 	}
+	if from := options.Begin.from(); from > 1 {
+		// Only a run with a chain can name the hash before its first record, so this one is never legacy.
+		c.highest, c.markers.cut, c.chained = from-1, true, true
+		if !options.Begin.PrevHash.IsZero() {
+			c.previous = options.Begin.PrevHash.String()
+		}
+		c.markers.interval(options.Begin.HeartbeatSeconds)
+	}
 	return c
 }
 
@@ -120,7 +149,7 @@ func (c *Chain) place(seq int64, hash Hash) {
 // either way. The bytes are not kept.
 func (c *Chain) Add(stored Stored) (Record, error) {
 	c.result.Records++
-	position := int64(c.result.Records)
+	position := c.options.Begin.from() + int64(c.result.Records) - 1
 	if c.options.Database && stored.Bytes == nil {
 		c.chained = c.chained || stored.Hash != "" || stored.Link != ""
 		c.fault(FaultHash, position, "the record has no canonical bytes")
@@ -299,6 +328,8 @@ type markers struct {
 	started, ended, running bool
 	// limit in microseconds, from the interval of the last start marker.
 	limit int64
+	// cut: the first records are gone, and the start marker with them.
+	cut bool
 	// last is the marker from which the time counts, or nil: before the first one, after an end
 	// marker, and while the Mac sleeps.
 	last *mark
@@ -306,7 +337,16 @@ type markers struct {
 
 type mark struct{ seq, ts int64 }
 
+func (m *markers) interval(seconds int64) {
+	if seconds >= minHeartbeat && seconds <= maxHeartbeat {
+		m.limit = max(heartbeatLimit, seconds*2_500_000)
+	}
+}
+
 func (m *markers) add(record Record, seq int64, result *Result) {
+	if ts, ok := record.Get("ts").Whole(); ok && m.cut && result.Records == 1 {
+		m.last = &mark{seq: seq, ts: ts} // of a run that was cut the time counts from the first record
+	}
 	if !record.fromHost() {
 		return
 	}
@@ -342,7 +382,7 @@ func (m *markers) add(record Record, seq int64, result *Result) {
 		m.limit = heartbeatLimit
 		if beat := record.Attr("heartbeatSeconds"); validHeartbeat(beat) {
 			seconds, _ := beat.Whole()
-			m.limit = max(heartbeatLimit, seconds*2_500_000)
+			m.interval(seconds)
 		}
 	case "heartbeat":
 		m.running = true
@@ -357,7 +397,7 @@ func (m *markers) add(record Record, seq int64, result *Result) {
 
 func (m *markers) end(first, last, liveAt int64) Faults {
 	faults := slices.Clone(m.faults)
-	if m.running && !m.started {
+	if m.running && !m.started && !m.cut {
 		faults.Add(FaultNoStart, AtSeq(first), "no start marker")
 	}
 	if liveAt <= 0 {

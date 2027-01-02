@@ -59,7 +59,7 @@ Run "run_01HZ0000000000000000000000": FAILED
 | Exit status | Means |
 |---|---|
 | 0 | No fault, and the keys are the ones you named, if you named any. A deletion that a seal proves is here too |
-| 65 | No fault, but the run is gone and nothing proves that it was deleted (`deleted, not proven`) |
+| 65 | No fault, but the run is gone and nothing proves that it was deleted (`deleted, not proven`), or only the file says where the run begins |
 | 70 | A fault, other keys, or the file cannot be read or is no export file |
 | 64 | A wrong command line |
 
@@ -69,6 +69,9 @@ after a fault's place explain it to a person and can change.
 
 For the log of a service the first and the last line begin with `Stream of a service` in place of `Run`. A note says how many
 records are relayed, which are the word of another system. The program on a Mac does not know this schema and finds a fault.
+
+A file whose header says that the first records of the run are gone is checked from there on. A note says from which record,
+the last line says `only from record N on`, and the status is 65: only the file says so.
 
 ## Depends on / used by
 

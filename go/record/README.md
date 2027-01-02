@@ -28,7 +28,7 @@ keys of his own. A verdict says something about a sender only when the key ids c
 | `signed.go` | `Sign` and `Open`, with the closed list of prefixes | 8, 12.1 |
 | `seal.go` | `Seal` | 8 |
 | `install.go` | `InstallEntry`, and the check of the installation log | 9, 11 |
-| `verify.go` | `Log.Verify`: the whole verdict | 11 |
+| `verify.go` | `Log.Verify`: the whole verdict. `Log.Begin` is for a run whose first records are gone; `Verdict.From` says it | 11 |
 | `export.go` | `ReadExport`, `Export.Trusted`, `Export.TrustedService`, `Export.Verify`, `ExportContent.Write` | 10 |
 | `envelope.go` | `Envelope`: what a keeper of logs is sent beside a body | 12 |
 | `store.go` | `Store`: what a log is kept in, as the writer sees it | |

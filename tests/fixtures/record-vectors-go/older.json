@@ -338,6 +338,109 @@
       "sealed_through": 3,
       "warnings": [],
       "what": "an origin that no version knows"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "seq",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "no-start",
+          "seq": 3
+        }
+      ],
+      "file": "begins-later.jsonl",
+      "losses": {},
+      "name": "begins-later",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 5,
+      "warnings": [],
+      "what": "the first two records are gone, and the header says so"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "seq",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "no-start",
+          "seq": 3
+        }
+      ],
+      "file": "begins-after-another-record.jsonl",
+      "losses": {},
+      "name": "begins-after-another-record",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 5,
+      "warnings": [],
+      "what": "the header names another hash before the first record"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "seq",
+          "seq": 4
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 4
+        }
+      ],
+      "file": "begins-later-than-it-says.jsonl",
+      "losses": {},
+      "name": "begins-later-than-it-says",
+      "policy": "hybrid",
+      "records": 2,
+      "sealed_through": 5,
+      "warnings": [],
+      "what": "one record more is gone than the header says"
+    },
+    {
+      "faults": [
+        {
+          "count": 1,
+          "kind": "seq",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "link",
+          "seq": 3
+        },
+        {
+          "count": 1,
+          "kind": "no-start",
+          "seq": 3
+        }
+      ],
+      "file": "begins-later-unsaid.jsonl",
+      "losses": {},
+      "name": "begins-later-unsaid",
+      "policy": "hybrid",
+      "records": 3,
+      "sealed_through": 5,
+      "warnings": [],
+      "what": "the first two records are gone, and the header does not say so"
     }
   ]
 }

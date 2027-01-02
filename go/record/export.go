@@ -8,6 +8,7 @@ import (
 	"io"
 	"iter"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -41,6 +42,8 @@ type Export struct {
 	// the digest of the key, or whose algorithm is not known, is left out. [Verdict.SignedBy] says which of
 	// them signed.
 	KeyIDs []string
+	// Begin is where the records begin when the header says that the first ones are gone, or nil. It is a claim as well.
+	Begin *Beginning
 
 	keys    Keys
 	records []byte
@@ -72,6 +75,9 @@ func ReadExport(data []byte) (*Export, error) {
 		return nil, notAnExport("the first line is not an export header")
 	}
 	out := &Export{RunID: run, DeviceID: device, Schema: Schema, Claims: claimsIn(header), keys: Keys{}, records: rest}
+	if out.Begin, err = beginIn(header.Get("begins")); err != nil {
+		return nil, err
+	}
 	for range count {
 		var ok bool
 		if _, rest, ok = nextLine(rest); !ok {
@@ -94,6 +100,20 @@ func ReadExport(data []byte) (*Export, error) {
 		}
 		rest = after
 	}
+}
+
+func beginIn(value Value) (*Beginning, error) {
+	if value.kind == Absent {
+		return nil, nil
+	}
+	seq, numbered := value.Get("seq").Whole()
+	text, named := value.Get("prev_hash").Text()
+	hash, right := ParseHash(text)
+	beat, given := value.Get("heartbeat_seconds").Whole()
+	if !numbered || seq < 2 || !named || !right || !given && value.Get("heartbeat_seconds").kind != Absent {
+		return nil, notAnExport("the header does not say where the records begin")
+	}
+	return &Beginning{Seq: seq, PrevHash: hash, HeartbeatSeconds: beat}, nil
 }
 
 // line reads a line after the records.
@@ -152,7 +172,7 @@ func entryOf(line Value) (InstallEntry, bool) {
 // says nothing about the sender: see [Export.Verify]. A file is always checked as an ended run.
 func (x *Export) Log(policy SealPolicy) Log {
 	return Log{RunID: x.RunID, Schema: x.Schema, DeviceID: x.DeviceID, Records: x.stored(), Seals: x.seals,
-		Install: x.install, Keys: x.keys, Policy: policy}
+		Install: x.install, Keys: x.keys, Policy: policy, Begin: x.Begin}
 }
 
 // Lines goes over the records as they stand in the file.
@@ -203,7 +223,8 @@ func (x *Export) KeysAre(ids ...string) bool {
 // somewhere else than the file. It is true when the file is about that run and has exactly these keys,
 // there is no fault, and a deletion is proven. A run whose deletion is proven is trusted and has no
 // records: look at Deleted. A file that names no sender in its header is not trusted, and neither is the log of a
-// service.
+// service. A file that says that its first records are gone is not trusted either: a caller who knows from somewhere else
+// where the run begins puts that into [Export.Log] and verifies it.
 func (x *Export) Trusted(policy SealPolicy, run string, keyIDs ...string) (Verdict, bool) {
 	return x.trusted(Schema, policy, run, keyIDs)
 }
@@ -216,7 +237,7 @@ func (x *Export) TrustedService(policy SealPolicy, stream string, keyIDs ...stri
 
 func (x *Export) trusted(schema string, policy SealPolicy, run string, keyIDs []string) (Verdict, bool) {
 	verdict := x.Verify(policy)
-	return verdict, x.Schema == schema && verdict.Passed() && !verdict.Unproven() &&
+	return verdict, x.Schema == schema && verdict.Passed() && verdict.From == 1 && !verdict.Unproven() &&
 		run != "" && x.RunID == run && x.DeviceID != "" && x.KeysAre(keyIDs...)
 }
 
@@ -257,6 +278,9 @@ type ExportContent struct {
 	// entries of the run is written.
 	Seals   [][]byte
 	Install []InstallEntry
+	// Begin is where the records begin when the first ones of the run are gone, or nil. The header says it, also in
+	// words.
+	Begin *Beginning
 	// Live: the run is live, so the records end where it is now.
 	Live bool
 	// VerifiedAt is the time of the check whose faults are Faults.
@@ -281,7 +305,7 @@ func (x ExportContent) Write(w io.Writer) error {
 	}
 	out := lineWriter{w: w}
 	out.value(header)
-	position := int64(0)
+	position := x.Begin.from() - 1
 	for stored := range x.records() {
 		position++
 		if carried(stored.Bytes) {
@@ -333,7 +357,7 @@ func (x ExportContent) header() (Value, error) {
 		if !x.Force {
 			return Value{}, fmt.Errorf("record: record %d has no bytes or a line feed in them; only force writes a marker", count)
 		}
-		damaged = append(damaged, WholeValue(count))
+		damaged = append(damaged, WholeValue(x.Begin.from()-1+count))
 	}
 	if count > 0 && !chained {
 		return Value{}, errors.New("record: the run was made before the log was chained; there is nothing to export")
@@ -351,8 +375,20 @@ func (x ExportContent) header() (Value, error) {
 	if len(damaged) > 0 {
 		members = append(members, Field("damaged_records", ArrayValue(damaged...)))
 	}
+	var warnings []string
 	if x.Live {
-		members = append(members, Field("warning", TextValue("the run was live at export; the records end where it was then")))
+		warnings = append(warnings, "the run was live at export; the records end where it was then")
+	}
+	if from := x.Begin.from(); from > 1 {
+		begins := []Member{Field("seq", WholeValue(from)), Field("prev_hash", TextValue(x.Begin.PrevHash.String()))}
+		if beat := x.Begin.HeartbeatSeconds; beat > 0 {
+			begins = append(begins, Field("heartbeat_seconds", WholeValue(beat)))
+		}
+		members = append(members, Field("begins", ObjectValue(begins...)))
+		warnings = append(warnings, fmt.Sprintf("this is not the whole run: the records before record %d are gone", from))
+	}
+	if len(warnings) > 0 {
+		members = append(members, Field("warning", TextValue(strings.Join(warnings, "; "))))
 	}
 	if len(x.Faults) > 0 {
 		faults := make([]Value, len(x.Faults))

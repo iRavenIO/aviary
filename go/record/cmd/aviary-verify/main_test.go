@@ -79,7 +79,19 @@ func TestWhatIsNotChecked(t *testing.T) {
 	}
 }
 
-// The file is written by somebody else. It must not reach the terminal of the person who checks it.
+func TestAFileThatBeginsLaterIsNoWholeRun(t *testing.T) {
+	status, out, _ := call(t, maxFile, "--file", vectors+"../record-vectors-go/begins-later.jsonl")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if status != exitUnproven || !strings.Contains(out, "not the whole run. It was checked from record 3 on") ||
+		!strings.Contains(lines[len(lines)-1], ": only from record 3 on (") {
+		t.Errorf("%d %s", status, out)
+	}
+	status, out, _ = call(t, maxFile, "--file", vectors+"../record-vectors-go/begins-later-unsaid.jsonl")
+	if status != exitFailed || strings.Contains(out, "whole run") {
+		t.Errorf("%d %s", status, out)
+	}
+}
+
 func TestTheLogOfAService(t *testing.T) {
 	status, out, _ := call(t, maxFile, "--file", vectors+"../record-vectors-go/relayed.jsonl")
 	lines := strings.Split(strings.TrimSpace(out), "\n")

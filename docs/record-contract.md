@@ -10,8 +10,8 @@ What the events mean to a reader (turns, tool calls, tokens) is in
 ([adr/0010-local-log-record-format.md](adr/0010-local-log-record-format.md)). Where this file and another document
 differ, this file holds; section 14 lists the differences.
 
-**Version 1.1** (January 2027). New since 1.0: a record of a service (section 4.6) the origin `runtime` (section 4.1),
-and the entry `results-removed` (section 9).
+**Version 1.1** (January 2027). New since 1.0: a record of a service (section 4.6), the origin `runtime` (section 4.1),
+the entry `results-removed` (section 9), and a file of a run whose first records are gone (sections 10 and 11).
 Every log of 1.0 keeps its bytes and its answer.
 
 **Status.** The Mac follows all of this file, except what is marked **cluster only**: those records are
@@ -967,7 +967,7 @@ See `Export:51-146`. One file, one run, JSON Lines: UTF-8, each line ends with o
 
 | Line | Members |
 |---|---|
-| Header | `schema` = `aviary-export/v1`, `device_id`, `run_id`, `records` (count), `live`, `verified_at` (ISO 8601), `key_ids`. When it applies: `damaged_records` (list of `seq`), `warning`, `faults` (list of `kind`, `detail`, `seq`, `install_id`) |
+| Header | `schema` = `aviary-export/v1`, `device_id`, `run_id`, `records` (count), `live`, `verified_at` (ISO 8601), `key_ids`. When it applies: `begins` (an object: `seq` from 2 on, `prev_hash`, and `heartbeat_seconds` when it is known), `damaged_records` (list of `seq`), `warning`, `faults` (list of `kind`, `detail`, `seq`, `install_id`) |
 | Key | `schema` = `aviary-key/v1`, `alg`, `key_id`, `public_key` (base64) |
 | Seal | `schema` = `aviary-seal/v1`, `bytes` (base64 of the canonical seal). The line has the same schema name as the seal in it, and is not the seal |
 | Installation entry | `schema` = `aviary-install/v1`, `id`, `kind`, `ts`, `body` (base64 of the stored body), `hash`, `prev_hash`, `run_id` when it has one |
@@ -984,6 +984,12 @@ See `Export:51-146`. One file, one run, JSON Lines: UTF-8, each line ends with o
 - An export holds no bodies, only their digests.
 - **The installation entries can be about other runs:** their ids, states, times and event counts, and
   the policy. Whoever gets the file sees them.
+
+**A run whose first records are gone.** Who keeps the logs of others may let the oldest records of a run
+end. The header of such a file has `begins`: the `seq` of the first record in it, and the hash of the record
+before that one. Its `warning` says in words that this is not the whole run. `begins` in any other form is a
+failure of step 2 below. Section 11 says how such a file is checked. The Mac writes no such file and does not
+know `begins`, so `aviary log verify` names the faults of a run with no beginning.
 
 **A record that holds `0x0A`.** Records need not be canonical, so the stored bytes could
 hold a line feed between two tokens and would become two lines. No writer makes this.
@@ -1129,7 +1135,7 @@ clock was honestly corrected. A clock that is set back gives nothing.
 |---|---|
 | 64 | The command line is wrong. Nothing was checked |
 | 70 | A fault, other keys than the ones that were named, a file that cannot be read or is no export, or an answer that could not be printed |
-| 65 | A file with no fault, and with a deletion that nothing proves (`unproven-deletion`) |
+| 65 | A file with no fault, and with a deletion that nothing proves (`unproven-deletion`), or with `begins`: only the file says that its first records ended, and somebody can have cut them off |
 | 0 | None of these. A deletion that a seal proves is here too |
 
 65 is neither good nor a fault. A check of the sender's own database ends with 0 and the warning instead:
@@ -1159,6 +1165,20 @@ A key id that is the digest of its key is no text of the file in this sense, and
 
 Not checked, and to be said when asked: stored bodies against their digests; the form of ids; whether
 `kind`, `origin`, `outcome` or `actor` make sense; whether times are true; canonical form of records.
+
+**A run whose first records are gone.** A caller can say where the records begin: with the `seq` of the first
+one, and the hash of the one before it. He has both from somewhere he trusts, or from the header of the file,
+and then they are only a claim of the file.
+
+- The first record must have that `seq` (else `seq`) and must name that hash (else `link`).
+- A missing start marker is no fault. The time between two markers counts from the first record that is there,
+  with the limit for the interval that is given beside the beginning, or with the least one.
+- A seal, a `run-head` or a `tombstone` that names a record before the beginning is passed over: that record is
+  not there to be hashed. One that names the record just before the first must have the given hash.
+- Step 9 counts the records before the beginning as well.
+- The verdict says from which record the run was checked, and a program says so in words. Such a run is never
+  shown as a whole one, and a program that trusts a file without a person does not trust this one.
+- With no such word from the caller nothing changes: `link`, `seq` and `no-start`, as for a run that somebody cut.
 
 **An older verifier and a newer log.** New optional members, new attributes and new values pass. An
 unknown `schema` fails and is named. An unknown line in an export makes it "not an export file". An
@@ -1591,3 +1611,6 @@ such a record. `older.json` has the answers of a verifier of 1.0, and the Swift 
 | A runtime reports | No fault | No fault |
 | A runtime writes the end marker; the start marker; a loss | `not-ended`; `no-start`; `columns`, and no loss is counted | The same |
 | An origin that no version knows | No fault; a writer refuses it | No fault |
+| A run from record 3 on, and the header says so | No fault; checked from record 3 | `link`, `seq`, `no-start` |
+| The same with another hash; with one record less than it says | `link`; `seq`, `link` | The same as above |
+| The same, and the header does not say so | `seq`, `link`, `no-start` | The same |

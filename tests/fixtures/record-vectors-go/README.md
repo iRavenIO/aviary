@@ -1,8 +1,8 @@
 # record-vectors-go
 
 Logs with a known answer that the Go code writes, because no Swift code writes such records: the log of a service
-(`odin-event/v1`), and the log of a run in which a runtime reports of itself. The rules are in
-[the record contract](../../../docs/record-contract.md), sections 4.1 and 4.6; its section 16.10 is the list of the files.
+(`odin-event/v1`), the log of a run in which a runtime reports of itself, and a run whose first records are gone. The rules are in
+[the record contract](../../../docs/record-contract.md), sections 4.1, 4.6, 10 and 11; its section 16.10 is the list of the files.
 
 ## What is here
 
@@ -12,6 +12,7 @@ Logs with a known answer that the Go code writes, because no Swift code writes s
 | `older.json` | The same files with the answer of a verifier that knows only the schema of a run, such as the one on the Mac |
 | `service.jsonl`, `relayed.jsonl` | Two good logs of a service |
 | `runtime.jsonl`, `another-origin.jsonl` | Two good logs of a run |
+| `begins-later.jsonl` | A good rest of a run: its first two records are gone, and the header says so. A case has `from` then |
 | The other `.jsonl` files | Logs with a fault, or with a record that claims what it may not |
 
 A case has the form that [`record-vectors/`](../record-vectors/README.md) explains.

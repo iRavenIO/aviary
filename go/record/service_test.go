@@ -72,6 +72,8 @@ type goVector struct {
 	sealed int64
 	// change is done after the seal.
 	change func([][]byte) [][]byte
+	// begin is what the header says of the beginning.
+	begin *Beginning
 }
 
 func goVectorList(t testing.TB) []goVector {
@@ -117,6 +119,11 @@ func goVectorList(t testing.TB) []goVector {
 		return other(runtime, Field("kind", TextValue(kind)), Field("attrs", attrs))
 	}
 	stream := chained(signIn, refused, role, signIn)
+	long := chained(start, runtime, beat, runtime, end)
+	from := func(first int64) func([][]byte) [][]byte {
+		return func(all [][]byte) [][]byte { return all[first-1:] }
+	}
+	third := &Beginning{Seq: 3, PrevHash: HashOf(long[1]), HeartbeatSeconds: 60}
 	return []goVector{
 		{name: "service", what: "a service's log of its own acts", run: serviceStream, records: stream},
 		{name: "relayed", what: "two records were fetched from another system", run: serviceStream,
@@ -151,6 +158,14 @@ func goVectorList(t testing.TB) []goVector {
 			records: chained(start, claim("loss", ObjectValue(Field("what", TextValue("gateway")))), end)},
 		{name: "another-origin", what: "an origin that no version knows", run: testRun,
 			records: chained(start, other(runtime, Field("origin", TextValue("agent.another"))), end)},
+		{name: "begins-later", what: "the first two records are gone, and the header says so", run: testRun,
+			records: long, change: from(3), begin: third},
+		{name: "begins-after-another-record", what: "the header names another hash before the first record", run: testRun,
+			records: long, change: from(3), begin: &Beginning{Seq: 3, PrevHash: HashOf(long[0])}},
+		{name: "begins-later-than-it-says", what: "one record more is gone than the header says", run: testRun,
+			records: long, change: from(4), begin: third},
+		{name: "begins-later-unsaid", what: "the first two records are gone, and the header does not say so", run: testRun,
+			records: long, change: from(3)},
 	}
 }
 
@@ -171,7 +186,7 @@ func (v goVector) file(t testing.TB) []byte {
 		records = v.change(records)
 	}
 	var out bytes.Buffer
-	err = ExportContent{RunID: v.run, DeviceID: testDevice, Keys: keys.public, Seals: [][]byte{seal},
+	err = ExportContent{RunID: v.run, DeviceID: testDevice, Keys: keys.public, Seals: [][]byte{seal}, Begin: v.begin,
 		VerifiedAt: time.Unix(1766000200, 0), Records: func(yield func(Stored) bool) {
 			for _, record := range records {
 				if !yield(Stored{Bytes: record}) {
@@ -204,6 +219,9 @@ func (v goVector) caseOf(got Verdict, known bool) map[string]any {
 	}
 	if known {
 		out["relayed"] = got.Relayed
+		if got.From > 1 {
+			out["from"] = got.From
+		}
 	}
 	return out
 }
@@ -237,7 +255,7 @@ func TestVectorsOfThisModule(t *testing.T) {
 		}
 		cases = append(cases, v.caseOf(export.Verify(PolicyHybrid), true))
 		log := export.Log(PolicyHybrid)
-		log.Schema = Schema
+		log.Schema, log.Begin = Schema, nil
 		older = append(older, v.caseOf(log.Verify(), false))
 	}
 	for name, list := range map[string][]map[string]any{"cases.json": cases, "older.json": older} {
@@ -279,6 +297,8 @@ func TestAnswersOfTheServiceVectors(t *testing.T) {
 		"a-loss-is-none": {}, "run-event-in-a-service": {faults: "schema"}, "service-event-in-a-run": {faults: "schema"},
 		"runtime": {}, "runtime-says-it-ended": {faults: "not-ended"}, "runtime-says-it-started": {faults: "no-start"},
 		"runtime-says-a-loss": {faults: "columns"}, "another-origin": {},
+		"begins-later": {}, "begins-after-another-record": {faults: "link"},
+		"begins-later-than-it-says": {faults: "seq link"}, "begins-later-unsaid": {faults: "seq link no-start"},
 	}
 	keys := readKeys(t)[0]
 	ids := []string{keys.public[0].ID(), keys.public[1].ID()}
@@ -293,7 +313,7 @@ func TestAnswersOfTheServiceVectors(t *testing.T) {
 		if got := (answer{kindsOf(verdict.Faults), verdict.Relayed}); !listed || got != expected {
 			t.Errorf("%s: got %v, want %v", v.name, got, expected)
 		}
-		ok, service := expected.faults == "", v.run == serviceStream
+		ok, service := expected.faults == "" && v.begin == nil, v.run == serviceStream
 		if asRun != (ok && !service) || asService != (ok && service) {
 			t.Errorf("%s: trusted as a run %v, as a service %v", v.name, asRun, asService)
 		}
