@@ -148,6 +148,9 @@ func (r *Runs) live(ctx context.Context, run *v1alpha1.Run, ns string) (ctrl.Res
 		if err := r.trusted(ctx, run); err != nil {
 			return ctrl.Result{}, err
 		}
+		if before := run.Spec.StartBefore; before != nil && before.After(run.CreationTimestamp.Add(mostStartBefore)) {
+			return ctrl.Result{}, refuse("start_failed", "startBefore is at most 30 days after the creation.")
+		}
 	}
 	var c *choice
 	if run.Status.Image == nil {
@@ -557,7 +560,7 @@ func (r *Runs) startKeeper(ctx context.Context, run *v1alpha1.Run, ns, address s
 	if root && rootFor(run.Spec, run.Status.Level, mode) != "" {
 		return ctrl.Result{}, refuse("not_offered", "%s", rootFor(run.Spec, run.Status.Level, mode))
 	}
-	made, err := NewStart(r.Config, ns, run, Facts{Isolation: machine, Root: root, Address: address, Core: core, Walls: walls, Blocked: blocked, Exceptions: policy.GuardExceptions, Policy: policy.Policy,
+	made, err := NewStart(r.Config, ns, run, Facts{Prepared: r.Now().UTC(), Isolation: machine, Root: root, Address: address, Core: core, Walls: walls, Blocked: blocked, Exceptions: policy.GuardExceptions, Policy: policy.Policy,
 		Closed: closedOf(r.Config, blocked), Given: given}, policy.SharedNode)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -590,6 +593,7 @@ func (r *Runs) deletePod(ctx context.Context, pod *corev1.Pod) error {
 
 // end writes the end first and removes the namespace afterwards, so a crash in between loses nothing.
 func (r *Runs) end(ctx context.Context, run *v1alpha1.Run, p report) (ctrl.Result, error) {
+	p.doubtful(run, r.Now())
 	err := r.status(ctx, run, func(s *v1alpha1.RunStatus) {
 		p.write(s)
 		s.EndedAt = &metav1.Time{Time: r.Now()}

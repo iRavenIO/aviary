@@ -52,7 +52,7 @@ type Run struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// +required
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
 	Spec RunSpec `json:"spec"`
 	// +optional
 	Status RunStatus `json:"status,omitempty"`
@@ -159,6 +159,20 @@ type RunSpec struct {
 	// +optional
 	Resumes RunID `json:"resumes,omitempty"`
 
+	// StartBefore is a time after which the run must not start, at most 30 days after the creation. Who made the Run can
+	// then tell from its end whether its work may have run: see the failures start_expired and start_unknown. Without it a
+	// run also starts when the cluster was away for long.
+	//
+	// +optional
+	StartBefore *metav1.Time `json:"startBefore,omitempty"`
+	// StartOnce is a number of the caller's own, in any form. Of all Runs of one creator with the same one, only the first
+	// starts. The core keeps it for 30 days from the start, or from startBefore when that is later.
+	//
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[!-~]+$`
+	StartOnce string `json:"startOnce,omitempty"`
 	// Stop takes the run back before it begins. It is the one thing that changes after the creation, and only to true. The
 	// operator then ends the run as `stopped`, and the object stays for a day like any other, so a repeat of the request
 	// finds it. The admission part refuses it for a run that has begun: its keeper stops that one.
@@ -561,9 +575,12 @@ type RunEnd struct {
 }
 
 // RunFailure says why a run is `failed`.
+//
+// start_expired is the only one that promises that nothing of the run ran: its time to start was over, and the core had
+// never let it start and never will. start_unknown says of such a run that its work may have run.
 type RunFailure struct {
 	// +required
-	// +kubebuilder:validation:Enum=policy_refused;policy_conflict;not_offered;not_supplied;start_failed;machine_lost
+	// +kubebuilder:validation:Enum=policy_refused;policy_conflict;not_offered;not_supplied;start_failed;start_expired;start_unknown;machine_lost
 	Code string `json:"code"`
 	// +required
 	// +kubebuilder:validation:MaxLength=1024

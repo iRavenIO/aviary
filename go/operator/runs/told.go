@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
 	"github.com/iRavenIO/aviary/go/link"
@@ -80,6 +81,7 @@ type runFile struct {
 	OutputBytes int64          `json:"output_bytes"`
 	VolumeBytes int64          `json:"volume_bytes"`
 	MostMinutes int            `json:"most_minutes"`
+	PreparedAt  time.Time      `json:"prepared_at,omitzero"`
 }
 
 // described is a run in the form of the run API, as its object shows it. The limit in force and the log are not in it: only
@@ -167,7 +169,7 @@ func newRunFile(cfg Config, r *v1alpha1.Run, facts Facts) (runFile, error) {
 	}
 	out.SharedNode, out.Isolation, out.Root = facts.SharedNode, facts.Isolation, facts.Root
 	out.Folder, out.LogBytes, out.OutputBytes, out.MostMinutes = dataFolder+"/run", logBytes, outputBytes, mostMinutes
-	out.VolumeBytes = volumeBytes
+	out.VolumeBytes, out.PreparedAt = volumeBytes, facts.Prepared
 	return out, nil
 }
 
@@ -288,6 +290,8 @@ type Facts struct {
 	// Isolation is set for a run at the level vm, and Root when the ClusterPolicy grants it root.
 	Isolation *isolation
 	Root      bool
+	// Prepared is now, for the times of the start in the log. Zero for a later keeper, which starts nothing.
+	Prepared time.Time
 }
 
 // Start is what one try to start a keeper makes: the keeper's file with its key, the keys of the two pods that connect

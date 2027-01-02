@@ -1941,11 +1941,14 @@ components:
           then: { required: [failure] }
           else: { properties: { failure: false } }
     Failure:
+      description: |
+        `start_expired` and `start_unknown` are for a run whose request says until when, or how often, it may start.
+        `start_expired` promises that nothing of the run ran. `start_unknown` says that its work may have run.
       type: object
       required: [code, message]
       additionalProperties: false
       properties:
-        code: { type: string, enum: [policy_refused, policy_conflict, not_offered, not_supplied, start_failed, machine_lost] }
+        code: { type: string, enum: [policy_refused, policy_conflict, not_offered, not_supplied, start_failed, start_expired, start_unknown, machine_lost] }
         message: { type: string }
         details: { type: object }
 

@@ -41,9 +41,9 @@ After the end the other pods go, then the namespace, and the `Run` after 24 hour
 - The id of a run is made from the creation time of the `Run` and a hash of its uid. So a `Run` that lost its status gets its
   old id. When a keeper reaches the core, the core refuses it, no program starts, and the end says that the work may have run
   before. A `Run` made anew has another uid and starts. Still open: a run that began before this change, a copy that gives
-  the `Run` a new uid, and a core that was put back too. Also open: a `Run` that ends before the core was asked (the cluster
-  is full, its nodes are still being checked, it was told to stop, the core cannot be reached) does not say that the work
-  may have run (issue 33).
+  the `Run` a new uid, and a core that was put back too.
+- **May the same work be given to another `Run`?** Only the failure `start_expired` says yes: see
+  [below](#a-run-that-must-not-start-twice).
 - A keeper is over when its container `keeper` ended, also when a helper still runs. When it told no end and the machine
   did not run yet, the run ends as `not_started`.
 - **Later keepers.** Otherwise the next keeper starts, with the next number, a new key for the core and the same key for the
@@ -68,6 +68,59 @@ After the end the other pods go, then the namespace, and the `Run` after 24 hour
   itself removes the pods first, so the operator removes the namespace after the five minutes. A namespace that is on its
   way out for longer than that does not hold the `Run`, but the `Run` has `NamespaceRemoved: False` with its name.
 - When the machine is gone, the keeper has two minutes from that moment to report.
+
+
+## A run that must not start twice
+
+A cluster's database can go back, for example to a copy, and then a `Run` looks as if its work had never begun. The core has a
+database of its own and refuses the second start. Two members of the `Run` make that more exact:
+
+| Member | What it does |
+|---|---|
+| `spec.startBefore` | After this time the run does not start. At most 30 days after the creation |
+| `spec.startOnce` | A number of your own. Of all your `Run`s with the same number only the first starts, also when one was made anew |
+
+Such a run ends as `not_started`, and `status.failure.code` says what you can rely on:
+
+| Code | Meaning |
+|---|---|
+| `start_expired` | The time was over, and the core had never let the run start and never will. Nothing ran. The work may be given to another `Run` |
+| `start_unknown` | The work may have run: the core has seen a start of this run or of its number, or nobody could ask the core in time |
+| any other | Why it did not start. It promises nothing about an earlier start |
+
+The operator does not decide this: also after the time it starts a keeper, which asks the core, and no program.
+
+What stays open: when the cluster **and** the core went back to before the start, and the core does not notice it, nobody can know.
+The core notices it by its [mark](../../core/README.md), which is not on its volume.
+## Why the probe is a pod of its own
+
+The probe shows that the cluster's rule around the machine holds, for as long as the run lives. It can be a part of no other pod:
+
+- **Not of the machine's pod.** All containers of a pod have one network. Inside it the guest program has its own filter in the
+  way, so what does not pass there says nothing about the cluster's rule. And the program could reach the probe and its key.
+- **Not of the keeper's pod.** The keeper is allowed to go out, by another rule, and below the level `vm` it stands on another
+  node. Each node enforces a rule by itself.
+- **Not of one pod for all runs of a node.** The rule belongs to the namespace of one run. The probe has to stand in that
+  namespace, with the label of the machine, to be held by it.
+
+It asks for 5 thousandths of a processor and 16 MiB.
+
+## How long a start takes
+
+The keeper writes one record after the program started: kind `system`, note `stages`, with the time of each stage in
+milliseconds. Each goes from the end of the one before, so together (`ms`) they are the whole time from the creation of the `Run`.
+
+| Stage | It ends when |
+|---|---|
+| `namespace` | The operator has made the namespace, its rules and all that the keeper needs |
+| `gateway` | The keeper's pod runs and its three helpers are there |
+| `machine` | The pod of the program runs, and its guest program has answered |
+| `proof` | The machine has its network, and the walls are proven |
+| `files` | The machine has the files and every other input. Waiting for a client is in here |
+| `program` | The program runs |
+
+Two clocks are in it: the operator's for the first stage, and that of the keeper's node for all others. The creation time
+has whole seconds, so the first stage can be up to a second too long.
 
 ## What the pods get
 

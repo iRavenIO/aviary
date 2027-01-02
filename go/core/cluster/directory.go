@@ -83,6 +83,9 @@ type Run struct {
 	// Request is the digest of the request that created the run, or empty.
 	Request string
 	Created time.Time
+	// StartBefore and StartOnce are the words of the request about its start, or empty.
+	StartBefore time.Time
+	StartOnce   string
 	// Shown is the run in the form of the run API, as the operator describes it. Empty: it does not.
 	Shown []byte
 	// KeeperWholeEnd says that the end in Shown is the word of the run's keeper, and that the keeper said its log is whole.
@@ -214,7 +217,8 @@ func (d *Directory) Origin(ctx context.Context, run string) (core.Origin, error)
 	case found.Created.Before(since):
 		return core.Origin{}, &intake.Fault{Code: intake.CodeRefused, Message: "the run was made before the place was trusted, or nobody says when"}
 	}
-	return core.Origin{Creator: found.Creator, Created: found.Created, Request: found.Request}, nil
+	return core.Origin{Creator: found.Creator, Created: found.Created, Request: found.Request,
+		StartBefore: found.StartBefore, StartOnce: found.StartOnce}, nil
 }
 
 // Listing is all runs whose object is there.
@@ -342,14 +346,17 @@ func (d *Directory) tell(what, detail string) {
 }
 
 type runFile struct {
-	ID        string          `json:"id"`
-	UID       string          `json:"uid"`
-	CreatedBy string          `json:"created_by"`
-	CreatedAt time.Time       `json:"created_at"`
-	Request   string          `json:"request_digest"`
-	Keeper    int64           `json:"keeper"`
-	Run       json.RawMessage `json:"run"`
-	KeeperKey string          `json:"keeper_key"`
+	ID        string    `json:"id"`
+	UID       string    `json:"uid"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	Request   string    `json:"request_digest"`
+	// StartBefore and StartOnce are not there when the request does not name them.
+	StartBefore time.Time       `json:"start_before"`
+	StartOnce   string          `json:"start_once"`
+	Keeper      int64           `json:"keeper"`
+	Run         json.RawMessage `json:"run"`
+	KeeperKey   string          `json:"keeper_key"`
 	// KeeperAddress is where the keeper takes the live calls: host:port.
 	KeeperAddress string `json:"keeper_address"`
 	KeeperEnd     *struct {
@@ -449,6 +456,7 @@ func pictureOf(raw Raw) (*picture, []string) {
 			continue
 		}
 		run := Run{ID: f.ID, Creator: f.CreatedBy, Created: f.CreatedAt, Shown: f.Run,
+			StartBefore: f.StartBefore, StartOnce: f.StartOnce,
 			KeeperWholeEnd: f.KeeperEnd != nil && f.KeeperEnd.LogWhole}
 		if runkey.IsDigest(f.Request) {
 			run.Request = f.Request

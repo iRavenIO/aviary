@@ -91,10 +91,12 @@ const (
 // Limits in time.
 const (
 	preparingLimit = 10 * time.Minute
-	machineGrace   = 2 * time.Minute
-	keptAfterEnd   = 24 * time.Hour
-	refreshEvery   = 5 * time.Minute
-	lookAgain      = 5 * time.Second
+	// mostStartBefore is how long after its creation a run may still start, when its request says something about that.
+	mostStartBefore = 30 * 24 * time.Hour
+	machineGrace    = 2 * time.Minute
+	keptAfterEnd    = 24 * time.Hour
+	refreshEvery    = 5 * time.Minute
+	lookAgain       = 5 * time.Second
 	// stuckLimit is how long a pod or a namespace may be on its way out, after its own time to end, before
 	// its node counts as dead.
 	stuckLimit = 5 * time.Minute

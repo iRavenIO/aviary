@@ -132,9 +132,14 @@ type storeKeys struct {
 	wrap crypt.Key
 	// mark is for the MAC of the mark outside the volume.
 	mark []byte
+	// starts is for the MAC under which the number of a start is kept.
+	starts []byte
 }
 
-const markKeyText = "aviary-core-mark/v1 mac"
+const (
+	markKeyText   = "aviary-core-mark/v1 mac"
+	startsKeyText = "aviary-core-starts/v1 mac"
+)
 
 func storeKeysOf(key StoreKey) (out storeKeys, err error) {
 	if key == nil {
@@ -148,6 +153,9 @@ func storeKeysOf(key StoreKey) (out storeKeys, err error) {
 	if out.wrap, err = crypt.OpenKey(raw); err != nil {
 		return out, err
 	}
-	out.mark, err = hkdf.Key(sha512.New384, raw, nil, markKeyText, sha512.Size384)
+	if out.mark, err = hkdf.Key(sha512.New384, raw, nil, markKeyText, sha512.Size384); err != nil {
+		return out, err
+	}
+	out.starts, err = hkdf.Key(sha512.New384, raw, nil, startsKeyText, sha512.Size384)
 	return out, err
 }

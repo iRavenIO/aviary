@@ -48,7 +48,7 @@ func TestARunFromEndToEnd(t *testing.T) {
 			t.Errorf("the closing counts %v", l.Attrs)
 		}
 	}
-	if got := strings.Join(order, " "); got != "start targets opened injector proxy netstack closed end" {
+	if got := strings.Join(order, " "); got != "start targets opened system injector proxy netstack closed end" {
 		t.Errorf("the log has the order %s", got)
 	}
 	if err := b.k.LogFault(); err != nil || string(b.core.files["result/result.json"]) != b.file("result.json") {

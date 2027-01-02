@@ -42,6 +42,8 @@ the statement of section 7 in [`runkey/`](runkey/README.md). The records themsel
 | `gap` | The batch begins behind `position` + 1 | Goes on at `position` + 1 |
 | `old-keeper` | A higher number took over | Cuts the run off and ends itself |
 | `other-spool` | Another spool spoke under this number | The same |
+| `start-expired` | The run asked for no start after a time that is over, and it never started. It never will | The same |
+| `start-unknown` | The run must not start, and its work may have run already | The same |
 | `restored` | The core lost what it had confirmed | The same. The run cannot go on |
 | `gone` | The run was deleted | The same |
 | `refused` | The item at `position` + 1 cannot be recorded | A fault of the keeper: cuts the run off |
@@ -62,6 +64,15 @@ First on each new start of the keeper and after each break.
 - `spool` is the name of the keeper's spool: 32 hex digits by chance, made with the spool and kept in it. The first
   hello of a number binds it to the spool. A keeper that lost its spool would count from 1 again, and new items
   would look like old ones; so a new spool needs a new number.
+- **The first hello of the first keeper is the start.** The keeper starts the program only after the answer. When the request
+  of the run has `start_before` or `start_once`, the core decides here, by its own clock, and has it on the disk before it
+  answers:
+  - The time `start_before` is over, and no keeper of the run ever had a yes: `start-expired`. That stays so for this run,
+    also when the clock goes back.
+  - A run of the same creator had the same `start_once` before: `start-unknown`, also after `start_before`. The core keeps a
+    number for 30 days from the start, or from `start_before` when that is later, also when the records of the run are
+    removed. It is kept as a MAC.
+  - The core lost something after the run was made, because its volume was restored or is empty: `start-unknown`.
 - `acknowledged` is the newest position that the core confirmed to this keeper. When the core has less, it lost
   confirmed records, and answers `restored`.
 
@@ -217,7 +228,7 @@ The core reads three things in its own namespace, and has no right on anything e
 
 | Object | What the core takes from it |
 |---|---|
-| ConfigMap `run-<uid>`, `run.json` | `run`, the run in the form `Run` of [`api/run/v1`](../../api/run/v1/README.md), at most 1 MiB, which the core shows and keeps; `id`, `created_by`, `created_at`, `request_digest`, `keeper`, `keeper_key`, `keeper_address` (`host:port` where the keeper takes live calls), `files` (`{"bytes", "digest"}` when the request declares an upload); for each entry of `access`: `name`, `public_key`, `role`, `created_by`, `created_at`, `expires_at` |
+| ConfigMap `run-<uid>`, `run.json` | `run`, the run in the form `Run` of [`api/run/v1`](../../api/run/v1/README.md), at most 1 MiB, which the core shows and keeps; `id`, `created_by`, `created_at`, `request_digest`, `start_before`, `start_once`, `keeper`, `keeper_key`, `keeper_address` (`host:port` where the keeper takes live calls), `files` (`{"bytes", "digest"}` when the request declares an upload); for each entry of `access`: `name`, `public_key`, `role`, `created_by`, `created_at`, `expires_at` |
 | ConfigMap `place` | `trusted_since` (RFC 3339) and `readers.json`, the names that may read every run |
 | `RunAccess` with `endedRun` | An access to a run whose object is gone |
 

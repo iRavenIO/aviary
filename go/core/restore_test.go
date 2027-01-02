@@ -161,7 +161,6 @@ func TestWhatARestoredCoreHasAndHasNot(t *testing.T) {
 		t.Error(err)
 	}
 	// And new runs begin.
-	const runC = "run_01HZ0000000000000000000002"
 	k := p.keeper(c, runC, 1, spool1)
 	k.send(start(), end("completed"))
 	if verdict := good(t, c, runC); !verdict.Passed() {

@@ -755,6 +755,7 @@
     },
     "Failure": {
      "additionalProperties": false,
+     "description": "`start_expired` and `start_unknown` are for a run whose request says until when, or how often, it may start.\n`start_expired` promises that nothing of the run ran. `start_unknown` says that its work may have run.\n",
      "properties": {
       "code": {
        "enum": [
@@ -763,6 +764,8 @@
         "not_offered",
         "not_supplied",
         "start_failed",
+        "start_expired",
+        "start_unknown",
         "machine_lost"
        ],
        "type": "string"
@@ -4508,5 +4511,5 @@
    }
   }
  },
- "source_sha384": "d08062972a49b85ebae8e23ce795c760981a1e8e500756b94f24f5afbd19ed0fb08068ec391235306290a017ed0bb8b8"
+ "source_sha384": "551252bcaa67174fd536f7a3f39729436966b6673c8dc1831471c491de1bafbb7ce214a66d80af6e848588419f9fbe0e"
 }

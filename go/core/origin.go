@@ -16,11 +16,21 @@ type Origin struct {
 	Created time.Time
 	// Request is the digest of the request that created the run, for the statement about its keys. Empty: none did.
 	Request string
+	// StartBefore and StartOnce are the two words of the request about its start: see [Core.Hello]. Empty: it has none.
+	StartBefore time.Time
+	StartOnce   string
 }
 
 func (o Origin) bytes() ([]byte, error) {
-	return record.ObjectValue(record.Field("creator", record.TextValue(o.Creator)),
-		record.Field("created", record.WholeValue(o.Created.UnixMicro())), record.Field("request", record.TextValue(o.Request))).Canonical()
+	fields := []record.Member{record.Field("creator", record.TextValue(o.Creator)),
+		record.Field("created", record.WholeValue(o.Created.UnixMicro())), record.Field("request", record.TextValue(o.Request))}
+	if !o.StartBefore.IsZero() {
+		fields = append(fields, record.Field("start_before", record.WholeValue(o.StartBefore.UnixMicro())))
+	}
+	if o.StartOnce != "" {
+		fields = append(fields, record.Field("start_once", record.TextValue(o.StartOnce)))
+	}
+	return record.ObjectValue(fields...).Canonical()
 }
 
 func originOf(text []byte) (Origin, error) {
@@ -34,7 +44,12 @@ func originOf(text []byte) (Origin, error) {
 	if !hasCreator || !hasCreated || !hasRequest {
 		return Origin{}, errDamaged
 	}
-	return Origin{Creator: creator, Created: time.UnixMicro(created).UTC(), Request: request}, nil
+	out := Origin{Creator: creator, Created: time.UnixMicro(created).UTC(), Request: request}
+	if before, there := value.Get("start_before").Whole(); there {
+		out.StartBefore = time.UnixMicro(before).UTC()
+	}
+	out.StartOnce, _ = value.Get("start_once").Text()
+	return out, nil
 }
 
 // origin asks the place about a run that is new here. It can take a while, so nobody holds c.mu for it.

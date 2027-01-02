@@ -235,13 +235,23 @@ func (c *Core) hello(ctx context.Context, from intake.Keeper, hello intake.Hello
 	if err := c.settle(ctx, row.id); err != nil {
 		return out, err
 	}
+	if late, err := c.late(row.id); err != nil {
+		return out, err
+	} else if late {
+		return out, errStartExpired
+	}
 	switch err := speaks(row, from, hello.Spool); {
 	case errors.Is(err, errHello):
 		if hello.Acknowledged > 0 {
 			// This core never confirmed anything to this number.
 			return out, errRestored
 		}
-		if err := c.takeOver(ctx, row, from.Number, hello.Spool); err != nil {
+		if row.spool == "" && from.Number == 1 {
+			err = c.mayBegin(row, hello.Spool)
+		} else {
+			err = c.takeOver(ctx, row, from.Number, hello.Spool)
+		}
+		if err != nil {
 			return out, err
 		}
 	case err != nil:

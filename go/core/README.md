@@ -25,6 +25,7 @@ happened; the core writes it, seals it and confirms it.
 | `expire.go` | How long results, states and uploads stay after the end of a run |
 | `space.go` | The quota of a run, the full disk, the reserve |
 | `turns.go` | One request with items of a run at a time, and the pace of the heartbeats |
+| `starts.go` | A run starts once: the number of its start, and the time until which it may begin |
 | `origin.go` | Who made a run and when, as the place outside says |
 | `marks.go`, `keys.go` | The mark and the keys, each behind an interface, with a form in files |
 | `runs.go` | For the program around it: quota, interrupt, delete |
