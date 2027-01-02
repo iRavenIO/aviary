@@ -14,6 +14,8 @@ What each version brings for a person who uses Aviary, newest first.
   `aviary-run create --resumes <run>` goes on with the conversation and the files of an ended run of yours.
   A run can sign a commit and sign in over SSH with a key that stays on your Mac (`--sign-with`): `aviary-run line` checks each
   request there and asks you.
+  Claude Code and Codex can also use the sign-in that they have on your Mac: it stays there, and `aviary-run line` makes the calls
+  to the model.
 
 ## 0.15.0
 

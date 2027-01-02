@@ -8,6 +8,7 @@ real run without a model, an account or a network connection.
 | Path | Content |
 |---|---|
 | `handler.go` | The fixed answers in the form of the Anthropic Messages API and the OpenAI Responses API |
+| `provider` | The stand-in as a program, for a client outside the gateway. It takes made-up sign-ins from a file |
 | `standin.go` | The server, its certificate, and the dial and resolver `av-injector` uses with it |
 | `standin_test.go` | Tests |
 
