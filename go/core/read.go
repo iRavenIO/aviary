@@ -107,6 +107,8 @@ type LogEnd struct {
 	Reason string
 	Exit   *int
 	Signal string
+	// Code and Message say why a run failed. Empty when it did not, and when an older keeper wrote the end.
+	Code, Message string
 }
 
 // endRecords is how far back from the head the two records are looked for: a keeper writes them last.
@@ -122,6 +124,7 @@ func logEnd(r record.Reader, run string, head int64) (*LogEnd, error) {
 			Kind  string
 			Attrs struct {
 				Marker, Reason, ID, Act, Step, Signal string
+				Failure, FailureText                  string
 				Exit                                  *int
 			}
 		}
@@ -131,6 +134,7 @@ func logEnd(r record.Reader, run string, head int64) (*LogEnd, error) {
 		switch a := said.Attrs; {
 		case said.Kind == "lifecycle" && a.Marker == "end":
 			out.Reason = strings.ReplaceAll(a.Reason, "-", "_")
+			out.Code, out.Message = a.Failure, a.FailureText
 		case said.Kind == "process" && a.ID == "main" && a.Act == "exec" && a.Step == "closed":
 			out.Exit, out.Signal = a.Exit, a.Signal
 		}

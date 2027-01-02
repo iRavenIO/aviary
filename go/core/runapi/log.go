@@ -349,6 +349,10 @@ func (c *call) getRun() error {
 		}
 		if out.State != run.Failed {
 			out.Failure = nil
+		} else if said := c.known.End; said != nil && said.Code != "" {
+			if out.Failure == nil || out.Failure.Message != said.Message {
+				out.Failure = &run.Failure{Code: run.Code(said.Code), Message: said.Message}
+			}
 		} else if out.Failure == nil {
 			out.Failure = &run.Failure{Code: "machine_lost", Message: "The run failed, and the place did not say why before it was gone."}
 		}

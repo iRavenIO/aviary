@@ -117,7 +117,7 @@ The items. Each becomes exactly one record, but for an `interrupt` without a los
 | `event` | `kind`, `origin`, `trust`, `outcome`, `summary`, `ts`; optional `end_ts`, `tool_use_id`, `actor`, `attrs`, `blobs`, `parent` |
 | `start` | `heartbeat` (seconds), `actor`; optional `policy` (`id`, `version`, `source`, `sha384`) or `no_policy` = `true` |
 | `heartbeat` | None. Sent at the interval of the start marker |
-| `end` | `state`; optional `reason`, `actor`, `summary`. `reason` is `exited`, `paused`, `stopped`, `time_limit`, `idle`, `keeper_lost`, `not_supplied`, `not_started` or `machine_lost`; another one is `malformed` |
+| `end` | `state`; optional `reason`, `actor`, `summary`. `reason` is `exited`, `paused`, `stopped`, `time_limit`, `idle`, `keeper_lost`, `not_supplied`, `not_started` or `machine_lost`; another one is `malformed`. With `failed` both or none of `failure`, a code of the run API, and `failure_text`, at most 2048 bytes |
 | `interrupt` | Optional `loss`. Closes a run whose end nobody saw: it gets no end marker |
 | `loss` | `loss` (`what`, `count`, `from`, `to`, `reason`). `to` = 0: until now |
 

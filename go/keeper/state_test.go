@@ -225,4 +225,7 @@ func TestARunThatCannotGoOn(t *testing.T) {
 	if f := b.run.Failure; b.run.State != run.Failed || f == nil || f.Code != run.NotOffered || !strings.Contains(f.Message, "no saved state of it for you") {
 		t.Errorf("%+v %+v", b.run, f)
 	}
+	if text := b.core.text(); !strings.Contains(text, `"failure":"not_offered"`) || !strings.Contains(text, "no saved state of it for you") {
+		t.Error("the log does not say why")
+	}
 }

@@ -616,6 +616,23 @@ func TestARunThatNeverBegan(t *testing.T) {
 	}
 }
 
+// The log says why a run failed, also when the place has no word or only a general one.
+func TestWhyARunFailed(t *testing.T) {
+	s := newStand(t)
+	k := s.keeper(runA)
+	k.send(intake.Item{Kind: intake.ItemEnd, End: record.End{State: "failed", Reason: "not_started", Failure: "not_offered", FailureText: "There is no saved state."}})
+	now := run.Time{Time: time.Now()}
+	c := s.client(use(runA))
+	for _, place := range []*run.Failure{nil, {Code: "not_offered", Message: "Something is not here."}} {
+		s.runs[runA] = cluster.Run{ID: runA, Shown: must(json.Marshal(run.Run{ID: runA, State: run.Running, StateSince: now, CreatedAt: now, Failure: place}))}
+		var got run.Run
+		if status, text, _ := c.call("GET", "/runs/"+runA, ""); status != 200 || json.Unmarshal(text, &got) != nil || got.State != run.Failed ||
+			got.Failure == nil || got.Failure.Code != "not_offered" || got.Failure.Message != "There is no saved state." {
+			t.Errorf("%d %s", status, text)
+		}
+	}
+}
+
 // A client that takes nothing, and one that goes away, hold nothing for long.
 func TestASlowClientAndABrokenOne(t *testing.T) {
 	s := newStand(t)

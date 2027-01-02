@@ -468,6 +468,8 @@ type End struct {
 	Actor *Actor
 	// Summary for a person. Empty: a text for the state.
 	Summary string
+	// Failure is the code of the run API for why it failed, and FailureText a sentence for a person. Both, or none.
+	Failure, FailureText string
 }
 
 // End writes the end marker and the entry run-head, and seals the run and the installation log, all in
@@ -488,6 +490,10 @@ func (w *Writer) end(ctx context.Context, run string, end End, more []Member) (W
 			return Written{}, ErrRunEnded
 		}
 		attrs := endAttrs(end.State, end.Reason)
+		if end.Failure != "" {
+			attrs = ObjectValue(append(slices.Clone(attrs.Members()),
+				Field("failure", TextValue(end.Failure)), Field("failureText", TextValue(end.FailureText)))...)
+		}
 		if more != nil {
 			attrs = ObjectValue(append(slices.Clone(attrs.Members()), more...)...)
 		}

@@ -224,6 +224,9 @@ func (c *standCore) records() []logged {
 			l.Attrs["marker"], a = "start", &i.Actor
 		case intake.ItemEnd:
 			l.Attrs["marker"], l.Attrs["state"], a = "end", i.End.State, i.End.Actor
+			if i.End.Failure != "" {
+				l.Attrs["failure"], l.Attrs["failureText"] = i.End.Failure, i.End.FailureText
+			}
 		case intake.ItemLoss:
 			l.Kind, l.Attrs["count"] = "loss", i.Loss.Count
 		}
