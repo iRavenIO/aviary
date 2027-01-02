@@ -11,10 +11,10 @@ public struct RemoteHelper: Sendable {
 
     /// `folder` is the only place where the helper reads and writes files: empty at the start and the daemon's alone.
     /// `relayPort` is the port of a relay on this Mac, when the person's place has one; no other port of this Mac
-    /// can be reached.
+    /// can be reached. `live` and `resources` are for a helper that holds the line of a run.
     public static func start(
         supervisor: HelperSupervisor, executable: String, profile: String, folder: String,
-        relayPort: UInt16? = nil
+        relayPort: UInt16? = nil, live: RemoteLaunch.Folder? = nil, resources: String? = nil
     ) async throws(AviaryError) -> RemoteHelper {
         let helper = try real(executable)
         let own = try real(folder)
@@ -23,6 +23,11 @@ public struct RemoteHelper: Sendable {
             "FOLDER": own,
         ]
         if let relayPort { parameters["RELAY"] = "localhost:\(relayPort)" }
+        if let live {
+            parameters["PROJECT"] = try real(live.project)
+            parameters["STATE"] = try real(live.state)
+        }
+        if let resources { parameters["RESOURCES"] = try real(resources) }
         var pair: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
             throw AviaryError(
@@ -35,6 +40,8 @@ public struct RemoteHelper: Sendable {
                 HelperSpec(
                     name: "av-remote", executable: helper,
                     arguments: ["--socket-fd", "3", "--folder", own],
+                    // It refuses a live copy of the home folder, so it has to know which one that is.
+                    environment: live == nil ? [:] : ["HOME": NSHomeDirectory()],
                     descriptors: [.owned(pair[1], as: 3)],
                     sandboxProfile: try real(profile), sandboxParameters: parameters))
         } catch {
