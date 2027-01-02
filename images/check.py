@@ -413,6 +413,8 @@ def dockerfile(text):
             stages[-1]["steps"].append((word, rest))
     runs = [rest for s in stages for word, rest in s["steps"] if word == "RUN"]
     names = {s["name"] for s in stages}
+    # COPY gives a folder that it makes the mode of the file, so the build makes those below /tree first.
+    made = {path.removeprefix("/tree") for run in runs for path in run.split() if path.startswith("/tree/")}
     used = {s["base"] for s in stages}
     for stage in stages:
         for word, rest in stage["steps"]:
@@ -451,6 +453,11 @@ def dockerfile(text):
             faults.append(f"version: {name} has no version label")
         if any(w == "COPY" and re.search(r"--chmod=[2-7]\d{3}\b", r) for w, r in steps):
             faults.append(f"setuid: {name} gets a file with a special bit")
+        for w, r in steps:
+            mode, to = re.search(r"--chmod=(\S+)", r), r.split()[-1]
+            folder = to if to.endswith("/") else to.rpartition("/")[0]
+            if w == "COPY" and mode and not int(mode[1], 8) & 1 and folder.rstrip("/") not in made:
+                faults.append(f"folder: {name} gets {folder}, which nobody can enter with the mode {mode[1]}")
     if "CGO_ENABLED=0" not in " ".join(rest for s in stages for w, rest in s["steps"] if w == "ENV"):
         faults.append("static: the build does not turn cgo off")
     return faults

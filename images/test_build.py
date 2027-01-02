@@ -263,7 +263,8 @@ class ServicesTests(unittest.TestCase):
                 ('org.opencontainers.image.version="$VERSION"', 'x="y"', "version"),
                 ("-X main.version=$VERSION", "", "version"),
                 ("CGO_ENABLED=0 ", "", "static"),
-                ("--chmod=0755 /out/keeper/", "--chmod=4755 /out/keeper/", "setuid")):
+                ("--chmod=0755 /out/keeper/", "--chmod=4755 /out/keeper/", "setuid"),
+                (" /tree/usr/local/share/aviary/agents", "", "folder")):
             found = self.faults(old, new)
             self.assertTrue(any(f.startswith(word) for f in found), (old, new, found))
 
