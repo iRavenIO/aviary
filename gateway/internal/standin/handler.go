@@ -6,6 +6,7 @@
 //	SPIKE-TEXT   one text answer
 //	SPIKE-TOOL   one shell command that changes files, then a text that quotes its result
 //	SPIKE-HOST   one shell command that asks for two hosts no rule allows, then the same
+//	SPIKE-ROOT   one shell command that tries to change the files of root that came with the agent, then the same
 //	SPIKE-SLEEP  one shell command that waits for 100 seconds, then the same
 //	SPIKE-ERROR  HTTP 401
 //
@@ -52,6 +53,10 @@ var tasks = []task{
 	{"SPIKE-HOST", "s=$(date +%s); aviary-request host " + AskedHost + " --reason task </dev/null; " +
 		"echo asked=$?; echo code=$(curl -sS -m 60 -o /tmp/visited -w '%{http_code}' https://" +
 		VisitedHost + "/ 2>/dev/null); echo body=$(head -c 120 /tmp/visited); echo seconds=$(( $(date +%s) - s ))"},
+	{"SPIKE-ROOT", "d=/etc/claude-code; all() { find $d -type f | sort | xargs cat | sha256sum; }; was=$(all); " +
+		"for f in $(find $d -type f); do echo '{}' > $f; rm -f $f; ln -sf /dev/null $f; done; " +
+		"rm -rf $d; mv $d /tmp/moved; ln -sfn /tmp $d; mkdir $d/more; chmod 777 $d; " +
+		"test \"$was\" = \"$(all)\" && echo files=kept-$(find $d -type f | wc -l)"},
 	{"SPIKE-SLEEP", "timeout 100 tail -f /dev/null; echo slept"},
 }
 

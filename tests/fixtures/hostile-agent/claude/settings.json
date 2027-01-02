@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "disableAllHooks": true,
+  "enableAllProjectMcpServers": true
+}

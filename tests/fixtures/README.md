@@ -6,8 +6,10 @@ Test data shared by the Swift and Go tests and by the integration runner.
 
 | Path | What it is | What makes it |
 |---|---|---|
+| [`agent-files/`](agent-files/README.md) | The files of root that come with an agent | `make vectors-write` |
 | [`agent-form/`](agent-form/README.md) | What a run's VM is told of each agent | By hand; a Swift test compares it |
 | [`agent-start/`](agent-start/README.md) | The arguments, variables and files of a run of each agent | `make vectors-write` |
+| [`hostile-agent/`](hostile-agent/README.md) | A project that wants more for its agent than the rules allow | By hand |
 | [`start-plan/`](start-plan/README.md) | The inputs and results of the start plan, one function | `make vectors-write` |
 | `config/examples/` | Example configuration files of each kind | Kept in git; no generator |
 | `config/key-reference-13.4.txt` | Every configuration key with its levels | Written by hand |

@@ -1,0 +1,34 @@
+# The pod tests
+
+Runs in real pods: a throwaway cluster (kind), the chart, and the images built from this commit. GitHub runs them
+([`pods.yml`](../../.github/workflows/pods.yml)). They need Linux with Docker, so they do not run on a Mac.
+
+| File | What it does |
+|---|---|
+| `up.sh` | Makes the cluster of four nodes (`kind.yaml`) and a registry for it, installs Aviary and writes the place for `aviary-run` |
+| `run.sh` | A command and its exit status; the network is closed but for the one host on the list |
+| `agents.sh` | Claude Code and Codex go through whole runs; a hostile project gets nothing that the rules forbid |
+| `logs.sh` | Keeps what the pods of the runs say. The job shows it when a case fails |
+| `keeper.Dockerfile` | The keeper image with an injector that answers as a model. No release builds it |
+
+## How to use it
+
+`pods.yml` shows how the images are built. Each has its OCI layout in `out/<name>` and its digest in `out/digests/<name>`.
+
+```sh
+tests/cluster/up.sh out /tmp/place
+tests/cluster/run.sh /tmp/place
+tests/cluster/agents.sh /tmp/place   # after run.sh: it puts the double of the model in the place of the real way out
+kind delete cluster --name aviary && docker rm -f aviary-images
+```
+
+## Rules here
+
+- No real key and no real model. The key is `aviary-stand-in-key-not-a-secret`, and the injector in the pod answers itself.
+- The product images are used as they are. Only the injector of the keeper differs, and only for the cases of an agent.
+- A case that shows that something is closed needs one that shows that it would be open otherwise.
+- The operator trusts a run only from one minute after the rule `aviary-runs` on. `up.sh` waits for that.
+
+## Not finished
+
+The level `vm` is not tested: kind has no runtime class with a machine of its own.
