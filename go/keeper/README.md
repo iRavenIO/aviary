@@ -151,12 +151,31 @@ The guest is a stand-in that speaks the real link. Most tests have stand-ins for
 `real_test.go` builds the real helpers from `gateway/` and gives them open descriptors, as the Mac app does. The
 named sockets and the system call filter of a pod need Linux and are not tested here.
 
+## The files of an agent
+
+Claude Code gets the files that a run on a Mac gets too, in `/etc/claude-code`: the managed settings, the guide and the
+subagents (`agentfiles.go`). They belong to root, so neither the agent nor a project can change them. They hold:
+
+| Setting | What the file says |
+|---|---|
+| `run.agent.hookSet` | The hooks of the set. The sets are in the folder `hook-sets` beside that of `--agents` |
+| `run.agent.subagents` | The subagents and the skill. On by default, as on a Mac |
+| `run.agent.mcp.allow` | The only MCP servers that load |
+| A policy that forces `run.agent.skipPermissions` to false, or does not allow true | The agent cannot turn its questions off |
+| A policy that forces or limits `run.agent.model` | The model, and the models to which the agent may change |
+
+`run.agent.fold` is no file: the proxy folds the requests. The agent's hook reports its permission mode, and each change
+becomes a record, 64 at most. The program could forge such a report, so nothing is decided by it.
+
+**Codex has no such file.** `hookSet`, `subagents`, `mcp.allow` and `fold` are refused for it. It starts with its questions
+when a policy asks for that, but its own settings can turn them off. A record with the note `agent-open` says so. What a
+policy says about the network, the secrets, the time and the number of calls holds for Codex too, since none of it is in the
+box.
+
 ## Not finished
 
-- An agent starts from the definition in the folder of `--agents`. It has no hooks and no managed settings yet, so the keys
-  `run.agent.hookSet`, `fold`, `subagents` and `mcp.allow` are refused, and so is a sign-in that is on a Mac. An
-  agent does not start as root. Agents ran
-  in tests with a stand-in of the guest, not in a pod.
+- An agent starts from the definition in the folder of `--agents`. A sign-in that is on a Mac is refused. An agent does not
+  start as root. `run.context.sift` and the skills and plugins of a library are not carried out.
 - A secret comes from a Kubernetes Secret or sealed from the client ([ADR 0022](../../docs/adr/0022-a-sealed-key-for-one-run.md)). The
   gateway gets the slot and the marked rules, the program a placeholder, and the keeper never has the value. Sealed values were
   tried with the real programs on one machine, not on a cluster. A run with a private clone from the

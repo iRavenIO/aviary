@@ -90,6 +90,8 @@ type machineConfig struct {
 	record  func(context.Context, run.Record) error
 	// drops is told how many packets tried to leave the machine past the tunnel.
 	drops func(uint64)
+	// mode is told each permission mode that the agent's own hook reports.
+	mode func(string)
 	// isolation is set at the level vm: the guest's kernel must be one of its own.
 	isolation *Isolation
 	// output takes what the program writes. It must not wait.
@@ -527,6 +529,9 @@ func (m *machine) readReports(s *link.Stream) {
 			last = d.Packets
 			m.cfg.drops(last)
 		}
+		if say, ok := msg.(link.Mode); ok && m.cfg.mode != nil {
+			m.cfg.mode(say.Mode)
+		}
 	}
 }
 
@@ -671,6 +676,12 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 	}
 	if msg.Dir == "" {
 		msg.Dir = DefaultDir
+	}
+	if a := m.cfg.agent; a != nil {
+		var err error
+		if msg.Files, err = a.rootFiles(msg.Dir); err != nil {
+			return err
+		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(env)) {
 		msg.Env = append(msg.Env, k+"="+env[k])

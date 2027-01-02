@@ -26,6 +26,7 @@ func startMessage(t run.Terms) (pod.Start, error) {
 	rules, _ := t.Settings[keyAllow].([]pod.Rule)
 	deny, _ := t.Settings[keyDeny].([]string)
 	m := pod.Start{Mode: mode, Names: []string{}, Policy: pod.Policy{Rules: append([]pod.Rule{}, rules...), Deny: append([]string{}, deny...), AllowPrivate: []string{}, Bypass: []string{}}, MaxModelCalls: t.MaxModelCalls}
+	m.Fold, _ = t.Settings[keyAgentFold].(string)
 	for _, r := range rules {
 		m.Names = append(m.Names, r.Host)
 	}

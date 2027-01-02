@@ -29,8 +29,8 @@ Tests hold this: on a Mac `whatTheServerClosesNobodyOpensAgain`, on a cluster
 
 | Area | Keys | On a Mac | On a cluster |
 |---|---|---|---|
-| Agent: which one, model, effort, arguments, sign-in, permission questions | `agents.*.enabled`, `run.agent.*` | Yes | No agents there yet, only commands |
-| MCP servers and hooks | `mcp.servers.*`, `run.agent.mcp.allow`, `run.agent.hookSet` | Yes | As above |
+| Agent: which one, model, effort, arguments, sign-in, permission questions | `agents.*.enabled`, `run.agent.*` | Yes | Yes. An agent that a policy holds to its questions is held by a file of root. Codex has no such file: its own settings can turn the questions off |
+| MCP servers and hooks | `mcp.servers.*`, `run.agent.mcp.allow`, `run.agent.hookSet` | Yes | `run.agent.mcp.allow` and `run.agent.hookSet` for Claude Code. A run of Codex with one of them is refused, and so is a run under `mcp.servers.*` |
 | How long, and how many calls to a model | `run.maxMinutes`, `run.maxModelCalls` | Yes | Yes |
 | Size of the machine | `run.vm.cpus`, `run.vm.memory` | Yes | Yes, when the request names the size. Otherwise the run is refused |
 | Files that a run never gets | `run.security.exclude` | Yes | No. A run under such a rule is refused |

@@ -117,7 +117,7 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 	if len(bad) > 0 {
 		return run.Terms{}, forbidden(p, bad[0].Path.String(), "The policy gives a value that no run can start with.")
 	}
-	c := carrier{root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, asked: r.Settings, out: map[string]any{}}
+	c := carrier{root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, natural: s.agent.natural(), asked: r.Settings, out: map[string]any{}}
 	if err := c.walk(folded.Tree, nil); err != nil {
 		return run.Terms{}, err
 	}
@@ -132,7 +132,7 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 		t.Unheld = append(t.Unheld, k.String())
 	}
 	if s.agent != nil {
-		if err := s.agent.take(c.out); err != nil {
+		if err := s.agent.take(c.out, p); err != nil {
 			return run.Terms{}, err
 		}
 	}
@@ -369,6 +369,7 @@ type carrier struct {
 	most    int
 	asked   map[string]any
 	there   map[string]bool // the keys that have a value
+	natural map[string]any  // see agent.natural
 	out     map[string]any  // what the parts of the keeper get
 	minutes int
 	calls   int
@@ -405,19 +406,19 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		return nil
 	}
 	switch name {
-	case keyAgentModel, keyAgentEffort, keyAgentSignIn:
+	case keyAgentModel, keyAgentEffort, keyAgentSignIn, keyAgentHooks, keyAgentFold:
 		var text string
 		if json.Unmarshal(raw, &text) != nil {
 			return notHere(name, "it is no text")
 		}
 		c.out[name] = text
-	case keyAgentArgs:
+	case keyAgentArgs, keyAgentServers:
 		var list []string
 		if json.Unmarshal(raw, &list) != nil {
 			return notHere(name, "it is no list of texts")
 		}
 		c.out[name] = list
-	case keyAgentSkip:
+	case keyAgentSkip, keyAgentSubagents:
 		var yes bool
 		if json.Unmarshal(raw, &yes) != nil {
 			return notHere(name, "it is not true or false")
@@ -528,6 +529,9 @@ func (c *carrier) limits(p *policy.Policy) error {
 			continue
 		}
 		v, known := asIs[name]
+		if own, is := c.natural[name]; is {
+			v, known = own, true
+		}
 		switch {
 		case name == "log.heartbeatSeconds":
 			v = beatSeconds

@@ -64,7 +64,8 @@ type Config struct {
 
 	// Core takes the records of the run. A record that it does not take in time cuts the run off.
 	Core Core
-	// Agents is the folder of the agents' definitions. Empty: only commands run here.
+	// Agents is the folder of the agents' definitions. Their hook sets are in the folder hook-sets beside it. Empty: only
+	// commands run here.
 	Agents string
 	// Flush is how long the end of the run may take at most, from when it was asked for or the program was over until the
 	// core has everything. 0: the grace period of the pod without a reserve. Stall is how long it waits for a core
@@ -263,7 +264,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		isolation:   cfg.isolationOfRun(),
 		main:        k.calls.main,
 		agent:       program,
-		mac:         cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, endedBy: func() *run.Actor { return k.driver.EndedBy() },
+		mac:         cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, mode: k.store.mode, endedBy: func() *run.Actor { return k.driver.EndedBy() },
 		tunnel: k.gateway.Tunnel, placeholders: k.gateway.placeholders, cloned: k.gateway.cloned, refusal: k.gateway.refusal, record: k.store.Record,
 		files:  inMachine,
 		stdout: out, stderr: errOut, outputLost: k.store.outputLost,
@@ -281,7 +282,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
 		},
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
-			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes())
+			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), program.notes())
 		},
 	})
 	if err != nil {

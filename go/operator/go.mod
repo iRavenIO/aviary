@@ -4,6 +4,7 @@ module github.com/iRavenIO/aviary/go/operator
 go 1.27.0
 
 require (
+	github.com/iRavenIO/aviary/go/agentdef v0.0.0
 	github.com/iRavenIO/aviary/go/core v0.0.0
 	github.com/iRavenIO/aviary/go/keeper v0.0.0
 	github.com/iRavenIO/aviary/go/kinds v0.0.0
@@ -54,7 +55,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
 	github.com/iRavenIO/aviary/gateway v0.0.0 // indirect
-	github.com/iRavenIO/aviary/go/agentdef v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/defaults v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect

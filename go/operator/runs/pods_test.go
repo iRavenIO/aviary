@@ -193,6 +193,22 @@ func TestAgentPod(t *testing.T) {
 	}
 }
 
+// The files of root of an agent lie in a folder that the image cannot give, since nothing can write into the image.
+func TestTheFoldersOfAnAgent(t *testing.T) {
+	const here = "../../../apps/Aviary/Resources/agents"
+	for id, want := range map[string][]string{"claude-code": {"/etc/claude-code"}, "codex": nil, "nobody": nil, "../agents/claude-code": nil, "": nil} {
+		got, err := foldersOf(here, v1alpha1.Program{Kind: "agent", Agent: id})
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q: %q, %v", id, got, err)
+		}
+	}
+	p := AgentPod(Config{System: system}, someKeeper(), prepared(), usualPolicy().Spec, nil, "/etc/claude-code")
+	mounts, volume := container(t, p, "agent").VolumeMounts, p.Spec.Volumes[len(p.Spec.Volumes)-1]
+	if m := mounts[len(mounts)-1]; m.MountPath != "/etc/claude-code" || m.Name != volume.Name || m.ReadOnly || volume.EmptyDir == nil {
+		t.Errorf("%+v %+v", m, volume)
+	}
+}
+
 // The cluster gives a keeper the time that the keeper counts on.
 func TestTheKeeperHasItsTimeToEnd(t *testing.T) {
 	for _, number := range []int32{firstKeeper, 2} {

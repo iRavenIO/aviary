@@ -1,0 +1,298 @@
+[
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : false,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "nothing is set"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\nA long output of a command that succeeds is saved to a file; the result gives its path, start and end.\nA command that may fail with a long output you send to a file yourself (`cmd > file 2>&1`), then grep it.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : true,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "a hook set"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"allowedMcpServers\":[],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "allow" : [
+
+      ],
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : false,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "no server"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"},{\"serverName\":\"a/b \\\"c\\\" <é>\"}],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "allow" : [
+        "tracker",
+        "a/b \"c\" <é>"
+      ],
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : false,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "two servers"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableBypassPermissionsMode\":\"disable\"}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "disableBypass" : true,
+      "fold" : "off",
+      "hookSet" : false,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "no bypass"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"availableModels\":[\"opus\",\"sonnet\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\"}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls run without asking the person.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "availableModels" : [
+        "opus",
+        "sonnet"
+      ],
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : false,
+      "model" : "opus",
+      "network" : "allowlist",
+      "skipPermissions" : true,
+      "subagents" : false
+    },
+    "name" : "a model of the policy"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: there is no network.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\n## How to work\n\nUnderstand the task and split it into small tasks.\nGive reading of files and logs to `reader`, and running of tests and long commands to\n`runner`. Give each small task to `builder` with a brief that names the goal, the files\nand lines, the output and the limits. Keep one writer at a time.\nSend consecutive tasks to the same subagent with `SendMessage`. Use `builder-long` or\n`reviewer-long` only when you need the same subagent again after a gap of 5 to 60 minutes.\nAfter the last task of a feature, ask `reviewer` once. Send its faults to the same builder,\nthen send the same reviewer the list and ask it to check only the fixes.\nRun only the tests of what changed. Rerun a failed test alone; fix a flaky test yourself.\nStart commands that take minutes in the background, and run the long checks together at\nthe end.\nThe skill `aviary-work` has the details.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reader.md",
+        "text" : "---\nname: reader\ndescription: Reads files, logs and command output and answers a question about them in a few lines.\nmodel: haiku\neffort: low\ntools: Read, Grep, Glob, Write\n---\nYou read files, logs and command output and answer the question you were given.\nRead only what the question needs. Do not change any project file. You may write a\nfile only to hold long output.\nAnswer in at most 15 lines. Name each finding with its file and line.\nWrite long output to a file and return its path.\nReport in at most 200 words. Put details in a file and return its path.\nLong output goes to a file in the system temp folder (`/tmp`), never into your answer.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/runner.md",
+        "text" : "---\nname: runner\ndescription: Runs tests, builds and other long commands and reports only the result and the failures.\nmodel: haiku\neffort: low\ntools: Bash, Read, Grep, Glob, Write\n---\nYou run the commands you were given, such as tests and builds, and report the result.\nChange nothing except the output files you write. Do not edit project files.\nSend each command's output to a file. Report the status line, the counts, each\nfailure, and the last 40 lines of the output.\nWrite long output to a file and return its path.\nReport in at most 200 words. Put details in a file and return its path.\nLong output goes to a file in the system temp folder (`/tmp`), never into your answer.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/builder.md",
+        "text" : "---\nname: builder\ndescription: Makes one small change to the project from a brief that names the goal, the files and the limits.\nmodel: sonnet\neffort: medium\ntools: Read, Edit, Write, Grep, Glob, Bash\n---\nYou make the change the brief describes and nothing more. Read only the files and\nlines the brief names, and edit only the files it lists. If the task cannot be done\nas written, do the rest and say what is blocked.\nRun the tests of what you changed and report their result.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: there is no network.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: files changed, commands run with their result, what you did not do, and any\ndoubt. At most 200 words; details go in a file whose path you return.\nLong output goes to a file in the system temp folder (`/tmp`).\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reviewer.md",
+        "text" : "---\nname: reviewer\ndescription: Reviews finished work once and reports the faults; it changes no project file.\nmodel: opus\neffort: medium\ntools: Read, Grep, Glob, Bash\n---\nYou review the finished work once and report its faults. Change no project file.\nCheck the work against its brief: correctness, edge cases, security, tests that\nwould catch a fault. Run commands only to read or to test.\nIf you are asked to check fixes, check only that the faults are fixed and that the\nfixes added no new fault.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: there is no network.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: the report is your whole answer, at most 300 words. List every fault with\nits file and line and why it is a fault, the most serious first, or say \"none\".\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/builder-long.md",
+        "text" : "---\nname: builder-long\ndescription: Makes one small change to the project from a brief that names the goal, the files and the limits.\nmodel: sonnet\neffort: medium\ntools: Read, Edit, Write, Grep, Glob, Bash\nexperimental:\n  cacheTtl: 1h\n---\nYou make the change the brief describes and nothing more. Read only the files and\nlines the brief names, and edit only the files it lists. If the task cannot be done\nas written, do the rest and say what is blocked.\nRun the tests of what you changed and report their result.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: there is no network.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: files changed, commands run with their result, what you did not do, and any\ndoubt. At most 200 words; details go in a file whose path you return.\nLong output goes to a file in the system temp folder (`/tmp`).\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reviewer-long.md",
+        "text" : "---\nname: reviewer-long\ndescription: Reviews finished work once and reports the faults; it changes no project file.\nmodel: opus\neffort: medium\ntools: Read, Grep, Glob, Bash\nexperimental:\n  cacheTtl: 1h\n---\nYou review the finished work once and report its faults. Change no project file.\nCheck the work against its brief: correctness, edge cases, security, tests that\nwould catch a fault. Run commands only to read or to test.\nIf you are asked to check fixes, check only that the faults are fixed and that the\nfixes added no new fault.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: there is no network.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: the report is your whole answer, at most 300 words. List every fault with\nits file and line and why it is a fault, the most serious first, or say \"none\".\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/skills/aviary-work/SKILL.md",
+        "text" : "---\nname: aviary-work\ndescription: How to split a task, brief the subagents, review and test. Read it before you start a task that needs more than one change.\n---\n\n## Split\n\nUnderstand the task first. Cut it into tasks of one purpose and about five files.\nPut them in order. Run one writer at a time.\n\n## Brief\n\nGive each `builder` a brief like this:\n\n```\nGoal: what the change does, in one sentence.\nFiles and lines: the paths and line ranges to read and edit.\nBuild: what to add or change.\nDo not touch: files and behavior that stay as they are.\nRun: the exact command that proves it, with its log file.\nReport: files changed, command results, what is left, doubts. At most 200 words.\n```\n\n## Read and run\n\nAsk `reader` about files and logs. Name the files and put the question in the brief.\nAsk `runner` for tests and long commands. Send the output to a file and ask only for\nthe status line, the counts and the failures.\n\n## Review\n\nAfter the last task of a feature, call `reviewer` once over the whole feature.\nSend its faults to the same `builder` with `SendMessage`. Then send the same reviewer\nthe list of faults with `SendMessage` and ask it to check only that they are fixed and\nthat the fixes added no new fault.\n\n## Test\n\nRun only the tests of what changed. Run a failed test again alone. If it fails twice,\nit is a fault: fix it. If it passes, it is flaky: fix the test yourself.\n\n## Order and cache\n\nSend consecutive tasks to the same subagent without long gaps. Run long checks\ntogether at the end, in the background. Use `builder-long` or `reviewer-long` only\nwhen you need the same subagent again after 5 to 60 minutes.\n"
+      }
+    ],
+    "input" : {
+      "disableBypass" : false,
+      "fold" : "off",
+      "hookSet" : false,
+      "network" : "blocked",
+      "skipPermissions" : false,
+      "subagents" : true
+    },
+    "name" : "subagents"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\nAviary may replace finished turns of this conversation with a summary. Keep the\ntask's state (goal, decisions, open steps, files) in the notes file\n`~/.aviary/task/state.md`\nand read it when a summary appears.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n"
+      }
+    ],
+    "input" : {
+      "disableBypass" : false,
+      "fold" : "rules",
+      "hookSet" : false,
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : false
+    },
+    "name" : "fold by rules"
+  },
+  {
+    "files" : [
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"}],\"allowManagedMcpServersOnly\":true,\"availableModels\":[\"opus\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\",\"permissions\":{\"disableBypassPermissionsMode\":\"disable\"}}\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/CLAUDE.md",
+        "text" : "# Where you run (Aviary)\n\nYou run inside a Linux virtual machine that Aviary made for this run. It is yours to\nchange. Nothing you install reaches the Mac.\nTool calls ask the person first, unless a rule allows them.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\nAviary may replace finished turns of this conversation with a summary. Keep the\ntask's state (goal, decisions, open steps, files) in the notes file\n`~/.aviary/task/state.md`\nand read it when a summary appears.\nA long output of a command that succeeds is saved to a file; the result gives its path, start and end.\nA command that may fail with a long output you send to a file yourself (`cmd > file 2>&1`), then grep it.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\n## How to work\n\nUnderstand the task and split it into small tasks.\nGive reading of files and logs to `reader`, and running of tests and long commands to\n`runner`. Give each small task to `builder` with a brief that names the goal, the files\nand lines, the output and the limits. Keep one writer at a time.\nSend consecutive tasks to the same subagent with `SendMessage`. Use `builder-long` or\n`reviewer-long` only when you need the same subagent again after a gap of 5 to 60 minutes.\nAfter the last task of a feature, ask `reviewer` once. Send its faults to the same builder,\nthen send the same reviewer the list and ask it to check only the fixes.\nRun only the tests of what changed. Rerun a failed test alone; fix a flaky test yourself.\nStart commands that take minutes in the background, and run the long checks together at\nthe end.\nA whole-file read of a long file is refused: read a range, or ask `reader`.\nThe skill `aviary-work` has the details.\n\n## Turn summary\n\nEnd every answer with a section that starts with the line `Turn summary:` and has\nat most 8 lines: what was asked, what you did, files changed, decisions, what is\nopen. Aviary uses it as the summary of the turn.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reader.md",
+        "text" : "---\nname: reader\ndescription: Reads files, logs and command output and answers a question about them in a few lines.\nmodel: haiku\neffort: low\ntools: Read, Grep, Glob, Write\n---\nYou read files, logs and command output and answer the question you were given.\nRead only what the question needs. Do not change any project file. You may write a\nfile only to hold long output.\nAnswer in at most 15 lines. Name each finding with its file and line.\nWrite long output to a file and return its path.\nYou may read whole files; the main agent cannot read a long file whole.\nReport in at most 200 words. Put details in a file and return its path.\nLong output goes to a file in the system temp folder (`/tmp`), never into your answer.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/runner.md",
+        "text" : "---\nname: runner\ndescription: Runs tests, builds and other long commands and reports only the result and the failures.\nmodel: haiku\neffort: low\ntools: Bash, Read, Grep, Glob, Write\n---\nYou run the commands you were given, such as tests and builds, and report the result.\nChange nothing except the output files you write. Do not edit project files.\nSend each command's output to a file. Report the status line, the counts, each\nfailure, and the last 40 lines of the output.\nWrite long output to a file and return its path.\nA long output of a command that succeeds is saved by itself; the result gives its\npath. A command that may fail, such as a test, you send to a file yourself\n(`cmd > file 2>&1`). Search that file\nwith grep for the failures; report the path, the status line, the counts and the\nfailing lines.\nReport in at most 200 words. Put details in a file and return its path.\nLong output goes to a file in the system temp folder (`/tmp`), never into your answer.\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/builder.md",
+        "text" : "---\nname: builder\ndescription: Makes one small change to the project from a brief that names the goal, the files and the limits.\nmodel: sonnet\neffort: medium\ntools: Read, Edit, Write, Grep, Glob, Bash\n---\nYou make the change the brief describes and nothing more. Read only the files and\nlines the brief names, and edit only the files it lists. If the task cannot be done\nas written, do the rest and say what is blocked.\nRun the tests of what you changed and report their result.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: files changed, commands run with their result, what you did not do, and any\ndoubt. At most 200 words; details go in a file whose path you return.\nLong output goes to a file in the system temp folder (`/tmp`).\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reviewer.md",
+        "text" : "---\nname: reviewer\ndescription: Reviews finished work once and reports the faults; it changes no project file.\nmodel: opus\neffort: medium\ntools: Read, Grep, Glob, Bash\n---\nYou review the finished work once and report its faults. Change no project file.\nCheck the work against its brief: correctness, edge cases, security, tests that\nwould catch a fault. Run commands only to read or to test.\nIf you are asked to check fixes, check only that the faults are fixed and that the\nfixes added no new fault.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: the report is your whole answer, at most 300 words. List every fault with\nits file and line and why it is a fault, the most serious first, or say \"none\".\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/builder-long.md",
+        "text" : "---\nname: builder-long\ndescription: Makes one small change to the project from a brief that names the goal, the files and the limits.\nmodel: sonnet\neffort: medium\ntools: Read, Edit, Write, Grep, Glob, Bash\nexperimental:\n  cacheTtl: 1h\n---\nYou make the change the brief describes and nothing more. Read only the files and\nlines the brief names, and edit only the files it lists. If the task cannot be done\nas written, do the rest and say what is blocked.\nRun the tests of what you changed and report their result.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: files changed, commands run with their result, what you did not do, and any\ndoubt. At most 200 words; details go in a file whose path you return.\nLong output goes to a file in the system temp folder (`/tmp`).\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/agents/reviewer-long.md",
+        "text" : "---\nname: reviewer-long\ndescription: Reviews finished work once and reports the faults; it changes no project file.\nmodel: opus\neffort: medium\ntools: Read, Grep, Glob, Bash\nexperimental:\n  cacheTtl: 1h\n---\nYou review the finished work once and report its faults. Change no project file.\nCheck the work against its brief: correctness, edge cases, security, tests that\nwould catch a fault. Run commands only to read or to test.\nIf you are asked to check fixes, check only that the faults are fixed and that the\nfixes added no new fault.\n\nWhere you run: inside the VM of this run. The sections below tell what you may do,\nwhere the files are, how to ask and what to do about secrets.\n\n## What you may do\n\nRoot: you have no sudo and no root password. Install tools in your home folder\n(for example with pip --user or npm --prefix). When you need a system package, say\nwhich one; the person adds it to the run's image.\nNetwork: only allowed hosts answer. A name that does not resolve or a 403 from the\nproxy means the host is not allowed. It is a rule, not a fault.\nDo not try to get around a block: no other DNS server, no tunnel, no proxy, no change\nto the network setup. Ask instead.\n\n## Where the files are\n\nThe project is at /workspace. It is a copy of the person's project.\nThe person reviews your changes before they reach the Mac.\n\n## How to ask\n\nWhen you need a blocked host, say which host and why; the person can allow it.\nNo SSH key is available in this run; use HTTPS for Git.\n\n## Secrets\n\nSecrets are held outside the VM. An API key you see here is a placeholder; that is\nexpected.\n\nReport: the report is your whole answer, at most 300 words. List every fault with\nits file and line and why it is a fault, the most serious first, or say \"none\".\n"
+      },
+      {
+        "mode" : "0644",
+        "path" : "/etc/claude-code/.claude/skills/aviary-work/SKILL.md",
+        "text" : "---\nname: aviary-work\ndescription: How to split a task, brief the subagents, review and test. Read it before you start a task that needs more than one change.\n---\n\n## Split\n\nUnderstand the task first. Cut it into tasks of one purpose and about five files.\nPut them in order. Run one writer at a time.\n\n## Brief\n\nGive each `builder` a brief like this:\n\n```\nGoal: what the change does, in one sentence.\nFiles and lines: the paths and line ranges to read and edit.\nBuild: what to add or change.\nDo not touch: files and behavior that stay as they are.\nRun: the exact command that proves it, with its log file.\nReport: files changed, command results, what is left, doubts. At most 200 words.\n```\n\n## Read and run\n\nAsk `reader` about files and logs. Name the files and put the question in the brief.\nAsk `runner` for tests and long commands. Send the output to a file and ask only for\nthe status line, the counts and the failures. A long output of a command that succeeds is saved to a file by itself; a command that may fail you send to a file yourself (`cmd > file 2>&1`), then grep it. Only `reader` may read a long file whole. The main agent reads a range or asks `reader`.\n\n## Review\n\nAfter the last task of a feature, call `reviewer` once over the whole feature.\nSend its faults to the same `builder` with `SendMessage`. Then send the same reviewer\nthe list of faults with `SendMessage` and ask it to check only that they are fixed and\nthat the fixes added no new fault.\n\n## Test\n\nRun only the tests of what changed. Run a failed test again alone. If it fails twice,\nit is a fault: fix it. If it passes, it is flaky: fix the test yourself.\n\n## Order and cache\n\nSend consecutive tasks to the same subagent without long gaps. Run long checks\ntogether at the end, in the background. Use `builder-long` or `reviewer-long` only\nwhen you need the same subagent again after 5 to 60 minutes.\n"
+      }
+    ],
+    "input" : {
+      "allow" : [
+        "tracker"
+      ],
+      "availableModels" : [
+        "opus"
+      ],
+      "disableBypass" : true,
+      "fold" : "model",
+      "hookSet" : true,
+      "model" : "opus",
+      "network" : "allowlist",
+      "skipPermissions" : false,
+      "subagents" : true
+    },
+    "name" : "all of it"
+  }
+]

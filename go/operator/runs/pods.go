@@ -1,11 +1,17 @@
 package runs
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/iRavenIO/aviary/go/agentdef"
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
 	contract "github.com/iRavenIO/aviary/go/run"
 	corev1 "k8s.io/api/core/v1"
@@ -226,8 +232,9 @@ func quiet(cfg Config, s *corev1.PodSpec) {
 }
 
 // AgentPod is the machine of the program, as in deploy/pod/agent-pod.yaml. The program itself, its arguments and its
-// files come over the link, so none of them is in the description of the pod.
-func AgentPod(cfg Config, keeper *corev1.Pod, run v1alpha1.RunStatus, spec v1alpha1.ClusterPolicySpec, nodes []string) *corev1.Pod {
+// files come over the link, so none of them is in the description of the pod. Each of folders is a place below /etc for the
+// files that belong to root and come with the agent. The guest program takes it out of everybody's hands.
+func AgentPod(cfg Config, keeper *corev1.Pod, run v1alpha1.RunStatus, spec v1alpha1.ClusterPolicySpec, nodes []string, folders ...string) *corev1.Pod {
 	pod := &corev1.Pod{ObjectMeta: meta(keeper.Namespace, agentPod)}
 	pod.Labels = map[string]string{PartLabel: PartAgent, WallLabel: WallMachine}
 	pod.Annotations = map[string]string{}
@@ -279,6 +286,11 @@ func AgentPod(cfg Config, keeper *corev1.Pod, run v1alpha1.RunStatus, spec v1alp
 		},
 		TerminationGracePeriodSeconds: to(int64(15)),
 	}
+	for i, path := range folders {
+		name := fmt.Sprint("agent-", i)
+		pod.Spec.Volumes = append(pod.Spec.Volumes, empty(name, "1Mi", corev1.StorageMediumDefault))
+		pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, write(name, path))
+	}
 	// A kubelet's probe starts a program of the image with every right of the container. Root can change that
 	// program, so a run as root has none: the keeper's link is its sign of life, and the status of the Run, which is
 	// a hint only, says `running` from the start of the container on.
@@ -299,6 +311,27 @@ func AgentPod(cfg Config, keeper *corev1.Pod, run v1alpha1.RunStatus, spec v1alp
 	}
 	return pod
 }
+
+// foldersOf reads which folders of root the agent of a run needs. The keeper refuses an agent that is not known here.
+func foldersOf(definitions string, p v1alpha1.Program) ([]string, error) {
+	if definitions == "" || p.Agent == "" || !agentName.MatchString(p.Agent) {
+		return nil, nil
+	}
+	data, err := os.ReadFile(filepath.Join(definitions, p.Agent+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	d, err := agentdef.Read(data)
+	if err != nil {
+		return nil, err
+	}
+	return d.RootFolders(), nil
+}
+
+var agentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func orElse(q resource.Quantity, other string) resource.Quantity {
 	if q.IsZero() {

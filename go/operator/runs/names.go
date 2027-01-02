@@ -149,4 +149,6 @@ type Config struct {
 	// PullLogin is the login of a private registry, as a Secret of the type kubernetes.io/dockerconfigjson has it. Each
 	// namespace of a run gets a copy, for the kubelet alone. Empty: the nodes pull without it.
 	PullLogin []byte
+	// Agents is the folder of the agents' definitions. Empty: no agent gets a place for its files of root.
+	Agents string
 }

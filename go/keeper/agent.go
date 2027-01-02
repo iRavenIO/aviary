@@ -11,17 +11,22 @@ import (
 
 	"github.com/iRavenIO/aviary/go/agentdef"
 	"github.com/iRavenIO/aviary/go/link"
+	"github.com/iRavenIO/aviary/go/policy"
 	"github.com/iRavenIO/aviary/go/run"
 )
 
 // The settings of an agent that this keeper carries out.
 const (
-	keyAgentModel  = "run.agent.model"
-	keyAgentEffort = "run.agent.effort"
-	keyAgentArgs   = "run.agent.args"
-	keyAgentSignIn = "run.agent.signIn"
-	keyAgentSkip   = "run.agent.skipPermissions"
-	keyAgentImport = "run.agent.importSettings"
+	keyAgentHooks     = "run.agent.hookSet"
+	keyAgentFold      = "run.agent.fold"
+	keyAgentSubagents = "run.agent.subagents"
+	keyAgentServers   = "run.agent.mcp.allow"
+	keyAgentModel     = "run.agent.model"
+	keyAgentEffort    = "run.agent.effort"
+	keyAgentArgs      = "run.agent.args"
+	keyAgentSignIn    = "run.agent.signIn"
+	keyAgentSkip      = "run.agent.skipPermissions"
+	keyAgentImport    = "run.agent.importSettings"
 )
 
 const (
@@ -38,6 +43,8 @@ type agent struct {
 	form       string
 	choices    agentdef.Choices // without the prompt and the environment
 	prompted   bool
+	hookSets   string // the folder of the hook sets, beside that of the definitions
+	governed   governed
 }
 
 // agentOf reads the definition of the run's agent in folder.
@@ -63,14 +70,14 @@ func agentOf(r run.Request, folder string) (*agent, error) {
 	if d.ID != r.Program.Agent {
 		return nil, fmt.Errorf("keeper: the definition of %s has another name", r.Program.Agent)
 	}
-	form, err := d.HomeForm()
+	form, err := d.Form()
 	if err != nil {
 		return nil, err
 	}
 	if len(form) > link.MaxForm {
 		return nil, errors.New("keeper: the definition of the agent is too long")
 	}
-	a := &agent{definition: d, form: string(form)}
+	a := &agent{definition: d, form: string(form), hookSets: filepath.Join(filepath.Dir(filepath.Clean(folder)), "hook-sets")}
 	a.choices.Alone = r.Interaction == run.InteractionNone
 	if !a.choices.Alone {
 		a.choices.Terminal = terminalName
@@ -113,7 +120,7 @@ func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
 }
 
 // take reads the settings that came out of the fold. A choice that the agent cannot take ends the run before its start.
-func (a *agent) take(settings map[string]any) error {
+func (a *agent) take(settings map[string]any, p *policy.Policy) error {
 	c := a.choices
 	c.Model, _ = settings[keyAgentModel].(string)
 	c.Effort, _ = settings[keyAgentEffort].(string)
@@ -132,7 +139,14 @@ func (a *agent) take(settings map[string]any) error {
 	if _, err := a.definition.Start(trial); err != nil {
 		return &run.Error{Code: run.NotOffered, Message: "The agent cannot start like this.", Details: map[string]any{"member": "settings", "reason": short(err.Error())}}
 	}
-	a.choices = c
+	g, err := a.govern(settings, c.SkipPermissions, p)
+	if err != nil {
+		return err
+	}
+	a.choices, a.governed = c, g
+	if _, err := a.rootFiles(DefaultDir); err != nil { // what is too long fails here, where the answer can say so
+		return notHere("run.agent", short(err.Error()))
+	}
 	return nil
 }
 
