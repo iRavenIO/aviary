@@ -85,6 +85,7 @@ type options struct {
 	fds     descriptors
 	pod     *podmode.Options
 	given   string
+	agents  string
 	runID   string
 	version bool
 }
@@ -102,6 +103,7 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.version, "version", false, "print the name and version")
 	o.pod = podmode.Register(fs, pairsock.Injector)
 	fs.StringVar(&o.given, "given", "", "a folder with the values of the given slots and "+cloneFile+", the login of the run's own clone (cluster only)")
+	fs.StringVar(&o.agents, "agents", "/usr/local/share/aviary/agents", "the folder of the agents' definitions, which say where a sign-in goes (cluster only)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
@@ -265,6 +267,9 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 		cfg.Sealing = true
 		// Before any key is read, from a file or from the keeper.
 		if err := keepOutOfDumps(); err != nil {
+			return 1, err
+		}
+		if cfg.SignIns, err = readSignIns(o.agents); err != nil {
 			return 1, err
 		}
 		if o.given != "" {

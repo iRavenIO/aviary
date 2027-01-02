@@ -17,6 +17,8 @@ run's `av-injector` opens it.
    request and its own name.
 4. **The keeper passes the sealed bytes on with the secret as the run asks for it.** The injector computes the binding itself, from the
    id of its run and that secret. So a value opens for one run, one name, one list of hosts, one header and one format.
+   A secret for a slot of an agent names none of these. The injector takes them from the agent's definition in its own image,
+   so a keeper cannot send such a value to another place.
 5. **The injector keeps what it opened the value for.** When its configuration comes, the slot must have the same header and the same
    text before the value. When the rules come, the slot must go to the same host. Anything else ends the run.
 6. **A second value replaces the first** while the run waits. After the start the injector takes none and drops its private key.

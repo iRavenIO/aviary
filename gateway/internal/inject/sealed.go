@@ -18,9 +18,16 @@ const sealInfo = "aviary-secret/v1\n"
 // sealed are the values that clients sealed to this injector, until the slots take them (ADR 0022).
 type sealed struct {
 	run  string
+	ways map[SignIn]SignInUse
 	key  hpke.PrivateKey // nil until the keeper asks for it
 	held map[string]sealedValue
 }
+
+// SignIn names a way of an agent to sign in: the slot and the choice of its definition.
+type SignIn struct{ Slot, Choice string }
+
+// SignInUse is where the value of such a way goes.
+type SignInUse struct{ Host, Header, Format string }
 
 // sealedValue is an opened value with what the client opened it for.
 type sealedValue struct {
@@ -58,12 +65,23 @@ func (s *sealed) take(m wire.SealedSecret) (wire.SecretOpened, error) {
 			Header   string   `json:"header"`
 			Format   string   `json:"format"`
 			Variable string   `json:"variable"`
+			Slot     string   `json:"slot"`
+			Choice   string   `json:"choice"`
 		} `json:"use"`
 	}
 	d := json.NewDecoder(strings.NewReader(m.For))
 	d.DisallowUnknownFields()
 	if d.Decode(&about) != nil || d.InputOffset() != int64(len(m.For)) {
 		return refuse("the secret does not have its form")
+	}
+	// A client can name a way of an agent to sign in. Where its value goes stands in the definition that came with this
+	// program, and not in the word of the keeper.
+	if way := (SignIn{about.Use.Slot, about.Use.Choice}); way != (SignIn{}) {
+		use, known := s.ways[way]
+		if !known || len(about.Use.Hosts) > 0 || about.Use.Header != "" || about.Use.Format != "" || about.Use.Variable != "" {
+			return refuse("the secret has no such way to sign in")
+		}
+		about.Use.Hosts, about.Use.Header, about.Use.Format = []string{use.Host}, use.Header, use.Format
 	}
 	host := ""
 	if len(about.Use.Hosts) == 1 {

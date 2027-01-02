@@ -121,6 +121,8 @@ type Config struct {
 	// Sealing says that this injector may make a key that clients seal the
 	// values of slots to (ADR 0022). Only the one of a keeper pod may.
 	Sealing bool
+	// SignIns are the ways of the agents to sign in, which a sealed value can be for.
+	SignIns map[SignIn]SignInUse
 	// Logger takes the injector's own log lines. It never gets a header
 	// value, a body byte or a secret.
 	Logger *slog.Logger
@@ -285,7 +287,7 @@ func (s *Server) Run(control io.Reader, streams StreamSource) error {
 // taken: the injector gets the same start frame av-proxy gets, second, and
 // the same allow-rule frames.
 func (s *Server) controlLoop(cr *wire.Reader) error {
-	values := sealed{run: s.cfg.RunID}
+	values := sealed{run: s.cfg.RunID, ways: s.cfg.SignIns}
 	defer values.wipe()
 	m, err := s.beforeConfig(cr, &values)
 	if err != nil {

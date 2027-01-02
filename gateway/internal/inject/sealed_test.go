@@ -79,6 +79,30 @@ func TestASealedValueOpensForItsRunAndItsSecretOnly(t *testing.T) {
 	}
 }
 
+// A value for a way to sign in goes where the definition says, and a secret that names both is refused.
+func TestASealedValueForASignIn(t *testing.T) {
+	const about = `{"name":"model","use":{"choice":"api-key","slot":"maker"}}`
+	s, key := sealedWith(t)
+	s.ways = map[SignIn]SignInUse{{"maker", "api-key"}: {Host: apiHost, Header: "X-Api-Key", Format: "{secret}"}}
+	enc, text := sealTo(t, key, infoFor(testRunID, about), secretMarker)
+	got, err := s.take(wire.SealedSecret{For: about, Enc: enc, Ciphertext: text})
+	if err != nil || !got.Opened {
+		t.Fatal(got, err)
+	}
+	if v := s.held["model"]; v.host != apiHost || v.header != "x-api-key" || v.prefix != "" || string(v.value) != secretMarker {
+		t.Errorf("it goes to %q with %q", v.host, v.header)
+	}
+	for name, bad := range map[string]string{
+		"another slot":     `{"name":"model","use":{"choice":"api-key","slot":"other"}}`,
+		"no choice":        `{"name":"model","use":{"slot":"maker"}}`,
+		"a host beside it": `{"name":"model","use":{"choice":"api-key","hosts":["evil.example.test"],"slot":"maker"}}`,
+	} {
+		if _, err := s.take(wire.SealedSecret{For: bad, Enc: enc, Ciphertext: text}); !errors.Is(err, ErrControlFrame) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestASealedValueOfAnotherKeyDoesNotOpen(t *testing.T) {
 	s, _ := sealedWith(t)
 	_, foreign := sealedWith(t)
