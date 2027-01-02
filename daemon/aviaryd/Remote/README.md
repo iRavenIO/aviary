@@ -1,7 +1,7 @@
 # Remote
 
-The daemon's side of [`av-remote`](../../../go/client/cmd/av-remote/README.md), the client of a cluster run. It is built
-and tested, and the daemon does not call it yet. It was never run against a cluster.
+The daemon's side of [`av-remote`](../../../go/client/cmd/av-remote/README.md), the client of a cluster run: the places that a
+person has, the runs there, their terminal and their line to this Mac. It was never run against a real cluster.
 
 ## What is here
 
@@ -9,6 +9,13 @@ and tested, and the daemon does not call it yet. It was never run against a clus
 |---|---|
 | `RemoteHelper.swift` | Starts `av-remote` under [`sandbox/remote.sb`](../../../sandbox/README.md) with one socket and one folder |
 | `RemoteConnection.swift` | The frames of [the protocol](../../../go/client/internal/remote/SPEC.md): requests, answers and the messages of open requests |
+| `PlaceSession.swift` | One connection to a place, with a helper of its own |
+| `ClusterPlace.swift`, `ClusterPlaces.swift` | The places of the person: read a place file, show it, keep its key in the Keychain |
+| `ClusterRun.swift`, `ClusterRuns.swift` | The runs of the places: start, follow their log, stop, delete |
+| `ClusterTerminal.swift` | The terminal of a run |
+| `ClusterLine.swift` | The line of a run: what it may ask this Mac, and the check of each question |
+| `KnownServers.swift` | What the person's list of SSH servers says about a key |
+| [`TestSupport/`](TestSupport/README.md) | A cluster that a test plays |
 | `Tests/` | A helper played by the test, and the real one |
 
 ## How to use it
@@ -21,7 +28,8 @@ let answer = try await started.connection.request("new-key", [String: String]())
 
 ## Depends on / used by
 
-`AviaryKit` and the helper supervisor of [`Gateway`](../Gateway/README.md). Nothing uses it yet.
+`AviaryKit` and the helper supervisor of [`Gateway`](../Gateway/README.md). Used by
+[the service for cluster runs](../Daemon/Service/Cluster/README.md).
 
 ## Rules here
 

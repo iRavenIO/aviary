@@ -148,6 +148,11 @@ extension ForegroundRunner {
             for name in await services.sweepStaging() {
                 log.write("Deleted the staging folder \(name).")
             }
+            if let cluster = services.cluster {
+                do { try await cluster.resume() } catch {
+                    log.write("The runs on clusters could not be read: \(error.message)")
+                }
+            }
             gate.open()
             // After the gate, and in a task of its own, so no answer waits for it.
             // Under a policy that is not valid each would be refused and lose its mark, so they
@@ -187,6 +192,7 @@ extension ForegroundRunner {
                 // A stop that was cut short must not go on to close the database.
                 guard !Task.isCancelled else { return }
                 listener.invalidate()
+                await services.cluster?.close()
                 await services.close()
             })
         guard finished else {

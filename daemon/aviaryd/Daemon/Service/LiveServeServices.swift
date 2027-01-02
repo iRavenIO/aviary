@@ -914,6 +914,27 @@ enum LiveServeServices {
                 await live.close()
             })
         services.goldenImages = goldenImages
+        do {
+            let placesData = try LiveClusters.folder(
+                setup.folder.root, home: setup.homeDirectory)
+            let placesDatabase = try AviaryDatabase(folder: placesData)
+            services.cluster = LiveClusters(
+                dataRoot: setup.folder.root, home: setup.homeDirectory,
+                configRoot: setup.configRoot.path, resources: resources, scope: keychainScope,
+                projects: standbyParts.projects, config: standbyParts.config,
+                agents: standbyParts.agents, credentials: credentials,
+                sshAgent: ChosenSSHAgent(
+                    mac: macSSHAgent, choice: { try await chosenSSHKey.choice() },
+                    passphrase: { try chosenSSHKey.passphrase() }),
+                keychain: hostKeychain, diffHelper: diffHelper, lock: actionLock,
+                policy: { loader.load().policyInForce }, clock: SuspendingTelemetryClock(),
+                waker: AppWaker(appContents: setup.appContents),
+                log: { [log = setup.log] line in log.write(line) }
+            ).make(data: placesData, database: placesDatabase)
+        } catch {
+            // The runs on this Mac need nothing of it.
+            setup.log.write("Clusters are not available: \(error)")
+        }
         services.serverPolicy = serverPolicy
         services.currentPolicy = { loader.load().policyInForce }
         services.modelGateway = {

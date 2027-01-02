@@ -10,10 +10,18 @@ public struct ClusterSignQuestion: Codable, Sendable, Equatable {
     public var git: Bool
     public var user: String?
     public var host: String?
-    public var host_key: String?
-    public var host_checked: Bool
-    public var host_elsewhere: Bool
-    public var once_only: Bool
+    public var hostKey: String?
+    public var hostChecked: Bool
+    public var hostElsewhere: Bool
+    public var onceOnly: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case question, key, git, user, host
+        case hostKey = "host_key"
+        case hostChecked = "host_checked"
+        case hostElsewhere = "host_elsewhere"
+        case onceOnly = "once_only"
+    }
 }
 
 /// The sign-in of this Mac for one call of a run to its model.
@@ -51,13 +59,23 @@ struct ClusterLine: Sendable {
     /// The members of what is kept that this side reads. The helper made them.
     private struct Kept: Decodable {
         struct Model: Decodable { var agent, slot, choice: String }
-        var sign_with: Data?
+        var signWith: Data?
         var model: Model?
+
+        enum CodingKeys: String, CodingKey {
+            case model
+            case signWith = "sign_with"
+        }
     }
     private struct Hold: Encodable, Sendable {
         var kept: RawJSON
-        var run, request_digest: String
+        var run, requestDigest: String
         var resources: String?
+
+        enum CodingKeys: String, CodingKey {
+            case kept, run, resources
+            case requestDigest = "request_digest"
+        }
     }
     private struct Up: Decodable { var up: Bool }
     private struct Host: Decodable {
@@ -95,7 +113,7 @@ struct ClusterLine: Sendable {
         let events = AsyncStream<RemoteMessage>.makeStream()
         let request = Mutex<UInt64>(0)
         let body = Hold(
-            kept: RawJSON(hold.kept), run: hold.run.id, request_digest: hold.run.requestDigest,
+            kept: RawJSON(hold.kept), run: hold.run.id, requestDigest: hold.run.requestDigest,
             resources: kept.model == nil ? nil : hold.resources)
         defer { stands(false) }
         async let answer = connection.request(
@@ -118,7 +136,8 @@ struct ClusterLine: Sendable {
                         open.tasks.withLock { $0.removeValue(forKey: over.question) }?.cancel()
                     }
                 case "ask-host", "ask-sign", "ask-agent", "ask-sign-in":
-                    guard let number = try? decoder.decode(Number.self, from: message.body).question,
+                    guard
+                        let number = try? decoder.decode(Number.self, from: message.body).question,
                         open.tasks.withLock({ $0[number] == nil && $0.count < 64 })
                     else { break }
                     let task = Task {
@@ -154,13 +173,14 @@ struct ClusterLine: Sendable {
         case "ask-sign":
             guard let asked = try? decoder.decode(ClusterSignQuestion.self, from: message.body),
                 let said = await parts.ask(run: hold.run, asked), !Task.isCancelled,
-                said != .project, !(asked.once_only && said == .session)
+                said != .project, !(asked.onceOnly && said == .session)
             else { return }
             reply.answer = said.rawValue
             if said == .once { open.allowed.withLock { $0 += 1 } }
             if said == .session { open.allowed.withLock { $0 = .max } }
         case "ask-agent":
-            guard let key = kept.sign_with, let asked = try? decoder.decode(Agent.self, from: message.body),
+            guard let key = kept.signWith,
+                let asked = try? decoder.decode(Agent.self, from: message.body),
                 open.allowed.withLock({ left in
                     guard left > 0 else { return false }
                     if left != .max { left -= 1 }
@@ -197,13 +217,21 @@ struct RawJSON: Encodable, Sendable {
 
         init(from decoder: any Decoder) throws {
             let value = try decoder.singleValueContainer()
-            if value.decodeNil() { self = .null }
-            else if let it = try? value.decode(Bool.self) { self = .bool(it) }
-            else if let it = try? value.decode(Int64.self) { self = .int(it) }
-            else if let it = try? value.decode(Double.self) { self = .double(it) }
-            else if let it = try? value.decode(String.self) { self = .text(it) }
-            else if let it = try? value.decode([Value].self) { self = .list(it) }
-            else { self = .object(try value.decode([String: Value].self)) }
+            if value.decodeNil() {
+                self = .null
+            } else if let it = try? value.decode(Bool.self) {
+                self = .bool(it)
+            } else if let it = try? value.decode(Int64.self) {
+                self = .int(it)
+            } else if let it = try? value.decode(Double.self) {
+                self = .double(it)
+            } else if let it = try? value.decode(String.self) {
+                self = .text(it)
+            } else if let it = try? value.decode([Value].self) {
+                self = .list(it)
+            } else {
+                self = .object(try value.decode([String: Value].self))
+            }
         }
 
         func encode(to encoder: any Encoder) throws {

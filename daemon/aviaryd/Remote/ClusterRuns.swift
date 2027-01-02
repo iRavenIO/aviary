@@ -11,17 +11,24 @@ public struct ClusterStart: Sendable {
         public var title: String
         /// The value that is sealed to the injector of the run. Nil: the sign-in stays on this Mac, and the line makes the calls.
         public var value: Data?
+        /// The host of the run's model gateway. The value is sealed to it and goes nowhere else. Nil: the definition of the agent names
+        /// the host.
+        public var gateway: String?
 
-        public init(slot: String, choice: String, title: String, value: Data?) {
+        public init(
+            slot: String, choice: String, title: String, value: Data?, gateway: String? = nil
+        ) {
             self.slot = slot
             self.choice = choice
             self.title = title
             self.value = value
+            self.gateway = gateway
         }
     }
 
     public var placeId: String
     public var agentId: String
+    public var projectId = ""
     public var projectRoot: String
     public var cwd: String
     public var title: String?
@@ -30,6 +37,10 @@ public struct ClusterStart: Sendable {
     public var level = "vm"
     /// The settings of the run, as one JSON object.
     public var settings = Data("{}".utf8)
+    /// Variables for the program. They do not stand in the log.
+    public var environment: [String: String] = [:]
+    /// What the files of this Mac say about the run. It is kept here and not sent.
+    public var config = Data("{}".utf8)
     public var signIn: SignIn?
     /// The public half of an SSH key that may sign, as in a file `.pub`.
     public var signWith: String?
@@ -71,6 +82,7 @@ public actor ClusterRuns {
     private let resources: String
     private let pause: Duration
     private let ended: @Sendable (ClusterRun) async -> Void
+    private let asked: @Sendable (ClusterRun, Live) -> Void
     private let log: @Sendable (String) -> Void
 
     private var runs: [String: ClusterRun] = [:]
@@ -84,7 +96,9 @@ public actor ClusterRuns {
     public init(
         places: ClusterPlaces, store: any ClusterRunStore, keys: any PlaceKeyStore,
         launch: RemoteLaunch, parts: any ClusterLineParts, resources: String,
-        pause: Duration = .seconds(1), ended: @escaping @Sendable (ClusterRun) async -> Void = { _ in },
+        pause: Duration = .seconds(1),
+        ended: @escaping @Sendable (ClusterRun) async -> Void = { _ in },
+        asked: @escaping @Sendable (ClusterRun, Live) -> Void = { _, _ in },
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.places = places
@@ -95,6 +109,7 @@ public actor ClusterRuns {
         self.resources = resources
         self.pause = pause
         self.ended = ended
+        self.asked = asked
         self.log = log
     }
 
@@ -125,12 +140,26 @@ public actor ClusterRuns {
 
     private struct NewLine: Encodable, Sendable {
         struct Model: Encodable, Sendable { var agent, slot, choice: String }
-        var sign_with: String?
+        var signWith: String?
         var model: Model?
         var folder: LiveFolder?
+
+        enum CodingKeys: String, CodingKey {
+            case model, folder
+            case signWith = "sign_with"
+        }
     }
     private struct MadeLine: Decodable { var line, kept: KeptJSON }
-    private struct Use: Encodable, Sendable { var slot, choice: String }
+    private struct Use: Encodable, Sendable {
+        var slot, choice: String
+        var hosts: [String]?
+
+        init(_ way: ClusterStart.SignIn) {
+            slot = way.slot
+            choice = way.choice
+            hosts = way.gateway.map { [$0] }
+        }
+    }
     private struct Create: Encodable, Sendable {
         struct Request: Encodable, Sendable {
             struct Program: Encodable, Sendable {
@@ -148,7 +177,7 @@ public actor ClusterRuns {
             }
             struct Inputs: Encodable, Sendable {
                 var files: Files?
-                var prompt: Text?
+                var prompt, environment: Text?
             }
             struct Secret: Encodable, Sendable {
                 var name = "model"
@@ -167,7 +196,12 @@ public actor ClusterRuns {
     }
     private struct Created: Decodable {
         var run: RunAnswer
-        var request_digest: String
+        var requestDigest: String
+
+        enum CodingKeys: String, CodingKey {
+            case run
+            case requestDigest = "request_digest"
+        }
     }
     private struct Input: Encodable, Sendable {
         var run, name: String
@@ -180,8 +214,13 @@ public actor ClusterRuns {
             var use: Use
             var value: Data
         }
-        var run, request_digest: String
+        var run, requestDigest: String
         var secrets: [One]
+
+        enum CodingKeys: String, CodingKey {
+            case run, secrets
+            case requestDigest = "request_digest"
+        }
     }
 
     /// Makes the run and sends what it waits for. `progress` gets words for the person.
@@ -211,7 +250,7 @@ public actor ClusterRuns {
                     from: try await maker.request(
                         "new-line",
                         NewLine(
-                            sign_with: want.signWith,
+                            signWith: want.signWith,
                             model: onMac
                                 ? want.signIn.map {
                                     .init(agent: want.agentId, slot: $0.slot, choice: $0.choice)
@@ -226,13 +265,25 @@ public actor ClusterRuns {
 
         let helper = try await session.helper()
         var inputs = Create.Request.Inputs()
-        var prompt: Data?
+        var texts: [(name: String, data: Data)] = []
+        // The nonce keeps the digest, which stands in the log, from telling a text that can be guessed.
+        var nonce: String {
+            SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64EncodedString()
+        }
         if let text = want.prompt {
-            // The nonce keeps the digest, which stands in the log, from telling a text that can be guessed.
-            let nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-            let data = try JSONEncoder().encode(["nonce": nonce.base64EncodedString(), "text": text])
+            let data = try JSONEncoder().encode(["nonce": nonce, "text": text])
             inputs.prompt = .init(bytes: data.count, digest: Self.digest(data))
-            prompt = data
+            texts.append(("prompt", data))
+        }
+        if !want.environment.isEmpty {
+            struct Variables: Encodable {
+                var nonce: String
+                var variables: [String: String]
+            }
+            let data = try JSONEncoder().encode(
+                Variables(nonce: nonce, variables: want.environment))
+            inputs.environment = .init(bytes: data.count, digest: Self.digest(data))
+            texts.append(("environment", data))
         }
         let archive = "files-\(UUID().uuidString.lowercased()).tar.gz"
         let archivePath = URL(fileURLWithPath: helper.folder).appendingPathComponent(archive)
@@ -245,8 +296,8 @@ public actor ClusterRuns {
             title: want.title, program: .init(agent: want.agentId),
             interaction: want.terminal ? "terminal" : "none",
             life: want.terminal ? "session" : "task", level: want.level,
-            inputs: inputs.files == nil && inputs.prompt == nil ? nil : inputs,
-            secrets: want.signIn.map { [.init(use: .init(slot: $0.slot, choice: $0.choice))] },
+            inputs: inputs.files == nil && texts.isEmpty ? nil : inputs,
+            secrets: want.signIn.map { [.init(use: .init($0))] },
             settings: RawJSON(want.settings), line: line.map { RawJSON($0.asked) })
 
         progress("Asking \(place.name) for the run")
@@ -255,13 +306,14 @@ public actor ClusterRuns {
             from: try await helper.connection.request(
                 "create", Create(request: request, key: UUID().uuidString)))
         guard RunID(rawValue: created.run.id) != nil, runs[created.run.id] == nil else {
-            throw AviaryError(.internal, message: "The place answered with a run that cannot be new.")
+            throw AviaryError(
+                .internal, message: "The place answered with a run that cannot be new.")
         }
         var run = ClusterRun(
             id: created.run.id, placeId: place.id, placeName: place.name, agentId: want.agentId,
             projectRoot: want.projectRoot, cwd: want.cwd, title: want.title,
             askedLevel: want.level, createdAt: Date().epochMicroseconds,
-            requestDigest: created.request_digest, terminal: want.terminal)
+            requestDigest: created.requestDigest, terminal: want.terminal)
         created.run.into(&run)
         run.folder = want.live
         run.signIn = want.signIn?.title
@@ -269,29 +321,32 @@ public actor ClusterRuns {
             (want.signWith == nil ? [] : ["sign"]) + (onMac ? ["model"] : [])
             + (want.live == nil ? [] : ["files"])
         run.settings = want.settings
+        run.projectId = want.projectId
+        run.config = want.config
         run.changesTaken = want.copy == nil ? nil : false
         do {
             if let line { try keys.write(Self.account(run.id), line.kept) }
             try await keep(run)
             try await want.created(run.id)
             goOn(run.id)
-            if let prompt {
+            for (name, data) in texts {
                 _ = try await helper.connection.request(
-                    "input", Input(run: run.id, name: "prompt", data: prompt))
+                    "input", Input(run: run.id, name: name, data: data))
             }
             if inputs.files != nil {
                 progress("Sending the project to \(place.name)")
                 _ = try await helper.connection.request(
-                    "input", Input(run: run.id, name: "files", file: archive), timeout: .seconds(3600))
+                    "input", Input(run: run.id, name: "files", file: archive),
+                    timeout: .seconds(3600))
             }
             if let signIn = want.signIn, let value = signIn.value {
                 progress("Sealing the sign-in for this run")
                 _ = try await helper.connection.request(
                     "secrets",
                     Secrets(
-                        run: run.id, request_digest: run.requestDigest,
+                        run: run.id, requestDigest: run.requestDigest,
                         secrets: [
-                            .init(use: .init(slot: signIn.slot, choice: signIn.choice), value: value)
+                            .init(use: .init(signIn), value: value)
                         ]))
             }
         } catch {
@@ -369,7 +424,8 @@ public actor ClusterRuns {
             throw AviaryError(.internal, message: "The terminal could not be opened.")
         }
         for fd in pair { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
-        let terminal = ClusterTerminal(fd: pair[0], run: id, connection: helper.connection) { words in
+        let terminal = ClusterTerminal(fd: pair[0], run: id, connection: helper.connection) {
+            words in
             Task { await self.terminal(id, words) }
         }
         Task { await terminal.serve() }
@@ -385,7 +441,8 @@ public actor ClusterRuns {
     public func change(_ id: String, settings: Data) async throws(AviaryError) -> Data {
         let answer = try await change(
             id, "change-settings", Change(run: id, settings: RawJSON(settings)))
-        if var run = runs[id], case .object(let new)? = try? JSONDecoder().decode(RecordJSON.self, from: settings),
+        if var run = runs[id],
+            case .object(let new)? = try? JSONDecoder().decode(RecordJSON.self, from: settings),
             case .object(var all)? = try? JSONDecoder().decode(RecordJSON.self, from: run.settings)
         {
             all.merge(new) { $1 }
@@ -404,7 +461,9 @@ public actor ClusterRuns {
 
     private struct AnswerAccess: Encodable, Sendable { var run, request, answer: String }
 
-    public func answer(_ id: String, request: String, answer: AccessAnswer) async throws(AviaryError) {
+    public func answer(_ id: String, request: String, answer: AccessAnswer)
+        async throws(AviaryError)
+    {
         try await change(
             id, "answer-access", AnswerAccess(run: id, request: request, answer: answer.rawValue))
         await questions(id)
@@ -419,7 +478,8 @@ public actor ClusterRuns {
     /// Says which side of a live copy is right: `mac` or `run`. Without a path it is about all that waits.
     public func choose(_ id: String, take: String, paths: [String]) async throws(AviaryError) {
         let folder = try folder(of: id)
-        _ = try await inFolder(id, folder, "choose", Choose(folder: folder, take: take, paths: paths))
+        _ = try await inFolder(
+            id, folder, "choose", Choose(folder: folder, take: take, paths: paths))
     }
 
     private struct Undo: Encodable, Sendable { var folder: LiveFolder }
@@ -429,7 +489,9 @@ public actor ClusterRuns {
     public func undoFolder(_ id: String) async throws(AviaryError) -> [String] {
         let folder = try folder(of: id)
         guard try found(id).isEnded, lines[id] == nil else {
-            throw AviaryError(.invalidState, message: "Stop the run first. Its live copy still works on this folder.")
+            throw AviaryError(
+                .invalidState,
+                message: "Stop the run first. Its live copy still works on this folder.")
         }
         let data = try await inFolder(id, folder, "undo-folder", Undo(folder: folder))
         return (try? JSONDecoder().decode(Undone.self, from: data))?.kept ?? []
@@ -481,7 +543,9 @@ public actor ClusterRuns {
             let helper = try await session(of: run).helper()
             let result = try JSONDecoder().decode(
                 Result.self, from: try await helper.connection.request("result", OneRun(run: id)))
-            guard let part = result.parts?.first(where: { $0.part == "changes" }) else { return false }
+            guard let part = result.parts?.first(where: { $0.part == "changes" }) else {
+                return false
+            }
             let name = "changes-\(UUID().uuidString.lowercased()).tar.gz"
             let path = URL(fileURLWithPath: helper.folder).appendingPathComponent(name)
             defer { try? FileManager.default.removeItem(at: path) }
@@ -530,7 +594,8 @@ public actor ClusterRuns {
     /// Takes a place off this Mac. One with a run that has not ended stays.
     public func removePlace(_ id: String) async throws(AviaryError) {
         guard !runs.values.contains(where: { $0.placeId == id && !$0.isEnded }) else {
-            throw AviaryError(.invalidState, message: "A run at this place has not ended. Stop it first.")
+            throw AviaryError(
+                .invalidState, message: "A run at this place has not ended. Stop it first.")
         }
         try await places.remove(id)
         await sessions.removeValue(forKey: id)?.close()
@@ -569,7 +634,9 @@ public actor ClusterRuns {
         guard follows[id] == nil else { return }
         follows[id] = Task { await follow(id) }
         if runs[id]?.isEnded == false { renewals[id] = Task { await renew(id) } }
-        guard let run = runs[id], !run.isEnded, !run.channels.isEmpty, lines[id] == nil else { return }
+        guard let run = runs[id], !run.isEnded, !run.channels.isEmpty, lines[id] == nil else {
+            return
+        }
         live[id, default: Live()].line = false
         lines[id] = Task { await hold(run) }
     }
@@ -657,9 +724,13 @@ public actor ClusterRuns {
             guard let number = event.record else { return }
             try await store.append(run: id, number: number, record: event.data)
             // A question comes and goes with a record of its own.
-            if event.data.range(of: Data(#""note":"access-request""#.utf8)) != nil { await questions(id) }
+            if event.data.range(of: Data(#""note":"access-request""#.utf8)) != nil {
+                await questions(id)
+            }
         case "seal":
-            guard let verified = event.verified, var run = runs[id], verified > run.verified else { return }
+            guard let verified = event.verified, var run = runs[id], verified > run.verified else {
+                return
+            }
             run.verified = verified
             try await keep(run)
         case "state": await refresh(id)
@@ -682,6 +753,7 @@ public actor ClusterRuns {
         guard run.runState == .running else { return set(id) { $0.questions = Live().questions } }
         if let data = try? await session(of: run).request("access-requests", OneRun(run: id)) {
             set(id) { $0.questions = data }
+            asked(run, now(id))
         }
     }
 
@@ -694,7 +766,9 @@ public actor ClusterRuns {
             var session: PlaceSession?
             do {
                 guard let kept = try keys.read(Self.account(id)) else {
-                    set(id) { $0.away = "The key of the line to this Mac is gone from the Keychain." }
+                    set(id) {
+                        $0.away = "The key of the line to this Mac is gone from the Keychain."
+                    }
                     return
                 }
                 let place = try await places.place(run.placeId)
@@ -709,7 +783,9 @@ public actor ClusterRuns {
                     folder: { status in Task { await self.folder(id, status) } })
                 try await line.serve(try await own.helper().connection)
             } catch {
-                if !Task.isCancelled { log("The line of run \(id) broke: \(Self.shown(error).message)") }
+                if !Task.isCancelled {
+                    log("The line of run \(id) broke: \(Self.shown(error).message)")
+                }
             }
             await session?.close()
             if Task.isCancelled { break }
@@ -758,7 +834,9 @@ public actor ClusterRuns {
         async throws(AviaryError) -> Data
     {
         let run = try found(id)
-        do { return try await session(of: run).request(type, body) } catch { throw Self.shown(error) }
+        do { return try await session(of: run).request(type, body) } catch {
+            throw Self.shown(error)
+        }
     }
 
     private static func account(_ run: String) -> String { "line_" + run }
@@ -776,7 +854,8 @@ public actor ClusterRuns {
                         $0.properties.generalCategory) ? " " : $0
                 }))
         return AviaryError(
-            error.code == "run_not_found" ? .notFound : .invalidState, message: "The place says: \(text)")
+            error.code == "run_not_found" ? .notFound : .invalidState,
+            message: "The place says: \(text)")
     }
 
     static func digest(_ data: Data) -> String {

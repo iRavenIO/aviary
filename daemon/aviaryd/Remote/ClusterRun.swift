@@ -8,6 +8,7 @@ public struct ClusterRun: Codable, Sendable, Equatable {
     /// The name that the person gave the place.
     public var placeName: String
     public var agentId: String
+    public var projectId = ""
     public var projectRoot: String
     public var cwd: String
     public var title: String?
@@ -39,6 +40,8 @@ public struct ClusterRun: Codable, Sendable, Equatable {
     public var signIn: String?
     /// The settings that the run was asked for, one JSON object, with what was changed since. The place can hold it to less.
     public var settings = Data("{}".utf8)
+    /// What the files of this Mac say about the run, for the review of its changes.
+    public var config = Data("{}".utf8)
     /// Nil: no copy of the folder is here to compare with. False: the changed files are still to be fetched.
     public var changesTaken: Bool?
 
@@ -77,25 +80,38 @@ public struct LiveFolderStatus: Codable, Sendable, Equatable {
     public var took = 0
     public var gave = 0
     public var conflicts: [String]?
-    public var run_deletes: [String]?
-    public var mac_deletes: [String]?
+    public var runDeletes: [String]?
+    public var macDeletes: [String]?
     public var left: [String: String]?
     public var done: Bool?
     public var waiting = 0
     public var stays = 0
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case files, took, gave, conflicts, left, done, waiting, stays
+        case runDeletes = "run_deletes"
+        case macDeletes = "mac_deletes"
+    }
 }
 
 /// The run as the API gives it. Every text in it is one of the place.
 struct RunAnswer: Decodable, Sendable {
     struct End: Decodable, Sendable {
         var reason: String?
-        var exit_status: Int?
+        var exitStatus: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case reason
+            case exitStatus = "exit_status"
+        }
     }
     struct Standby: Decodable, Sendable { var since: String }
     var id: String
     var state: String
     var level: String?
-    var started_at, ended_at: String?
+    var startedAt, endedAt: String?
     var end: End?
     var standby: Standby?
 
@@ -110,11 +126,17 @@ struct RunAnswer: Decodable, Sendable {
         guard id == run.id, Self.states.contains(state), !run.isEnded else { return }
         run.state = state
         if let level, Self.levels.contains(level) { run.level = level }
-        run.startedAt = started_at.flatMap(placeTime) ?? run.startedAt
-        run.endedAt = ended_at.flatMap(placeTime) ?? run.endedAt
-        run.exitStatus = end?.exit_status.flatMap { (0...255).contains($0) ? $0 : nil }
+        run.startedAt = startedAt.flatMap(placeTime) ?? run.startedAt
+        run.endedAt = endedAt.flatMap(placeTime) ?? run.endedAt
+        run.exitStatus = end?.exitStatus.flatMap { (0...255).contains($0) ? $0 : nil }
         run.endReason = end?.reason.flatMap { word($0) }
         run.standbySince = state == "running" ? standby.flatMap { placeTime($0.since) } : nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case end, id, state, level, standby
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
     }
 }
 

@@ -24,7 +24,8 @@ extension GRDB.Database {
             members["seq"] == .int(Int64(number)), members["run_id"] == .string(run.rawValue),
             members["prev_hash"] == head.map({ .string($0) }), case .int(let ts)? = members["ts"]
         else {
-            throw AviaryError(.invalidState, message: "A record of the place does not go on from the last one.")
+            throw AviaryError(
+                .invalidState, message: "A record of the place does not go on from the last one.")
         }
         func text(_ name: String) -> String? {
             if case .string(let text)? = members[name] { text } else { nil }
@@ -47,14 +48,18 @@ extension GRDB.Database {
             kind: text("kind").flatMap(EventKind.init(rawValue:)) ?? .system,
             source: source ?? .agentHook,
             trust: source == nil ? .agent : text("trust").flatMap(Trust.init(rawValue:)) ?? .agent,
-            parentId: whole("parent_seq").flatMap { Int(exactly: $0) }, toolUseId: text("tool_use_id"),
-            summary: summary, status: text("outcome").flatMap(EventStatus.init(rawValue:)) ?? .error,
-            attrs: members["attrs"], blobs: blobs, prevHash: head, hash: CanonicalEvent.hash(record))
+            parentId: whole("parent_seq").flatMap { Int(exactly: $0) },
+            toolUseId: text("tool_use_id"),
+            summary: summary,
+            status: text("outcome").flatMap(EventStatus.init(rawValue:)) ?? .error,
+            attrs: members["attrs"], blobs: blobs, prevHash: head, hash: CanonicalEvent.hash(record)
+        )
         var row = try event.databaseDictionary
         row["canonical"] = record.databaseValue
         let names = row.keys.sorted()
         try execute(
-            sql: "INSERT INTO events (\(names.joined(separator: ", "))) VALUES (\(names.map { _ in "?" }.joined(separator: ", ")))",
+            sql:
+                "INSERT INTO events (\(names.joined(separator: ", "))) VALUES (\(names.map { _ in "?" }.joined(separator: ", ")))",
             arguments: StatementArguments(names.map { row[$0] ?? DatabaseValue.null }))
         try execute(
             sql: "INSERT INTO events_fts (runId, eventId, summary, content) VALUES (?, ?, ?, '')",

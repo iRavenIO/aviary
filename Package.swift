@@ -42,7 +42,7 @@ let package = Package(
             name: "AviaryConfig",
             dependencies: ["AviaryKit", .product(name: "Yams", package: "Yams")],
             path: "daemon/aviaryd/Config",
-            exclude: ["Tests"]
+            exclude: ["Tests", "TestSupport"]
         ),
         .testTarget(
             name: "AviaryConfigTests",
@@ -133,11 +133,16 @@ let package = Package(
             name: "AviaryRemote",
             dependencies: ["AviaryKit", "AviaryGateway"],
             path: "daemon/aviaryd/Remote",
-            exclude: ["Tests", "README.md"]
+            exclude: ["Tests", "TestSupport", "README.md"]
+        ),
+        .target(
+            name: "AviaryRemoteTestSupport",
+            dependencies: ["AviaryRemote", "AviaryKit"],
+            path: "daemon/aviaryd/Remote/TestSupport"
         ),
         .testTarget(
             name: "AviaryRemoteTests",
-            dependencies: ["AviaryRemote"],
+            dependencies: ["AviaryRemote", "AviaryRemoteTestSupport"],
             path: "daemon/aviaryd/Remote/Tests"
         ),
         .target(
@@ -182,7 +187,7 @@ let package = Package(
             dependencies: [
                 "AviaryRuns", "AviaryChanges", "AviaryWorkspace", "AviaryVM", "AviaryTelemetry",
                 "AviaryImages", "AviaryGateway", "AviaryCredentials", "AviaryConfig",
-                "AviaryStorage",
+                "AviaryRemote", "AviaryStorage",
                 "AviaryKit",
             ],
             path: "daemon/aviaryd/Daemon",
@@ -192,7 +197,8 @@ let package = Package(
         .testTarget(
             name: "AviarydTests",
             dependencies: [
-                "aviaryd", "AviaryTestSupport", "AviaryRuns", "AviaryWorkspace", "AviaryVM",
+                "aviaryd", "AviaryRemote", "AviaryRemoteTestSupport", "AviaryTestSupport",
+                "AviaryRuns", "AviaryWorkspace", "AviaryVM",
                 "AviaryTelemetry", "AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],

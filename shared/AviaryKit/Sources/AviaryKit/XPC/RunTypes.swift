@@ -109,6 +109,8 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// How long the run lives. Nil means `session`, and a request of an older client.
     /// An unknown word fails the decode. Protocol 55.
     public var life: RunLife?
+    /// The run is on a cluster. Nil: on this Mac. Protocol 70.
+    public var place: StartRunPlace?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -127,8 +129,9 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil, ssh: Bool? = nil,
         directRoots: [String]? = nil, browserScope: String? = nil,
         keepRunning: Bool? = nil, restart: RestartRule? = nil,
-        interaction: RunInteraction? = nil, life: RunLife? = nil
+        interaction: RunInteraction? = nil, life: RunLife? = nil, place: StartRunPlace? = nil
     ) {
+        self.place = place
         self.interaction = interaction
         self.life = life
         self.keepRunning = keepRunning
@@ -481,6 +484,8 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// Why an ended run ended. Nil for a run of an older version, in a reply without the key, and
     /// for a word this version does not know.
     public var endReason: RunEndReason?
+    /// Set for a run on a cluster. Nil: on this Mac, and in a reply without the key. Protocol 70.
+    public var place: RunPlaceState?
 
     /// The bounds of `notes`: 8 and 512.
     public static let maxNotes = 8
@@ -498,8 +503,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         permissionModeAsked: AgentLiveMode? = nil, resumeRefusal: String? = nil,
         chainHead: String? = nil, keepRunning: Bool? = nil, restartRule: RestartRule? = nil,
         interaction: RunInteraction? = nil, life: RunLife? = nil,
-        pauseReason: RunPauseReason? = nil, endReason: RunEndReason? = nil
+        pauseReason: RunPauseReason? = nil, endReason: RunEndReason? = nil,
+        place: RunPlaceState? = nil
     ) {
+        self.place = place
         self.interaction = interaction
         self.life = life
         self.pauseReason = pauseReason
@@ -540,7 +547,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
         case resumeOf, networkMode, startPermissionMode, permissionMode, permissionModeAsked
         case resumeRefusal, chainHead, sift, keepRunning, restartRule
-        case interaction, life, pauseReason, endReason
+        case interaction, life, pauseReason, endReason, place
     }
 
     public init(from decoder: any Decoder) throws {
@@ -585,6 +592,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         pauseReason = (try? c.decodeIfPresent(RunPauseReason.self, forKey: .pauseReason)) ?? nil
         endReason =
             (try? c.decodeIfPresent(RunEndReason.self, forKey: .endReason)) ?? nil
+        place = try c.decodeIfPresent(RunPlaceState.self, forKey: .place)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

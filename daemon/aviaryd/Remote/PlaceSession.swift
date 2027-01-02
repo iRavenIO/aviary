@@ -29,7 +29,8 @@ public struct RemoteLaunch: Sendable {
             async throws(AviaryError) -> Started
 
     public init(
-        start: @escaping @Sendable (ClusterPlace, Folder?, Bool) async throws(AviaryError) -> Started
+        start:
+            @escaping @Sendable (ClusterPlace, Folder?, Bool) async throws(AviaryError) -> Started
     ) { self.start = start }
 }
 
@@ -107,5 +108,10 @@ actor PlaceSession {
 /// A new key of this Mac for a place. Its public half is what an administrator writes into a `RunAccess`.
 public struct NewPlaceKey: Decodable, Sendable {
     public var key: String
-    public var public_key: String
+    public var publicKey: String
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case publicKey = "public_key"
+    }
 }

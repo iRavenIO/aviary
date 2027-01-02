@@ -19,6 +19,7 @@ it for the real value outside the VM. It is the library `AviaryCredentials`.
 | `HostKeychainLink.swift` | A Keychain item that a sign-in way may link to |
 | `BrowserSecretStore.swift` | Passwords typed in the agent browser |
 | `KeychainSealKeyStore.swift` | The keys that seal the local log |
+| `KeychainPlaceKeyStore.swift` | The keys of the clusters that the person added |
 | `KeychainSealMarkStore.swift` | The marks of the newest sealed heads, one item for each data folder |
 | `KeychainServerPolicyMarkStore.swift` | The highest policy version taken from each server ([ADR 0015](../../../docs/adr/0015-policy-from-the-server.md)) |
 | [`Tests/`](Tests/README.md) | Tests |

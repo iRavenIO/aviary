@@ -9,10 +9,21 @@ final class ClusterTerminal: Sendable {
     private struct Attach: Encodable, Sendable {
         var run: String
         var exec = "main"
-        var stdout_position: UInt64 = 0
-        var stderr_position: UInt64 = 0
+        var stdoutPosition: UInt64 = 0
+        var stderrPosition: UInt64 = 0
+
+        enum CodingKeys: String, CodingKey {
+            case run, exec
+            case stdoutPosition = "stdout_position"
+            case stderrPosition = "stderr_position"
+        }
     }
-    private struct Attached: Decodable { var terminal_filter: Bool? }
+    private struct Attached: Decodable {
+        var terminalFilter: Bool?
+        enum CodingKeys: String, CodingKey {
+            case terminalFilter = "terminal_filter"
+        }
+    }
     private struct Output: Decodable {
         var stream: Int
         var position: UInt64
@@ -37,8 +48,13 @@ final class ClusterTerminal: Sendable {
     private struct Answer: Decodable {
         struct Exit: Decodable {
             var reason: String
-            var exit_status: Int?
+            var exitStatus: Int?
             var signal: String?
+
+            enum CodingKeys: String, CodingKey {
+                case reason, signal
+                case exitStatus = "exit_status"
+            }
         }
         var exit: Exit
     }
@@ -95,7 +111,7 @@ final class ClusterTerminal: Sendable {
         }
         do {
             let end = try JSONDecoder().decode(Answer.self, from: try await answer).exit
-            let code = end.exit_status.flatMap { (0...255).contains($0) ? $0 : nil }
+            let code = end.exitStatus.flatMap { (0...255).contains($0) ? $0 : nil }
             // A program that the place ended has no status of its own. A local run ends with a signal then.
             await write(.exit(code: code ?? 1, signal: 0))
             told(nil)
@@ -116,10 +132,12 @@ final class ClusterTerminal: Sendable {
         switch message.type {
         case "attached":
             guard let attached = try? decoder.decode(Attached.self, from: message.body),
-                attached.terminal_filter == true
+                attached.terminalFilter == true
             else {
                 // What the program writes can steer a terminal. A place that does not clean it is not shown.
-                return stop("The place does not clean what the program writes to the terminal, so it is not shown.")
+                return stop(
+                    "The place does not clean what the program writes to the terminal, so it is not shown."
+                )
             }
             told(nil)
             if let size = flow.withLock({ $0.size }) {
@@ -137,19 +155,23 @@ final class ClusterTerminal: Sendable {
             }
             try? connection.tell(
                 "taken", id: id,
-                Taken(stream: output.stream, position: output.position &+ UInt64(output.data.count)))
+                Taken(stream: output.stream, position: output.position &+ UInt64(output.data.count))
+            )
         case "accepted":
             if let accepted = try? decoder.decode(Accepted.self, from: message.body) {
                 flow.withLock { $0.taken = max($0.taken, accepted.bytes) }
                 room.signal()
             }
         case "unsure":
-            guard let unsure = try? decoder.decode(Unsure.self, from: message.body), unsure.bytes >= 0
+            guard let unsure = try? decoder.decode(Unsure.self, from: message.body),
+                unsure.bytes >= 0
             else { return }
             flow.withLock { $0.taken = $0.typed }
             room.signal()
             if unsure.bytes > 0 {
-                told("The connection broke while you typed. Nobody can tell whether the last \(unsure.bytes) bytes arrived.")
+                told(
+                    "The connection broke while you typed. Nobody can tell whether the last \(unsure.bytes) bytes arrived."
+                )
             }
         case "waiting": told("The place does not answer. Aviary tries again.")
         default: break  // a gap: these bytes are gone, and the next output follows
@@ -169,7 +191,9 @@ final class ClusterTerminal: Sendable {
             Self.writes.async {
                 var at = 0
                 while at < bytes.count {
-                    let n = bytes[at...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+                    let n = bytes[at...].withUnsafeBytes {
+                        Darwin.write(fd, $0.baseAddress, $0.count)
+                    }
                     if n < 0, errno == EINTR { continue }
                     if n <= 0 { break }
                     at += n
@@ -223,7 +247,8 @@ final class ClusterTerminal: Sendable {
         case .resize(let rows, let columns):
             guard (1...1000).contains(rows), (1...1000).contains(columns) else { return true }
             flow.withLock { $0.size = (columns, rows) }
-            return (try? connection.tell("resize", id: id, Size(columns: columns, rows: rows))) != nil
+            return (try? connection.tell("resize", id: id, Size(columns: columns, rows: rows)))
+                != nil
         case .endOfInput:
             return (try? connection.tell("type-end", id: id, Nothing())) != nil
         case .signal(let signal):

@@ -470,6 +470,20 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
 
+    /// `places(PlacesRequest) -> PlacesReply`: lists the clusters the person added, after it added
+    /// or removed one. Protocol 70.
+    func places(
+        request: Data,
+        reply: @escaping @Sendable (_ places: Data?, _ error: Data?) -> Void
+    )
+
+    /// `runFolder(RunFolderRequest) -> RunFolderReply`: decides what waits in the live copy of a
+    /// run on a cluster, or undoes what the run changed in the folder. Protocol 70.
+    func runFolder(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
     /// `actionLock(ActionLockRequest) -> ActionLockState`: reads, opens or closes the lock before
     /// the actions that need an administrator's password, or sets its minutes. Protocol 66.
     func actionLock(

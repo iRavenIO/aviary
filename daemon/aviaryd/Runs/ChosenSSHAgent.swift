@@ -34,6 +34,14 @@ public struct ChosenSSHAgent: SSHAgentClient {
     private static let unread = AviaryError(
         .internal, message: "The chosen SSH key could not be read from Aviary's store.")
 
+    /// The public half of the key that runs use: the chosen one, or the only one of the Mac's agent.
+    /// Nil when there is none, or several and the person chose none of them.
+    public func onlyKey() async throws(AviaryError) -> Data? {
+        let answer = try await exchange([SSHAgentWire.requestIdentities], limit: .seconds(10))
+        guard let keys = SSHAgentWire.parseIdentities(answer), keys.count == 1 else { return nil }
+        return Data(keys[0].blob)
+    }
+
     public func exchange(_ message: [UInt8], limit: Duration) async throws(AviaryError)
         -> [UInt8]
     {

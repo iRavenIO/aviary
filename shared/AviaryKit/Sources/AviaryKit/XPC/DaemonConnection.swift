@@ -769,6 +769,26 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Lists the clusters the person added, after it added or removed one. Protocol 70.
+    public func places(_ request: PlacesRequest = PlacesRequest()) async throws -> PlacesReply {
+        let payload = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.places(request: payload) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Decides what waits in the live copy of a run, or undoes it. Protocol 70.
+    public func runFolder(_ request: RunFolderRequest) async throws -> RunFolderReply {
+        let payload = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.runFolder(request: payload) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Reads, opens or closes the lock, or sets its minutes. Protocol 66.
     public func actionLock(_ request: ActionLockRequest) async throws -> ActionLockState {
         let payload = try XPCEnvelope.encode(request)

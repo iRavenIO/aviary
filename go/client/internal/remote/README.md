@@ -9,6 +9,7 @@ with [`go/client`](../../README.md). [`SPEC.md`](SPEC.md) has the protocol.
 | `wire.go` | Frames, the form of each message, the limits |
 | `serve.go` | The requests, the files in the folder, the errors |
 | `streams.go` | `follow` and `attach`: limits, breaks, what was typed |
+| `files.go` | Pack a project for a run, and take the changed files of one |
 | `line.go` | The line of a run to this Mac, with the daemon as the one that is asked |
 | `remote_test.go` | A daemon of the test against the [stand-in](../stand/README.md) of a place |
 | `vectors_test.go` | The frames in [`tests/fixtures/remote-vectors`](../../../../tests/fixtures/remote-vectors/README.md) |

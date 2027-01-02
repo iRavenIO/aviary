@@ -4,7 +4,9 @@ import Foundation
 public enum KnownServers {
     /// `same`, `other`, `elsewhere` or `unknown`, as `line` of av-remote takes it. `ssh-keygen` looks for the name, since it can be
     /// written there as a hash.
-    public static func look(host: String, key: Data, home: String = NSHomeDirectory()) async -> String {
+    public static func look(host: String, key: Data, home: String = NSHomeDirectory()) async
+        -> String
+    {
         let list = home + "/.ssh/known_hosts"
         let all = (try? String(contentsOfFile: list, encoding: .utf8)) ?? ""
         guard !host.isEmpty, !host.hasPrefix("-"), host.utf8.count <= 300, !all.isEmpty else {
@@ -43,13 +45,15 @@ public enum KnownServers {
         }
         for line in words(named) where line.count >= 3 && !line[0].hasPrefix("@") {
             if line[2] == own { return "same" }
-            if Data(base64Encoded: String(line[2])) != nil, line[1] == kind(of: key) { found = "other" }
+            if Data(base64Encoded: String(line[2])) != nil, line[1] == kind(of: key) {
+                found = "other"
+            }
         }
         return found
     }
 
     /// The name of the kind, which a public key begins with.
-    static func kind(of key: Data) -> String {
+    public static func kind(of key: Data) -> String {
         let bytes = [UInt8](key)
         guard bytes.count >= 4 else { return "" }
         let length = bytes[..<4].reduce(0) { $0 << 8 | Int($1) }

@@ -20,6 +20,17 @@ public struct RunLaunch: Sendable {
     /// True when a resume started nothing: `runId` is the live run of the same chain of
     /// resumes. No terminal; the client attaches.
     public var liveRun = false
+
+    public init(
+        runId: RunID, banner: String, warnings: [String], terminal: FileHandle?,
+        liveRun: Bool = false
+    ) {
+        self.runId = runId
+        self.banner = banner
+        self.warnings = warnings
+        self.terminal = terminal
+        self.liveRun = liveRun
+    }
 }
 
 /// Why a run ended Interrupted.

@@ -167,6 +167,14 @@ extension FakeDaemon {
         actionLock(request: request, reply: reply)
     }
 
+    func places(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        actionLock(request: request, reply: reply)
+    }
+
+    func runFolder(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        actionLock(request: request, reply: reply)
+    }
+
     func actionLock(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<LogMarksReply, AviaryError>.failure(

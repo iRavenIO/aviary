@@ -11,6 +11,7 @@
 | `DaemonAPI.swift`, `ProjectSettings.swift`, `ImageListing.swift`, `SignInWayList.swift` | The XPC API and its replies, among them `takeServerPolicy`, `forgetServerPolicy` and `serverPolicy` for a server's policy ([ADR 0015](../../../../docs/adr/0015-policy-from-the-server.md)) |
 | `ChangeRequests.swift`, `EventRequests.swift`, `ContainerRequests.swift`, `BrowserRequests.swift`, `AccessAnswers.swift`, `KeyQuestions.swift`, `AccessRequestServing.swift`, `DesktopAccessHooks.swift` | Requests by topic |
 | `Live*.swift` | The real services behind the API |
+| [`Cluster`](Cluster/README.md) | The runs that go on in a cluster |
 | `SSHRelay.swift`, `AppWaker.swift` | SSH bytes; open an app |
 
 ## Depends on / used by

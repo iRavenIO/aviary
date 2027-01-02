@@ -44,17 +44,22 @@ public actor ClusterPlaces {
     public func add(path: String, name: String) throws(AviaryError) -> ClusterPlace {
         var places = try all()
         guard places.count < Self.maxPlaces else {
-            throw AviaryError(.invalidState, message: "There are \(Self.maxPlaces) places already. Remove one first.")
+            throw AviaryError(
+                .invalidState,
+                message: "There are \(Self.maxPlaces) places already. Remove one first.")
         }
         let read = try ClusterPlace.read(
             path: path, name: name, id: "place_" + UUID().uuidString.lowercased())
         guard !places.contains(where: { $0.name == read.place.name }) else {
-            throw AviaryError(.invalidState, message: "There is a place with the name \(read.place.name) already.")
+            throw AviaryError(
+                .invalidState, message: "There is a place with the name \(read.place.name) already."
+            )
         }
         do {
             if let key = read.key { try keys.write(read.place.id, Data(key.utf8)) }
         } catch {
-            throw AviaryError(.internal, message: "The key of the place could not be kept in the Keychain.")
+            throw AviaryError(
+                .internal, message: "The key of the place could not be kept in the Keychain.")
         }
         places.append(read.place)
         do { try save(places) } catch {
@@ -75,7 +80,8 @@ public actor ClusterPlaces {
         do {
             return try keys.read(place.id).flatMap { String(data: $0, encoding: .utf8) }
         } catch {
-            throw AviaryError(.internal, message: "The key of the place could not be read from the Keychain.")
+            throw AviaryError(
+                .internal, message: "The key of the place could not be read from the Keychain.")
         }
     }
 
@@ -85,12 +91,14 @@ public actor ClusterPlaces {
             encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
             let folder = file.deletingLastPathComponent()
             try FileManager.default.createDirectory(
-                at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                at: folder, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
             let next = folder.appendingPathComponent(".places.json.new")
             try? FileManager.default.removeItem(at: next)
-            guard FileManager.default.createFile(
-                atPath: next.path, contents: try encoder.encode(places),
-                attributes: [.posixPermissions: 0o600]), rename(next.path, file.path) == 0
+            guard
+                FileManager.default.createFile(
+                    atPath: next.path, contents: try encoder.encode(places),
+                    attributes: [.posixPermissions: 0o600]), rename(next.path, file.path) == 0
             else { throw CocoaError(.fileWriteUnknown) }
         } catch {
             throw AviaryError(.internal, message: "The list of places could not be saved.")

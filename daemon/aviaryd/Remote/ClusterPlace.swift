@@ -18,12 +18,20 @@ public struct ClusterPlace: Codable, Sendable, Equatable {
     /// The file with the token, read again for each use, since a cluster renews it. Its content is kept nowhere.
     public var tokenFile: String?
 
+    /// Where the cluster is, for the person to tell two places apart.
+    public var address: String { server ?? relay ?? api ?? "" }
+
     /// What of it goes to the helper in `open`.
     struct Opening: Encodable, Sendable {
         struct Place: Encodable, Sendable {
             var server, relay, ca: String?
             var fingerprint, identity: String
-            var created_by, api, namespace: String?
+            var createdBy, api, namespace: String?
+
+            enum CodingKeys: String, CodingKey {
+                case server, relay, ca, fingerprint, identity, api, namespace
+                case createdBy = "created_by"
+            }
         }
         var place: Place
         var key, token: String?
@@ -33,11 +41,11 @@ public struct ClusterPlace: Codable, Sendable, Equatable {
         Opening(
             place: .init(
                 server: server, relay: relay, ca: ca, fingerprint: fingerprint, identity: identity,
-                created_by: createdBy, api: api, namespace: namespace), key: key, token: token)
+                createdBy: createdBy, api: api, namespace: namespace), key: key, token: token)
     }
 
     /// The port of a relay on this Mac, which the sandbox of the helper has to open. Nil for every other address.
-    var relayPort: UInt16? {
+    public var relayPort: UInt16? {
         for address in [server, relay, api] {
             guard let address, let parts = URLComponents(string: address),
                 let host = parts.host, ["localhost", "127.0.0.1", "[::1]"].contains(host)
@@ -61,13 +69,23 @@ extension ClusterPlace {
 
     /// The names in the file are those of `aviary-run` (`go/client/place.go`).
     private struct File: Decodable {
-        var server, key_file, relay, ca_file, token_file, fingerprint, identity_file, created_by: String?
+        var server, keyFile, relay, caFile, tokenFile, fingerprint, identityFile,
+            createdBy: String?
         var api, namespace: String?
 
         static let names: Set<String> = [
             "server", "key_file", "relay", "ca_file", "token_file", "fingerprint", "identity_file",
             "created_by", "api", "namespace",
         ]
+
+        enum CodingKeys: String, CodingKey {
+            case server, relay, fingerprint, api, namespace
+            case keyFile = "key_file"
+            case caFile = "ca_file"
+            case tokenFile = "token_file"
+            case identityFile = "identity_file"
+            case createdBy = "created_by"
+        }
     }
 
     /// Reads the file at `path` and the files that it names, seen from its folder.
@@ -86,7 +104,8 @@ extension ClusterPlace {
             let file = try? JSONDecoder().decode(File.self, from: data)
         else { throw refused("This is no file of a place.") }
         if let other = whole.keys.filter({ !File.names.contains($0) }).min() {
-            throw refused("The file of the place has \"\(shown(other))\", which this version does not know.")
+            throw refused(
+                "The file of the place has \"\(shown(other))\", which this version does not know.")
         }
         let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
         func beside(_ name: String?) -> String? {
@@ -105,18 +124,24 @@ extension ClusterPlace {
             guard let parts = URLComponents(string: address), parts.scheme == "https",
                 parts.host?.isEmpty == false, parts.user == nil, parts.query == nil,
                 parts.fragment == nil
-            else { throw refused("An address of a place begins with https:// and has no more than a host and a path.") }
+            else {
+                throw refused(
+                    "An address of a place begins with https:// and has no more than a host and a path."
+                )
+            }
         }
         guard (file.server ?? "").isEmpty != (file.relay ?? "").isEmpty else {
             throw refused("The file of a place names one address: server or relay.")
         }
         guard let fingerprint = file.fingerprint, !fingerprint.isEmpty,
-            let identity = try text(file.identity_file)
+            let identity = try text(file.identityFile)
         else {
-            throw refused("The file of a place needs fingerprint and identity_file, so that nobody else can stand in for it.")
+            throw refused(
+                "The file of a place needs fingerprint and identity_file, so that nobody else can stand in for it."
+            )
         }
-        let key = try text(file.key_file)
-        guard key != nil || file.token_file != nil else {
+        let key = try text(file.keyFile)
+        guard key != nil || file.tokenFile != nil else {
             throw refused("The file of the place has no key_file and no token_file.")
         }
         func given(_ text: String?) -> String? { text?.isEmpty == false ? text : nil }
@@ -124,8 +149,8 @@ extension ClusterPlace {
             place: ClusterPlace(
                 id: id, name: name, server: given(file.server), relay: given(file.relay),
                 api: given(file.api), namespace: given(file.namespace), fingerprint: fingerprint,
-                identity: identity, ca: try text(file.ca_file), createdBy: given(file.created_by),
-                tokenFile: beside(file.token_file)), key: key)
+                identity: identity, ca: try text(file.caFile), createdBy: given(file.createdBy),
+                tokenFile: beside(file.tokenFile)), key: key)
     }
 
     /// The token as its file has it now.
@@ -153,6 +178,9 @@ extension ClusterPlace {
     }
 
     private static func shown(_ text: String) -> String {
-        String(text.unicodeScalars.prefix(40).filter { $0.isASCII && $0.value >= 32 && $0.value != 127 }.map(Character.init))
+        String(
+            text.unicodeScalars.prefix(40).filter {
+                $0.isASCII && $0.value >= 32 && $0.value != 127
+            }.map(Character.init))
     }
 }

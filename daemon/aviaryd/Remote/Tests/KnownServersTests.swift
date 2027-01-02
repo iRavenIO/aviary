@@ -27,7 +27,8 @@ import Testing
             ("a b\n", "a b\n", "unknown"),
         ]
         for (named, all, says) in cases {
-            #expect(KnownServers.judge(named: named, all: all, key: good) == says, "\(named)|\(all)")
+            #expect(
+                KnownServers.judge(named: named, all: all, key: good) == says, "\(named)|\(all)")
         }
         #expect(KnownServers.kind(of: Data([0, 0, 0, 9, 1])) == "")
     }
@@ -42,7 +43,8 @@ import Testing
             to: home.appendingPathComponent(".ssh/known_hosts"))
         let key = try #require(Data(base64Encoded: known))
         #expect(await KnownServers.look(host: "github.com", key: key, home: home.path) == "same")
-        #expect(await KnownServers.look(host: "evil.example", key: key, home: home.path) == "elsewhere")
+        #expect(
+            await KnownServers.look(host: "evil.example", key: key, home: home.path) == "elsewhere")
         #expect(await KnownServers.look(host: "-R", key: Data([1]), home: home.path) == "unknown")
     }
 }

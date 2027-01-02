@@ -13,6 +13,7 @@ local log with its chain and seals, and the folder layout. It is the library `Av
 | `EventAppend.swift`, `EventCommitter.swift`, `EventLossReporter.swift`, `LogHealth.swift`, `LogHealthTimer.swift`, `LongWriteMark.swift`, `NetworkAddressFill.swift` | Write events and watch the health of the log |
 | `EventChain.swift`, `Seals.swift`, `LateSeals.swift`, `SealMarks.swift`, `SealKeys.swift`, `InstallLog.swift`, `InstallLogPolicy.swift`, `RunExportRead.swift` | Tamper evidence and export |
 | `BlobStore.swift`, `BlobRefs.swift`, `BlobDigests.swift`, `FileVersionStore.swift` | Bodies and file versions |
+| `PlaceRecords.swift` | The copy of a log that a cluster has |
 | `RunDelete.swift`, `RunDiskUse.swift` | Delete a run and measure it |
 | [`Tests/`](Tests/README.md) | Tests |
 

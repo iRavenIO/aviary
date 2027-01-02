@@ -134,6 +134,16 @@ public struct FinalCheckpoints: Sendable {
         return Self.notes(summary)
     }
 
+    /// The checkpoint of a run that was on another machine: its files are in
+    /// `runs/<run-id>/workspace/` again, and nothing writes to them any more.
+    public func captureReturned(run: RunID) async -> [String] {
+        var summary = CheckpointSummary()
+        await takeClone(run: run, parent: folders.data.runFolder(run), stopped: false, &summary)
+        await write(summary, run: run)
+        logSteps(run, summary)
+        return Self.notes(summary)
+    }
+
     // MARK: After the VM stops
 
     /// Runs av-diff over the baseline and the checkpoint and stores the change set, which sets

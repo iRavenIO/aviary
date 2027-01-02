@@ -33,7 +33,8 @@ public enum ProtocolVersion {
     // 67: `setCredential` and `listCredentials` carry a variable and projects.
     // 68: `sshKey`.
     // 69: the access kind `key`.
-    public static let current = 69
+    // 70: `places`, `runFolder`, `StartRunRequest.place` and `RunSummary.place`.
+    public static let current = 70
 
     /// The text, in Aviary's name.
     public static let mismatchMessage = "Restart Aviary to finish updating"

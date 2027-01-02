@@ -612,6 +612,8 @@ struct ServeServices: Sendable {
     var memory: any MemoryServing = UnavailableMemory()
     /// The Changes methods. The default answers "not available".
     var changes: any ChangeManaging = UnavailableChanges()
+    /// The runs on clusters. Nil: this daemon knows none, and every run is on this Mac.
+    var cluster: (any ClusterServing)?
     /// The Events methods. The default answers "not available".
     var events: any EventReading = UnavailableEvents()
     /// Before the runs are recovered: removes the capture spool files a stopped daemon left

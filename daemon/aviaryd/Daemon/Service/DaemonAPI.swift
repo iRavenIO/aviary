@@ -223,13 +223,18 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 let outcome: Result<RunLaunch, AviaryError> = await FolderScanStop.$requested
                     .withValue({ starter.isGone }) {
                         do throws(AviaryError) {
+                            let progress: @Sendable (RunProgress) -> Void = {
+                                starter.note($0.runId)
+                                sink.send($0)
+                            }
+                            if parsed.place != nil {
+                                guard let cluster = services.cluster else {
+                                    throw ClusterRunControl.notThere()
+                                }
+                                return .success(try await cluster.start(parsed, progress: progress))
+                            }
                             return .success(
-                                try await services.runs.start(
-                                    parsed,
-                                    progress: {
-                                        starter.note($0.runId)
-                                        sink.send($0)
-                                    }))
+                                try await services.runs.start(parsed, progress: progress))
                         } catch {
                             return .failure(error)
                         }
@@ -280,6 +285,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 try await gate.wait()
                 guard !state.isStopping else { throw AviaryError.daemonStopping }
                 let id = try Self.runID(runId)
+                let services = await Self.holder(runId, services)
                 do throws(AviaryError) {
                     terminal = try await services.runs.attach(id)
                 } catch  where error.code == .notFound {
@@ -440,6 +446,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in
             let id = try Self.runID(runId)
+            let services = await Self.holder(runId, services)
             try await services.runs.stop(id)
             return try await Self.summary(of: id, services)
         }
@@ -471,6 +478,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
             let label = try XPCEnvelope.decode(SetRunLabelRequest.self, from: request)
             let id = try Self.runID(label.runId)
+            let services = await Self.holder(label.runId, services)
             guard try await services.reader.get(id) != nil else { throw Self.notFound(label.runId) }
             // A given title is cleaned; an empty one clears. No title and no clear leaves it.
             let title: String??
@@ -519,10 +527,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 try Self.check(text: projectId, limit: Limit.nameBytes, what: "The project id")
             }
             var summaries: [RunSummary] = []
-            let runs = try await services.reader.list(request)
+            let (runs, there) = try await Self.page(request, services)
             // One call for the page; only ended runs are checked.
             let refusals = await services.runs.resumeRefusals(runs)
             for run in runs {
+                if there.contains(run.id) {
+                    summaries.append(
+                        try await Self.summary(of: run.id, Self.holder(run.id.rawValue, services)))
+                    continue
+                }
                 var summary = Self.summary(run, services)
                 summary.networkMode = await services.allow.networkMode(run: run)
                 summary.resumeRefusal = refusals[run.id]
@@ -535,7 +548,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in
-            try await Self.summary(of: try Self.runID(runId), services)
+            let id = try Self.runID(runId)
+            return try await Self.summary(of: id, Self.holder(runId, services))
         }
     }
 
@@ -882,6 +896,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             }
             let parsed = try XPCEnvelope.decode(RunPolicyRequest.self, from: request)
             let id = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             guard let run = try await services.reader.get(id) else {
                 throw Self.notFound(id.rawValue)
             }
@@ -899,6 +914,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             }
             let parsed = try XPCEnvelope.decode(SetNetworkModeRequest.self, from: request)
             let id = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             guard let run = try await services.reader.get(id) else {
                 throw Self.notFound(id.rawValue)
             }
@@ -925,6 +941,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             }
             let parsed = try XPCEnvelope.decode(SetAgentPermissionsRequest.self, from: request)
             let id = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             guard let run = try await services.reader.get(id) else {
                 throw Self.notFound(id.rawValue)
             }
@@ -1002,7 +1019,14 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             let parsed = try XPCEnvelope.decode(AccessRequestsRequest.self, from: request)
             var run: RunID?
             if let text = parsed.runId { run = try Self.runID(text) }
-            return await services.accessRequests.open(run: run)
+            if let run {
+                return await Self.holder(run.rawValue, services).accessRequests.open(run: run)
+            }
+            let all = await services.accessRequests.open(run: nil)
+            guard let there = await services.cluster?.openRequests(), !there.isEmpty else {
+                return all
+            }
+            return (all + there).sorted { $0.raisedAt < $1.raisedAt }
         }
     }
 
@@ -1016,6 +1040,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
             let parsed = try XPCEnvelope.decode(AnswerAccessRequestRequest.self, from: request)
             let run = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             guard parsed.id.utf8.count <= Limit.nameBytes, !parsed.id.isEmpty else {
                 throw AviaryError(.notFound, message: "The request does not exist.")
             }
@@ -1141,6 +1166,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             }
             let parsed = try XPCEnvelope.decode(RemoveRuleRequest.self, from: request)
             let id = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             guard SlotName.isValid(parsed.ruleId) else {
                 throw AviaryError(.invalidState, message: "The rule id is not valid.")
             }
@@ -1171,6 +1197,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             }
             let parsed = try XPCEnvelope.decode(AllowRuleRequest.self, from: request)
             let id = try Self.runID(parsed.runId)
+            let services = await Self.holder(parsed.runId, services)
             let rule = try AllowRules.gatewayRule(parsed.rule)
             guard let run = try await services.reader.get(id) else {
                 throw Self.notFound(id.rawValue)
@@ -1192,14 +1219,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func changeSets(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> [ChangeSetSummary] in
-            try await services.changes.changeSets(run: try Self.runID(runId))
+            let id = try Self.runID(runId)
+            return try await Self.holder(runId, services).changes.changeSets(run: id)
         }
     }
 
     func changeSet(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> ChangeSetPage in
-            try await services.changes.changeSet(try ChangeRequests.changeSet(request))
+            let checked = try ChangeRequests.changeSet(request)
+            return try await Self.holder(checked.runId, services).changes.changeSet(checked)
         }
     }
 
@@ -1208,7 +1237,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let state = state
         respond(reply) { () async throws(AviaryError) -> ApplyResult in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
-            return try await services.changes.apply(try ChangeRequests.apply(request))
+            let checked = try ChangeRequests.apply(request)
+            return try await Self.holder(checked.runId, services).changes.apply(checked)
         }
     }
 
@@ -1217,7 +1247,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let state = state
         respond(reply) { () async throws(AviaryError) -> ChangeSetSummary in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
-            return try await services.changes.discard(try ChangeRequests.discard(request))
+            let checked = try ChangeRequests.discard(request)
+            return try await Self.holder(checked.runId, services).changes.discard(checked)
         }
     }
 
@@ -1226,21 +1257,24 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let state = state
         respond(reply) { () async throws(AviaryError) -> ApplyResult in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
-            return try await services.changes.undo(try ChangeRequests.undo(request))
+            let checked = try ChangeRequests.undo(request)
+            return try await Self.holder(checked.runId, services).changes.undo(checked)
         }
     }
 
     func fileDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> FileDiffReply in
-            try await services.changes.fileDiff(try ChangeRequests.fileDiff(request))
+            let checked = try ChangeRequests.fileDiff(request)
+            return try await Self.holder(checked.runId, services).changes.fileDiff(checked)
         }
     }
 
     func fileHistory(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> FileHistoryReply in
-            try await services.changes.fileHistory(try ChangeRequests.fileHistory(request))
+            let checked = try ChangeRequests.fileHistory(request)
+            return try await Self.holder(checked.runId, services).changes.fileHistory(checked)
         }
     }
 
@@ -1251,6 +1285,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             // A shutdown must not cut a delete between its commit and the folder.
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             let checked = try ChangeRequests.deleteRun(request)
+            let services = await Self.holder(checked.runId, services)
             if let id = RunID(rawValue: checked.runId) {
                 // First, so a run whose end cannot be stored keeps everything.
                 try await services.runs.settleEnd(id)
@@ -1954,7 +1989,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             guard id.rawValue == RunIDPrefix.prefix + id.ulid.string else {
                 throw AviaryError(.notFound, message: "The run does not exist.")
             }
-            return try await services.changes.runDiskUse(id)
+            return try await Self.holder(id.rawValue, services).changes.runDiskUse(id)
         }
     }
 
@@ -2261,7 +2296,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> FileDiffReply in
-            try await services.changes.fileVersionDiff(try ChangeRequests.fileVersionDiff(request))
+            let checked = try ChangeRequests.fileVersionDiff(request)
+            return try await Self.holder(checked.runId, services).changes.fileVersionDiff(checked)
         }
     }
 
@@ -2270,7 +2306,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let state = state
         respond(reply) { () async throws(AviaryError) -> ApplyResult in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
-            return try await services.changes.resumeApply(try ChangeRequests.resume(request))
+            let checked = try ChangeRequests.resume(request)
+            return try await Self.holder(checked.runId, services).changes.resumeApply(checked)
         }
     }
 
@@ -2281,7 +2318,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let services = services
         respond(reply) { () async throws(AviaryError) -> EventsPage in
             let checked = try EventRequests.events(request)
-            return try await services.events.events(checked.request, run: checked.run)
+            return try await Self.holder(checked.run.rawValue, services).events.events(
+                checked.request, run: checked.run)
         }
     }
 
@@ -2290,7 +2328,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         let services = services
         respond(reply) { () async throws(AviaryError) -> EventBlobReply in
             let checked = try EventRequests.eventBlob(request)
-            return try await services.events.eventBlob(checked.request, run: checked.run)
+            return try await Self.holder(checked.run.rawValue, services).events.eventBlob(
+                checked.request, run: checked.run)
         }
     }
 
@@ -2316,7 +2355,68 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> NetworkCoverage in
-            try await services.events.networkCoverage(run: try Self.runID(runId))
+            let id = try Self.runID(runId)
+            return try await Self.holder(runId, services).events.networkCoverage(run: id)
+        }
+    }
+
+    /// The services of the run: those of its cluster, or the ones of this Mac. Only the calls that
+    /// ask here reach a run on a cluster; to every other call such a run does not exist.
+    static func holder(_ run: String, _ services: ServeServices) async -> ServeServices {
+        guard let cluster = services.cluster, let id = RunID(rawValue: run), await cluster.holds(id)
+        else { return services }
+        return cluster.services(services)
+    }
+
+    /// One page of all runs, the newest first, and which of them are on a cluster.
+    private static func page(_ request: RunListRequest, _ services: ServeServices)
+        async throws(AviaryError) -> (runs: [Run], there: Set<RunID>)
+    {
+        guard let cluster = services.cluster else {
+            return (try await services.reader.list(request), [])
+        }
+        // Each page is cut out of the two lists together, so both are read from their start.
+        var all = request
+        all.offset = 0
+        all.limit = request.offset + request.limit
+        let there = try await cluster.list(all)
+        guard !there.isEmpty else { return (try await services.reader.list(request), []) }
+        let both = (try await services.reader.list(all) + there)
+            .sorted { $0.id.rawValue > $1.id.rawValue }
+        return (Array(both.dropFirst(request.offset).prefix(request.limit)), Set(there.map(\.id)))
+    }
+
+    // MARK: Clusters. Protocol 70.
+
+    func places(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> PlacesReply in
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let parsed = try XPCEnvelope.decode(PlacesRequest.self, from: request)
+            guard let cluster = services.cluster else { return PlacesReply(places: []) }
+            if let add = parsed.add {
+                try Self.check(text: add.name, limit: Limit.nameBytes, what: "The name")
+                guard add.path.hasPrefix("/"), add.path.utf8.count < Int(PATH_MAX) else {
+                    throw AviaryError(
+                        .invalidState, message: "Name the place file by its full path.")
+                }
+            }
+            return try await cluster.places(parsed)
+        }
+    }
+
+    func runFolder(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> RunFolderReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let parsed = try XPCEnvelope.decode(RunFolderRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let cluster = services.cluster, await cluster.holds(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            return try await cluster.folder(parsed, run: id)
         }
     }
 
@@ -2336,6 +2436,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             throw notFound(id.rawValue)
         }
         var summary = summary(run, services)
+        summary.place = await services.cluster?.state(id)
         summary.networkMode = await services.allow.networkMode(run: run)
         summary.notes = await services.notes(id)
         summary.sift = await services.sift(run)
