@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func handler(log *slog.Logger) http.Handler {
+func handler(log *slog.Logger, _ func() []string) http.Handler {
 	digest := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)

@@ -12,6 +12,7 @@ Runs in real pods: a throwaway cluster (kind), the chart, and the images built f
 | `term.py` | A terminal for `live.sh` and `sign.sh`: it types, waits for a text and changes the size of its window |
 | `sign.sh`, `git.Dockerfile` | A commit and a connection to a Git server are signed with a key that stays outside the cluster |
 | `logs.sh` | Keeps what the pods of the runs say. The job shows it when a case fails |
+| `mac-model.sh` | Claude Code and Codex with a made-up sign-in that stays on this machine: a cut line, a renewed sign-in, and a search for it in the cluster |
 | `keeper.Dockerfile` | The keeper image with an injector that answers as a model. No release builds it |
 
 ## How to use it
@@ -24,6 +25,7 @@ tests/cluster/run.sh /tmp/place
 tests/cluster/agents.sh /tmp/place   # after run.sh: it puts the double of the model in the place of the real way out
 tests/cluster/live.sh /tmp/place     # after agents.sh
 tests/cluster/sign.sh /tmp/place     # puts the keeper of the product back
+tests/cluster/mac-model.sh /tmp/place
 kind delete cluster --name aviary && docker rm -f aviary-images
 ```
 

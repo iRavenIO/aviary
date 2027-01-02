@@ -88,3 +88,23 @@ aviary-run line --place place.json run.line
   the cluster could mean that other server.
 - Which commit is signed cannot be seen: Git sends only its sum.
 - `run.line` has the key of this connection. Remove it when the run is over.
+
+## The sign-in of Claude Code or Codex on your Mac
+
+On your Mac a run can use the sign-in that Claude Code or Codex has there: choose it in New Run. A run on a cluster can use it too
+(preview, with the command line), and it stays on your Mac:
+
+```sh
+aviary-run create --place place.json --agent claude-code --prompt-file task.txt --line run.line --secret name=model,slot=anthropic,choice=claude-code-mac
+aviary-run line --place place.json run.line
+```
+
+For Codex the last part is `slot=openai-chatgpt,choice=chatgpt-mac`.
+
+- The run has a placeholder. Your Mac makes each call to the model itself, adds the sign-in, and streams the answer back.
+- Your Mac sends only calls that the app knows for this agent: one host, its methods and its paths. It takes them from
+  `/Applications/Aviary.app`; `--app` names another folder.
+- The sign-in is read again for each call, so a renewed one is used. When it has run out, `aviary-run line` says so and the call waits
+  up to five minutes: open the agent on your Mac once.
+- While the second command does not run, calls wait. A call that was cut is made again by the agent, and both are paid and recorded.
+- macOS can ask whether `security` may read the item of Claude Code in the Keychain.

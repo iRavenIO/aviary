@@ -1,6 +1,7 @@
 package standin
 
 import (
+	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,12 +9,16 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +27,7 @@ import (
 
 // Hosts are the names the stand-in has a certificate for. A dial for any
 // other name ends in a failed handshake.
-var Hosts = []string{"api.anthropic.com", "api.openai.com"}
+var Hosts = []string{"api.anthropic.com", "api.openai.com", "chatgpt.com"}
 
 // Server is the stand-in and the upstream side of the injector that uses it:
 // the dial, the resolver and the certificate roots.
@@ -31,10 +36,44 @@ type Server struct {
 	Roots *x509.CertPool
 	conns chan net.Conn
 	log   *slog.Logger
+	der   []byte
 }
 
 // New makes a certificate that lives in memory only and starts the server.
-func New(log *slog.Logger) (*Server, error) {
+func New(log *slog.Logger) (*Server, error) { return with(log, nil) }
+
+// Provider serves the stand-in on l as a proxy for CONNECT does, for a program on another machine than the gateway. signIns gives
+// what it accepts now in the place of the key. certificate gets the certificate, which that program has to trust.
+func Provider(log *slog.Logger, l net.Listener, signIns func() []string, certificate io.Writer) error {
+	s, err := with(log, signIns)
+	if err != nil {
+		return err
+	}
+	if err := pem.Encode(certificate, &pem.Block{Type: "CERTIFICATE", Bytes: s.der}); err != nil {
+		return err
+	}
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		go func() {
+			r, err := http.ReadRequest(bufio.NewReader(c))
+			if err != nil || r.Method != http.MethodConnect || !slices.Contains(Hosts, strings.TrimSuffix(r.Host, ":443")) {
+				_, _ = io.WriteString(c, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+				_ = c.Close()
+				return
+			}
+			if _, err := io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n"); err != nil {
+				_ = c.Close()
+				return
+			}
+			s.conns <- c
+		}()
+	}
+}
+
+func with(log *slog.Logger, signIns func() []string) (*Server, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -55,9 +94,9 @@ func New(log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Roots: x509.NewCertPool(), conns: make(chan net.Conn), log: log}
+	s := &Server{Roots: x509.NewCertPool(), der: der, conns: make(chan net.Conn), log: log}
 	s.Roots.AddCert(leaf)
-	web := &http.Server{Handler: handler(log), ReadHeaderTimeout: 30 * time.Second}
+	web := &http.Server{Handler: handler(log, signIns), ReadHeaderTimeout: 30 * time.Second}
 	config := &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"},
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
