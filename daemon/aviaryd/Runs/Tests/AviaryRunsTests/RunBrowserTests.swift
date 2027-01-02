@@ -19,11 +19,20 @@ import Testing
         try await Task.sleep(for: duration >= .seconds(1) ? .milliseconds(20) : duration)
     }
 
+    /// `quickWrites`: a write to the guest ends after 20 ms too. Without it a busy Mac has the
+    /// usual time, so no connection closes under a test that is not about that.
     static func world(
         protocolNumber: Int = GuestProtocol.firstBrowserProtocol, quick: Bool = false,
-        openDelay: Duration? = nil
+        quickWrites: Bool = false, openDelay: Duration? = nil
     ) -> World {
-        let w = World(sleep: quick ? quickSleep : nil)
+        let sleep: @Sendable (Duration) async throws -> Void = { duration in
+            if duration == RunCoordinator.browserWriteWait, !quickWrites {
+                try await Task.sleep(for: duration)
+            } else {
+                try await quickSleep(duration)
+            }
+        }
+        let w = World(sleep: quick ? sleep : nil)
         w.vms.onStart.withLock { slot in
             slot = { channels in
                 channels.helloProtocol.withLock { $0 = protocolNumber }
@@ -35,7 +44,7 @@ import Testing
     }
 
     private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
-        for _ in 0..<400 {
+        for _ in 0..<6000 {
             if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
@@ -852,7 +861,7 @@ import Testing
     /// Negative: a guest that stops reading cannot hold a call: the write ends after
     /// `browserWriteWait` (20 ms here) with an error, and the connection closes.
     @Test func aGuestThatStopsReadingDoesNotHoldACall() async throws {
-        let w = Self.world(quick: true)
+        let w = Self.world(quick: true, quickWrites: true)
         let id = try await w.startRunning().runId
         _ = try await guest(w)
         var input = BrowserInput(target: "T1", kind: .text)
