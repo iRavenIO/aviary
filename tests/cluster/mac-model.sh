@@ -116,12 +116,14 @@ asked() { grep -qa "\"host\":\"$(hostOf "$1")\",\"path\":\"[^\"]*\",\"answer\":\
 hostOf() { case $1 in codex) echo chatgpt.com ;; *) echo api.anthropic.com ;; esac; }
 
 say "two agents, each with a line that is cut until the run stands still, and with a sign-in that is renewed in a run"
-for what in "claude-code anthropic claude-code-mac" "codex openai-chatgpt chatgpt-mac"; do
-  read -r agent slot choice <<< "$what"
-  one "$agent" "$slot" "$choice" SPIKE-SLOW forty-two > "$agent.slow.txt" 2>&1 || echo "::error::$agent.slow stopped" >> "$agent.slow.txt" &
-  one "$agent" "$slot" "$choice" SPIKE-SLEEP SPIKE-DONE > "$agent.sleep.txt" 2>&1 || echo "::error::$agent.sleep stopped" >> "$agent.sleep.txt" &
+for case in "slow SPIKE-SLOW forty-two" "sleep SPIKE-SLEEP SPIKE-DONE"; do # the cluster has room for two runs
+  read -r name word want <<< "$case"
+  for what in "claude-code anthropic claude-code-mac" "codex openai-chatgpt chatgpt-mac"; do
+    read -r agent slot choice <<< "$what"
+    one "$agent" "$slot" "$choice" "$word" "$want" > "$agent.$name.txt" 2>&1 || echo "::error::$agent.$name stopped" >> "$agent.$name.txt" &
+  done
+  while [ "$(jobs -rp | wc -l)" -gt 1 ]; do sleep 2; done # the provider stays
 done
-while [ "$(jobs -rp | wc -l)" -gt 1 ]; do sleep 2; done # the provider stays
 cat ./*.slow.txt ./*.sleep.txt
 ! grep -q '^::error::' ./*.slow.txt ./*.sleep.txt || fault=1
 
