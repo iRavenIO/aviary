@@ -46,7 +46,7 @@ for pair in claude-code:anthropic codex:openai; do
   through() {
     printf 'Reply. %s' "$1" > prompt.txt
     MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --level container --follow --agent "$agent" --prompt-file prompt.txt \
-      --set "run.agent.modelGateway.address=\"$GATEWAY\"" --set run.agent.modelGateway.ceiling=500 \
+      --set "run.agent.modelGateway.address=\"$GATEWAY\"" --set run.agent.modelGateway.ceiling=500 --set run.agent.skipPermissions=true \
       --secret "name=model,slot=$slot,choice=gateway-key,env=MODEL_KEY" > "$agent.$1.out" 2> "$agent.$1.err" || return 1
   }
   say "$agent reaches its model through a model gateway, and no provider"

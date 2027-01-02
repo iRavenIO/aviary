@@ -97,7 +97,8 @@ one() {
     home=$(box "$run")
     pod=$(kubectl -n "$home" get pods -o json | jq -r '[.items[] | select(any(.spec.containers[]; .name == "agent")) | .metadata.name][0]')
     kubectl -n "$home" exec "$pod" -- /bin/sh -c 'cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline; cat /home/*/.codex/* /home/*/.claude/* /home/*/.claude.json /etc/claude-code/* 2>/dev/null' > "$name.box" 2> /dev/null || true
-    has "$name.box" avx_ph_ || bad "$name: the box was not read"
+    # The sign of it is the command that the agent runs: not every process lets others read its environment.
+    has "$name.box" 'echo slept' || bad "$name: the box was not read"
     echo "the sign-ins are renewed"
     renewed "$agent"
   fi
