@@ -170,9 +170,12 @@ func (c *command) askToSign(ctx context.Context, run string, q client.SignQuesti
 	what := "sign a commit or a tag of Git. Which one cannot be seen here"
 	if !q.Git {
 		what = fmt.Sprintf("sign in as %s at %s", q.User, q.Host)
-		if q.HostChecked {
+		switch {
+		case q.HostChecked:
 			what += fmt.Sprintf(". Your list of servers has its key %s", q.HostKey)
-		} else {
+		case q.HostElsewhere:
+			what += fmt.Sprintf(". Careful: your list of servers has its key %s under ANOTHER name, and this name is only what the place says", q.HostKey)
+		default:
 			what += fmt.Sprintf(". The name is what the place says: your list of servers does not have it. The server proved the key %s", q.HostKey)
 		}
 	}

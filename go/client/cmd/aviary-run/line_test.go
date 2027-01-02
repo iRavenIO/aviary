@@ -89,6 +89,7 @@ func TestThePersonAnswersTheQuestionThatIsShown(t *testing.T) {
 		early, typed   []string
 		want, has, not string
 	}{
+		"another name":       {client.SignQuestion{User: "git", Host: "git.example", HostElsewhere: true}, nil, []string{"deny"}, "deny", "under ANOTHER name", "does not have it"},
 		"a known server":     {client.SignQuestion{User: "git", Host: "github.com", HostChecked: true}, nil, []string{"session"}, "session", "git at github.com. Your list of servers has", "what the place says"},
 		"an unknown server":  {client.SignQuestion{User: "git", Host: "github.com"}, nil, []string{"once"}, "once", "what the place says", "Your list of servers has"},
 		"a commit":           {client.SignQuestion{Git: true}, nil, []string{" deny "}, "deny", "a commit or a tag", " at "},

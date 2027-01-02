@@ -45,9 +45,10 @@ type HostKnown int
 
 // What a Mac can know.
 const (
-	HostUnknown HostKnown = iota // the name was never seen here
-	HostSame                     // the person knows this name with this key
-	HostOther                    // the person knows this name with another key
+	HostUnknown   HostKnown = iota // the name was never seen here
+	HostSame                       // the person knows this name with this key
+	HostOther                      // the person knows this name with another key, or gave the key up
+	HostElsewhere                  // the name was never seen here, but the key belongs to another name
 )
 
 // SignQuestion is what a signature is for. All of it was checked on this Mac, but for Host while HostChecked is not set: then the
@@ -58,7 +59,9 @@ type SignQuestion struct {
 	User, Host  string
 	HostKey     string // the fingerprint of the server's key
 	HostChecked bool
-	OnceOnly    bool // the policies of the place allow no AnswerSession
+	// HostElsewhere: the person knows the server with this key, and by another name.
+	HostElsewhere bool
+	OnceOnly      bool // the policies of the place allow no AnswerSession
 }
 
 // place is what an answer for the session holds for: a commit, or one user at one server.
@@ -104,6 +107,8 @@ func (s *Signer) judge(ctx context.Context, asked sign.Ask) sign.Answer {
 			return no(sign.NotKnown)
 		case HostSame:
 			q.HostChecked = true
+		case HostElsewhere:
+			q.HostElsewhere = true
 		}
 	}
 	scope, answer := s.answer(ctx, q)
