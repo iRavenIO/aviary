@@ -49,6 +49,7 @@ type File struct {
 			Netstack uint32 `json:"netstack"`
 			Proxy    uint32 `json:"proxy"`
 			Injector uint32 `json:"injector"`
+			Line     uint32 `json:"line,omitempty"` // only of a run with a line
 		} `json:"users"`
 	} `json:"helpers"`
 	MAC string `json:"mac"`
@@ -201,7 +202,7 @@ func (f File) Config(podIP string) (Config, error) {
 	c.OwnAddress, _ = netip.ParseAddr(podIP)
 	users := pod.Users{
 		Keeper: uint32(os.Geteuid()), Netstack: f.Helpers.Users.Netstack,
-		Proxy: f.Helpers.Users.Proxy, Injector: f.Helpers.Users.Injector,
+		Proxy: f.Helpers.Users.Proxy, Injector: f.Helpers.Users.Injector, Line: f.Helpers.Users.Line,
 	}
 	c.Connect = func(ctx context.Context) (*pod.Conns, error) { return pod.Open(ctx, f.Helpers.Folder, users) }
 	listen, err := own(f.Link.Listen)

@@ -706,6 +706,13 @@ The start marker's form has no member for a level, so these are records of their
 A wall that falls while the program runs is a record of the kind `alert` with `alert` = `wall`, `detail`, and where they
 are known `listener` (the address that was reached) and `visitor` (who came). It stands before the end marker.
 
+### 7.3b The line to the Mac of a run on a cluster: kind `system`, `note` = `line`
+
+| `step` | Other attributes | Says |
+|---|---|---|
+| `allowed` | `channels`: an array of `sign`, `model`, `files` | At the start: what the run may ask the Mac of its person for. Actor: who made the run |
+| `up`, `down` | | The line stands, or is broken. No actor. At most one record in 5 seconds, so a shorter break is not in the log |
+
 ### 7.4 Order against the network's events
 
 1. The `opened` record is durable (in the keeper's spool) before the process starts. If it cannot be

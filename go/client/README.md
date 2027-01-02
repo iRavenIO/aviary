@@ -12,6 +12,7 @@ output, takes the result and checks the log.
 | `cluster.go` | A cluster reached directly: writes the `Run` and the access, renews it, withdraws a waiting run, and sets, replaces and removes a key for runs |
 | `session.go` | A session with a core itself: this client's own key, and the way through a relay |
 | `client.go` | The calls, the tries after a break, files that are written |
+| `line.go` | `NewLine` and `Client.Line`: the line over which a run asks this Mac, after the check of the key at its other end |
 | `seal.go` | The check of the core's signature on a run's key, and the sealing of a secret |
 | `watch.go` | The check of the records and seals while they come |
 | `live.go` | The log as it grows, a program with input, list, remove and signal; the rules, the questions and the controls of a live run |

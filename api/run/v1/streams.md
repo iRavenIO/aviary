@@ -120,7 +120,14 @@ An exec of `sh -s`, attached for the first time, with the input `make test` and 
 | server | `86 02 00 00 00 00 00 00 00 00` | `end` of the error output, 0 bytes |
 | server | `87` and `{"reason":"exited","exit_status":0,"stdout":{"bytes":3,"digest":"sha384:1b9ca5ca996f6891817137f12db2fbbbb78c5fab2da55fd939d821f17182a752d872c8bfe7b207bcc97117a82c605350"},"stderr":{"bytes":0}}` | `exit` |
 
-## 2. The events of a run
+## 2. The Mac line
+
+Call: `openLine`, with the query `link`. One WebSocket for each connection, with the subprotocol `aviary.line.v1alpha1`. The
+content of the binary messages, one after the other, is the stream of bytes of a connection between the Mac and the run. Where a
+message ends means nothing. The bytes are TLS 1.3, which nobody on the way can read. Either end closes the connection when it is
+done, and a close frame says no more than the end of the connection.
+
+## 3. The events of a run
 
 Call: `followEvents`. Server-sent events (the WHATWG form): UTF-8, lines that end with one line feed, an empty
 line after each event.

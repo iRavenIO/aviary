@@ -9,6 +9,7 @@ require (
 	github.com/iRavenIO/aviary/go/core v0.0.0
 	github.com/iRavenIO/aviary/go/keeper v0.0.0
 	github.com/iRavenIO/aviary/go/kinds v0.0.0
+	github.com/iRavenIO/aviary/go/line v0.0.0
 	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/operator v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0
@@ -95,13 +96,14 @@ require (
 
 replace (
 	github.com/iRavenIO/aviary/gateway => ../../gateway
-	github.com/iRavenIO/aviary/go/client => ../client
 	github.com/iRavenIO/aviary/go/agentdef => ../agentdef
+	github.com/iRavenIO/aviary/go/client => ../client
 	github.com/iRavenIO/aviary/go/core => ../core
 	github.com/iRavenIO/aviary/go/defaults => ../defaults
 	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
+	github.com/iRavenIO/aviary/go/line => ../line
 	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/operator => ../operator
 	github.com/iRavenIO/aviary/go/record => ../record

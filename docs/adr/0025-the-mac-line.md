@@ -13,7 +13,7 @@ them there. The Mac opens no port, and what lies between the two must learn noth
    keeper pod, with its own user. It holds no key of the person and has no way to the network. It talks to the keeper and to the two
    programs that need a channel, each over a socket of its own.
 2. **The way.** The Mac opens its usual session with the keeper, through the relay that the client uses already. In it the call
-   `POST /runs/{id}/line` becomes a stream of bytes that the keeper hands to `av-line`. Inside this stream runs the line: a
+   `GET /runs/{id}/line` becomes a WebSocket, since the core carries nothing else, and the keeper hands its bytes to `av-line`. Inside this stream runs the line: a
    second TLS 1.3 session with the hybrid group, from the Mac to `av-line`. The keeper, the relay and the API server carry its bytes.
 3. **It is a link.** The line uses [`go/link`](../../go/link/README.md): two pinned keys, streams with a class and a window, and going on
    after a break of up to one minute. Nothing new is invented for the wire. `av-line` takes, and the Mac dials.

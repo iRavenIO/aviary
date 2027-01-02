@@ -89,8 +89,15 @@ type Request struct {
 	Policy       *PolicyDocument   `json:"policy,omitempty"`
 	Results      *ResultRequest    `json:"results,omitempty"`
 	Resumes      string            `json:"resumes,omitempty"`
+	Line         *LineRequest      `json:"line,omitempty"`
 	NetworkRules []map[string]any  `json:"network_rules,omitzero"`
 	Notify       *Notify           `json:"notify,omitempty"`
+}
+
+// LineRequest lets a run ask the Mac of its caller, over a connection that the Mac opens. Pin is the key of the Mac.
+type LineRequest struct {
+	Pin      string   `json:"pin"`
+	Channels []string `json:"channels"`
 }
 
 // Program is what a run starts: a command with Argv and Cwd, or an agent.

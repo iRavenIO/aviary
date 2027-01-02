@@ -149,6 +149,11 @@ func (c *Client) attach(ctx context.Context, id string, s *stream) error {
 
 // open asks for the stream of a terminal or an exec and gives the line below it.
 func (c *Client) open(ctx context.Context, path string, query url.Values) (io.ReadWriteCloser, error) {
+	return c.openAs(ctx, streamName, path, query)
+}
+
+// openAs asks for a WebSocket with one subprotocol and gives the connection below it.
+func (c *Client) openAs(ctx context.Context, protocol, path string, query url.Values) (io.ReadWriteCloser, error) {
 	r, err := c.request(ctx, http.MethodGet, path, query, nil, "")
 	if err != nil {
 		return nil, err
@@ -160,7 +165,7 @@ func (c *Client) open(ctx context.Context, path string, query url.Values) (io.Re
 	r.Header.Set("Upgrade", "websocket")
 	r.Header.Set("Sec-WebSocket-Version", "13")
 	r.Header.Set("Sec-WebSocket-Key", key)
-	r.Header.Set("Sec-WebSocket-Protocol", streamName)
+	r.Header.Set("Sec-WebSocket-Protocol", protocol)
 	w, err := c.send(r, http.StatusSwitchingProtocols)
 	if err != nil {
 		return nil, err
@@ -172,7 +177,7 @@ func (c *Client) open(ctx context.Context, path string, query url.Values) (io.Re
 	}
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) //nolint:gosec // see the import
 	if w.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) ||
-		w.Header.Get("Sec-WebSocket-Protocol") != streamName || w.Header.Get("Sec-WebSocket-Extensions") != "" {
+		w.Header.Get("Sec-WebSocket-Protocol") != protocol || w.Header.Get("Sec-WebSocket-Extensions") != "" {
 		_ = line.Close()
 		return nil, errFrame
 	}

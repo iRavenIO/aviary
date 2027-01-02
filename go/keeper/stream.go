@@ -77,7 +77,7 @@ func (v *viewer) change(f func()) {
 
 // stream shows a program to a client and gives it what he types, until one of them is over.
 func (c *calls) stream(w http.ResponseWriter, r *http.Request, by run.Actor, l *live) error {
-	accept, err := opening(r)
+	accept, err := opening(r, subprotocol)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (c *calls) stream(w http.ResponseWriter, r *http.Request, by run.Actor, l *
 			return errNotRecorded
 		}
 	}
-	ws, err := upgrade(w, accept)
+	ws, err := upgrade(w, accept, subprotocol)
 	if err != nil {
 		return nil //nolint:nilerr // the connection is gone, and nobody hears an answer
 	}

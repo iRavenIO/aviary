@@ -926,6 +926,34 @@
      ],
      "type": "string"
     },
+    "LineRequest": {
+     "additionalProperties": false,
+     "description": "The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine` ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.",
+     "properties": {
+      "channels": {
+       "items": {
+        "enum": [
+         "sign",
+         "model",
+         "files"
+        ],
+        "type": "string"
+       },
+       "maxItems": 3,
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      },
+      "pin": {
+       "$ref": "#/components/schemas/Digest"
+      }
+     },
+     "required": [
+      "pin",
+      "channels"
+     ],
+     "type": "object"
+    },
     "LogHead": {
      "additionalProperties": false,
      "properties": {
@@ -1849,6 +1877,9 @@
         "session"
        ],
        "type": "string"
+      },
+      "line": {
+       "$ref": "#/components/schemas/LineRequest"
       },
       "network_rules": {
        "description": "Not offered in this version. Rules for this run beyond the keys of the policy.",
@@ -3661,6 +3692,61 @@
      "x-aviary-served-by": "core"
     }
    },
+   "/runs/{run_id}/line": {
+    "get": {
+     "description": "For a run whose request has `line`. After `101` the connection carries bytes that the keeper cannot read: a TLS 1.3 session between the Mac and the program `av-line`, with the key that the caller named in `line.pin` at one end and the key with `use` = `line` of `getSealingKey` at the other. `link` is a random name that the Mac gives to one link. The connections of one link have the same. Another one is taken only while the line does not stand. This call is a WebSocket: [streams.md](streams.md), section 2, says how it carries the bytes.",
+     "operationId": "openLine",
+     "parameters": [
+      {
+       "in": "query",
+       "name": "link",
+       "required": true,
+       "schema": {
+        "pattern": "^[A-Z2-7]{26}$",
+        "type": "string"
+       }
+      }
+     ],
+     "responses": {
+      "101": {
+       "description": "The WebSocket is open."
+      },
+      "4XX": {
+       "$ref": "#/components/responses/Error"
+      },
+      "5XX": {
+       "$ref": "#/components/responses/Error"
+      }
+     },
+     "summary": "Carry one connection of the Mac line to the gateway of the run.",
+     "tags": [
+      "live"
+     ],
+     "x-aviary-errors": [
+      "run_not_found",
+      "run_removed",
+      "wrong_state",
+      "not_offered",
+      "invalid_request",
+      "invalid_access",
+      "limit_reached",
+      "unavailable"
+     ],
+     "x-aviary-limits": [
+      "Only the one who made the run. 4 connections at a time."
+     ],
+     "x-aviary-records": [
+      "`system` with `note` = `line` and `step` = `up` or `down` when the line begins to stand and when it breaks. Not for each connection."
+     ],
+     "x-aviary-role": "control",
+     "x-aviary-served-by": "keeper"
+    },
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/RunId"
+     }
+    ]
+   },
    "/runs/{run_id}/remove": {
     "parameters": [
      {
@@ -3939,7 +4025,7 @@
    },
    "/runs/{run_id}/sealing-key": {
     "get": {
-     "description": "The injector of the run made the key and holds its private part in memory only. Before a client\nseals anything it must check, and stop at the first failure:\n\n1. Every signature in `signatures` over `aviary-run-key/v2`, a line feed and the bytes of\n   `statement`, with the seal keys that were pinned when the place was configured. Keys that\n   come with an answer are never used for this.\n2. The statement's `schema` is `aviary-run-key/v2`, its `run_id` is this run, and `expires` is\n   ahead.\n3. `request_digest` is `sha384:` and the hex of the SHA-384 of the exact bytes of the body that this\n   client sent with `createRun`. The client computes it itself. Without this check a relay could\n   show it another run. A run that was not made with `createRun` has no such member, and a client\n   seals nothing to it.\n4. `created_by` is the name under which this client creates runs at the place, as the client was\n   configured with it. The place stamps the name, so nobody can put a copy of the request under it.\n5. The key it seals to is the one with `use` = `secret` in `keys` of the statement. There is no\n   other copy in the answer.\n\nA client without a pinned key does not seal. It uses a credential the place holds.\n",
+     "description": "The injector of the run made the key and holds its private part in memory only. Before a client\nseals anything it must check, and stop at the first failure:\n\n1. Every signature in `signatures` over `aviary-run-key/v2`, a line feed and the bytes of\n   `statement`, with the seal keys that were pinned when the place was configured. Keys that\n   come with an answer are never used for this.\n2. The statement's `schema` is `aviary-run-key/v2`, its `run_id` is this run, and `expires` is\n   ahead.\n3. `request_digest` is `sha384:` and the hex of the SHA-384 of the exact bytes of the body that this\n   client sent with `createRun`. The client computes it itself. Without this check a relay could\n   show it another run. A run that was not made with `createRun` has no such member, and a client\n   seals nothing to it.\n4. `created_by` is the name under which this client creates runs at the place, as the client was\n   configured with it. The place stamps the name, so nobody can put a copy of the request under it.\n5. The key it seals to is the one with `use` = `secret` in `keys` of the statement. There is no\n   other copy in the answer.\n\nA run whose request has `line` gives a key with `use` = `line` too, also after it has started. It is the key of the\nprogram `av-line`, and the Mac pins it after the same checks.\n\nA client without a pinned key does not seal. It uses a credential the place holds.\n",
      "operationId": "getSealingKey",
      "responses": {
       "200": {
@@ -4546,5 +4632,5 @@
    }
   }
  },
- "source_sha384": "09f285aca00aa106fa28121f070445857eea0d6162889a669049b601367c2b6fb148906d0db183d8a888b1d9c9f81dc4"
+ "source_sha384": "c9ffeca4683fe56a2b249600c278982c5f40fe5581ff553607a5c80d16c0dedd40585825fb7aff776c5d06901972a3de"
 }

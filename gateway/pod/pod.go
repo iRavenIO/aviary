@@ -13,12 +13,15 @@ import (
 	"net"
 
 	"github.com/iRavenIO/aviary/gateway/internal/pairsock"
+	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
 )
 
 // Users are the users of the four containers of a keeper pod. Each is its own and none is root.
 type Users struct {
 	Keeper, Netstack, Proxy, Injector uint32
+	// Line is zero in a run without the Mac line.
+	Line uint32
 }
 
 // Conn holds the keeper's connections to one helper.
@@ -32,11 +35,34 @@ type Conn struct {
 // Conns holds the keeper's connections to the helpers.
 type Conns struct {
 	Netstack, Proxy, Injector Conn
+	// Line has no connections in a run without the Mac line.
+	Line Conn
+	// Streams hands connections over to av-line. Nil without it.
+	Streams *Streams
 }
+
+// Streams hands connections over to a helper.
+type Streams struct{ ch *passfd.Channel }
+
+// NewStreams hands connections over on ch. Open does it for a keeper pod.
+func NewStreams(ch *net.UnixConn) *Streams { return &Streams{passfd.New(ch)} }
+
+// TakeStream takes the next connection, as the helper does. io.EOF is the end.
+func TakeStream(ch *net.UnixConn) (net.Conn, error) {
+	f, err := passfd.Receive(ch)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return net.FileConn(f)
+}
+
+// Open gives one end of a new connection. The helper has the other.
+func (s *Streams) Open() (net.Conn, error) { return s.ch.Open() }
 
 // Close closes every connection.
 func (c *Conns) Close() {
-	for _, h := range []Conn{c.Netstack, c.Proxy, c.Injector} {
+	for _, h := range []Conn{c.Netstack, c.Proxy, c.Injector, c.Line} {
 		for _, n := range []net.Conn{h.Control, h.Records, h.Frames} {
 			if n != nil {
 				_ = n.Close()
@@ -49,19 +75,23 @@ func (c *Conns) Close() {
 // has named the user at the other end of each connection that it returns.
 func Open(ctx context.Context, base string, u Users) (*Conns, error) {
 	seen := map[uint32]bool{}
-	for _, id := range []uint32{u.Keeper, u.Netstack, u.Proxy, u.Injector} {
+	for _, id := range append([]uint32{u.Keeper, u.Netstack, u.Proxy, u.Injector}, line(u)...) {
 		if id == 0 || seen[id] {
 			return nil, errors.New("pod: each container has a user of its own, and none is root")
 		}
 		seen[id] = true
 	}
-	set, err := pairsock.Open(ctx, pairsock.Config{Base: base, Self: pairsock.Keeper, UIDs: map[pairsock.Party]uint32{
+	users := map[pairsock.Party]uint32{
 		pairsock.Keeper: u.Keeper, pairsock.Netstack: u.Netstack, pairsock.Proxy: u.Proxy, pairsock.Injector: u.Injector,
-	}})
+	}
+	for _, id := range line(u) {
+		users[pairsock.Line] = id
+	}
+	set, err := pairsock.Open(ctx, pairsock.Config{Base: base, Self: pairsock.Keeper, UIDs: users})
 	if err != nil {
 		return nil, err
 	}
-	return &Conns{
+	out := &Conns{
 		Netstack: Conn{
 			Control: set.Take(pairsock.Netstack, pairsock.Control),
 			Records: set.Take(pairsock.Netstack, pairsock.Records),
@@ -75,7 +105,20 @@ func Open(ctx context.Context, base string, u Users) (*Conns, error) {
 			Control: set.Take(pairsock.Injector, pairsock.Control),
 			Records: set.Take(pairsock.Injector, pairsock.Records),
 		},
-	}, nil
+	}
+	if u.Line != 0 {
+		out.Line = Conn{Control: set.Take(pairsock.Line, pairsock.Control), Records: set.Take(pairsock.Line, pairsock.Records)}
+		out.Streams = NewStreams(set.Take(pairsock.Line, pairsock.Streams))
+	}
+	return out, nil
+}
+
+// line gives the user of av-line, when there is one.
+func line(u Users) []uint32 {
+	if u.Line == 0 {
+		return nil
+	}
+	return []uint32{u.Line}
 }
 
 // The messages. Their checks are in the internal package.
@@ -103,6 +146,9 @@ type (
 	MakeSealingKey    = wire.MakeSealingKey
 	SealedSecret      = wire.SealedSecret
 	SealingKey        = wire.SealingKey
+	LineConfig        = wire.LineConfig
+	LineKey           = wire.LineKey
+	LineState         = wire.LineState
 	SecretOpened      = wire.SecretOpened
 	ModelCallLimit    = wire.ModelCallLimit
 	Alert             = wire.Alert

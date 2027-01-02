@@ -118,7 +118,7 @@ var objects = map[string]any{
 	"UploadedFiles": FilesInput{}, "ClonedFiles": FilesInput{}, "PromptInput": PromptInput{},
 	"EnvironmentInput": EnvironmentInput{}, "InputStatus": InputStatus{}, "KubernetesSecretKey": KubernetesSecretKey{},
 	"SecretRequest": SecretRequest{}, "SlotUse": SecretUse{}, "HeaderUse": SecretUse{}, "SecretStatus": SecretStatus{},
-	"SealingKey": SealingKey{}, "SealedSecret": SealedSecret{}, "ResultRequest": ResultRequest{}, "Actor": Actor{},
+	"SealingKey": SealingKey{}, "SealedSecret": SealedSecret{}, "ResultRequest": ResultRequest{}, "LineRequest": LineRequest{}, "Actor": Actor{},
 	"LogHead": LogHead{}, "PolicyRef": PolicyRef{}, "Run": Run{}, "Failure": Failure{}, "Exec": Exec{},
 	"ExecEnd": ExecEnd{}, "StreamTotal": StreamTotal{}, "TerminalSize": TerminalSize{}, "MovedFile": MovedFile{},
 	"Control": Control{}, "AccessRequest": AccessRequest{}, "EventPage": EventPage{}, "Result": Result{},

@@ -18,6 +18,7 @@ const (
 	Netstack Helper = "av-netstack"
 	Proxy    Helper = "av-proxy"
 	Injector Helper = "av-injector"
+	Line     Helper = "av-line"
 )
 
 // Rule allows one system call.
@@ -173,6 +174,11 @@ var injectorRules = []Rule{
 	{Call: "newfstatat", Why: "whether those files changed"},
 }
 
+// lineRules let it take a stream and no more: it makes no socket, and opens no file.
+var lineRules = []Rule{
+	{Call: "recvmsg", Why: "takes a stream from the keeper with its descriptor"},
+}
+
 // Rules returns the list of h, or nil for a helper that has none.
 func Rules(h Helper) []Rule {
 	var own []Rule
@@ -183,6 +189,8 @@ func Rules(h Helper) []Rule {
 		own = proxyRules
 	case Injector:
 		own = injectorRules
+	case Line:
+		own = lineRules
 	default:
 		return nil
 	}
