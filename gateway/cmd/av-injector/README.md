@@ -7,6 +7,7 @@ The credential injector of one run and its only outbound dialer.
 | Path | Content |
 |---|---|
 | `main.go` | Flags, descriptors, start of `inject.Server` |
+| `signins.go` | Where the value of an agent's sign-in goes, out of the definitions in `--agents` (cluster only) |
 | `memory_linux.go`, `memory_other.go` | No core file, and on Linux no dump, before a key is read in a pod |
 | `upstream.go` | The product's way out: the guarded dial and the system's certificate roots |
 | `upstream_standin.go` | Only with the build tag `aviary_standin`: a stand-in model in place of the network, for the integration runner |
