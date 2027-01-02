@@ -14,7 +14,7 @@ import (
 // buffer is cut and carries no sender.
 func TestSiftReadRealNamesTheSender(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d", "s.sock")
-	conn, err := listenModeSocket(path, os.Getuid(), os.Getgid())
+	conn, err := listenModeSocket(path, os.Getuid(), os.Getgid(), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

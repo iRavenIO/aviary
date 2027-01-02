@@ -480,6 +480,14 @@ func (s *session) run(m link.Start, p *program) {
 	defer told.Do(g.exits.Done)
 	opened, err := openStreams(g.halt, s.link, m)
 	var proc Process
+	if len(m.Files) > 0 {
+		stop, merr := g.cfg.Machine.Modes(s.mode)
+		if merr != nil {
+			g.cfg.Logf("no reports of the permission mode: %v", merr) // the run goes on: nothing is decided by them
+		} else {
+			defer stop()
+		}
+	}
 	if err == nil {
 		if proc, err = g.cfg.Machine.Start(g.halt, m); err != nil {
 			opened.reset()
@@ -612,16 +620,29 @@ func (s *session) drops(ctx context.Context) {
 	if n == s.reported {
 		return
 	}
-	if s.reports == nil {
-		if s.reports, err = s.link.OpenChannel(ctx, link.ReportsChannel, ""); err != nil {
-			s.reports = nil
-			return
-		}
-		go onlyReceives(s.reports, func() { s.fault("bytes on the reports") })
-	}
-	if link.WriteMessage(s.reports, link.Drops{Packets: n}) == nil {
+	if s.tell(ctx, link.Drops{Packets: n}) {
 		s.reported = n
 	}
+}
+
+// mode tells the keeper the permission mode of the agent.
+func (s *session) mode(mode string) {
+	s.reportMu.Lock()
+	defer s.reportMu.Unlock()
+	s.tell(s.ctx, link.Mode{Mode: mode})
+}
+
+// tell sends one report. The caller holds reportMu.
+func (s *session) tell(ctx context.Context, m link.Message) bool {
+	if s.reports == nil {
+		stream, err := s.link.OpenChannel(ctx, link.ReportsChannel, "")
+		if err != nil {
+			return false
+		}
+		s.reports = stream
+		go onlyReceives(stream, func() { s.fault("bytes on the reports") })
+	}
+	return link.WriteMessage(s.reports, m) == nil
 }
 
 // String keeps the parts of a Way out of a log.

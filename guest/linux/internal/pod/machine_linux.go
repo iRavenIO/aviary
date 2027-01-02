@@ -67,6 +67,9 @@ func (m *machine) Probe(ctx context.Context, addresses []string) []string {
 }
 
 func (m *machine) Build(ctx context.Context, c link.Configure) (Device, error) {
+	if err := closeFolders("/"); err != nil {
+		return nil, err
+	}
 	ca := &provision.CA{Root: "/", Runner: provision.Command{}}
 	if err := ca.Install(ctx, c.CertificateAuthority); err != nil {
 		return nil, fmt.Errorf("the certificate authority: %w", err)
@@ -295,6 +298,9 @@ func (m *machine) Start(ctx context.Context, s link.Start) (Process, error) {
 			return nil, fmt.Errorf("no root in this run: %w", err)
 		}
 		asRoot.Store(true)
+	}
+	if err := putAgent(s); err != nil {
+		return nil, err
 	}
 	p := &process{}
 	var theirs, ours []*os.File

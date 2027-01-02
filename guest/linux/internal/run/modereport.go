@@ -50,7 +50,7 @@ func (r *Runner) openModeReports(uid, gid int) {
 	if path == "" {
 		return
 	}
-	conn, err := listenModeSocket(path, uid, gid)
+	conn, err := listenModeSocket(path, uid, gid, 0o600)
 	if err != nil {
 		r.cfg.Log("no permission mode reports: %v", err)
 		return
@@ -69,12 +69,31 @@ func (r *Runner) openModeReports(uid, gid int) {
 	}
 	r.modes = m
 	r.mu.Unlock()
-	go r.readModes(m)
+	go readModes(m, func(msg proto.PermissionMode) {
+		r.mu.Lock()
+		f := r.onMode
+		r.mu.Unlock()
+		if f != nil {
+			f(msg)
+		}
+	})
+}
+
+// ListenModes gives f each permission mode that the agent's hook reports at path, until the returned function is called. For
+// a pod: its guest may not give the socket to the agent's user, so every user may write to it, and no other one is there.
+func ListenModes(path string, f func(mode string)) (stop func(), err error) {
+	conn, err := listenModeSocket(path, -1, -1, 0o666)
+	if err != nil {
+		return nil, err
+	}
+	m := &modeReports{conn: conn, path: path, gap: DefaultModeRepeatGap, done: make(chan struct{})}
+	go readModes(m, func(msg proto.PermissionMode) { f(msg.Mode) })
+	return m.close, nil
 }
 
 // listenModeSocket makes the socket's folder (root's, not a link), drops a
-// stale socket and binds a new one that only uid may write to.
-func listenModeSocket(path string, uid, gid int) (*net.UnixConn, error) {
+// stale socket and binds a new one with mode, for uid. A negative uid leaves it to root.
+func listenModeSocket(path string, uid, gid int, mode os.FileMode) (*net.UnixConn, error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -98,12 +117,12 @@ func listenModeSocket(path string, uid, gid int) (*net.UnixConn, error) {
 		_ = os.Remove(path)
 		return nil, err
 	}
-	if os.Geteuid() == 0 {
+	if os.Geteuid() == 0 && uid >= 0 {
 		if err := os.Chown(path, uid, gid); err != nil {
 			return fail(err)
 		}
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		return fail(err)
 	}
 	return conn, nil
@@ -112,7 +131,7 @@ func listenModeSocket(path string, uid, gid int) (*net.UnixConn, error) {
 // readModes reads datagrams until the socket is closed. Each datagram is read
 // into a buffer one byte longer than hook.ModeBytes, so a longer one is seen
 // and dropped.
-func (r *Runner) readModes(m *modeReports) {
+func readModes(m *modeReports, f func(proto.PermissionMode)) {
 	defer close(m.done)
 	buf := make([]byte, hook.ModeBytes+1)
 	last := ""
@@ -136,12 +155,7 @@ func (r *Runner) readModes(m *modeReports) {
 		}
 		last = msg.Mode
 		lastSent = now
-		r.mu.Lock()
-		f := r.onMode
-		r.mu.Unlock()
-		if f != nil {
-			f(msg)
-		}
+		f(msg)
 	}
 }
 

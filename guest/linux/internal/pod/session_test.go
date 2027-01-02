@@ -620,3 +620,36 @@ func TestWhatComesBeforeTheProgramRuns(t *testing.T) {
 		t.Errorf("the size is %+v", got)
 	}
 }
+
+// The guest tells what the hook of an agent says, and listens only for an agent with files of root.
+func TestTheModeOfTheAgent(t *testing.T) {
+	m := &fakeMachine{}
+	k := startPod(t, m, nil).keeper.greet().configure()
+	start := shell(link.MainExec, `cat`)
+	start.Input, start.Form, start.Files = true, "{}", []link.RootFile{{Path: "/etc/agent/settings.json", Text: "{}"}}
+	k.send(start)
+	want[link.Started](k)
+	m.mu.Lock()
+	says := m.says
+	m.mu.Unlock()
+	if says == nil {
+		t.Fatal("nobody listens to the hook")
+	}
+	says("plan")
+	if got, err := link.ReadMessage(k.stream("reports"), link.ReportsChannel, link.GuestSide); err != nil || got != (link.Mode{Mode: "plan"}) {
+		t.Errorf("the reports: %+v, %v", got, err)
+	}
+	_ = k.stream("input/main").CloseWrite()
+	want[link.Exited](k)
+
+	quiet := &fakeMachine{}
+	k = startPod(t, quiet, nil).keeper.greet().configure()
+	k.send(shell(link.MainExec, `exit 0`))
+	want[link.Started](k)
+	want[link.Exited](k)
+	quiet.mu.Lock()
+	defer quiet.mu.Unlock()
+	if quiet.says != nil {
+		t.Error("the guest listens for a command")
+	}
+}
