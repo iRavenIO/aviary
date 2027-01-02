@@ -2,6 +2,11 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## Next
+
+- **A model gateway.** `run.agent.modelGateway.address` sends the model calls of a run to a server of your own, with a key of that
+  server. The run then cannot reach the provider, and it ends with a clear reason when it reaches its ceiling there.
+
 ## 0.15.1
 
 - Deleting a run works again while the lock is open. 0.15.0 refused it and showed no password dialog.

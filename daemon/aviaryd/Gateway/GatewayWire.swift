@@ -170,7 +170,7 @@ public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
         case .proxy:
             return [
                 "ca-certificate", "connection", "exchange", "alert", "event", "capture",
-                "ssh-stream", "ssh-session", "model-call-limit",
+                "ssh-stream", "ssh-session", "model-call-limit", "model-gateway-ceiling",
             ]
         case .injector:
             return ["connection", "alert", "browser-cookie-seen", "key-question", "key-use"]
@@ -189,6 +189,25 @@ public enum GatewayMode: String, Sendable, Equatable {
     /// `blocked` plus the rules of the run's MCP servers and the forwards to the
     /// Mac's loopback that the control message lists.
     case agentMcp = "agent-mcp"
+}
+
+/// What `av-proxy` must know of a rule whose host is a model gateway in the place of a provider:
+/// the provider whose API it speaks, what stands before the paths, and what each call says about
+/// the run. The Go `wire.ModelGateway`.
+public struct GatewayModelGateway: Sendable, Equatable {
+    public var provider: String
+    /// Empty, or a path without a slash at its end.
+    public var base: String
+    public var run: String
+    /// What the run may cost, in the unit of the gateway. nil: no ceiling.
+    public var ceiling: Int64?
+
+    public init(provider: String, base: String, run: String, ceiling: Int64? = nil) {
+        self.provider = provider
+        self.base = base
+        self.run = run
+        self.ceiling = ceiling
+    }
 }
 
 /// One network rule, the Go `wire.Rule`. aviaryd fills every default before it
@@ -210,6 +229,7 @@ public struct GatewayRule: Sendable, Equatable {
     public var maxRequestBytes: Int64
     public var websocket: Bool
     public var schema: String?
+    public var modelGateway: GatewayModelGateway?
 
     public init(
         id: String, name: String? = nil, networkProtocol: String = "http", host: String,
@@ -835,6 +855,18 @@ extension GatewayWire {
             sink.raw(",\"schema\":")
             sink.string(schema)
         }
+        if let gateway = rule.modelGateway {
+            sink.raw(",\"modelGateway\":{\"for\":")
+            sink.string(gateway.provider)
+            if !gateway.base.isEmpty {
+                sink.raw(",\"base\":")
+                sink.string(gateway.base)
+            }
+            sink.raw(",\"run\":")
+            sink.string(gateway.run)
+            if let ceiling = gateway.ceiling { sink.raw(",\"ceiling\":\(ceiling)") }
+            sink.raw("}")
+        }
         sink.raw("}")
     }
 }
@@ -1105,6 +1137,12 @@ enum ControlCheck {
             throw invalid("\(field).maxRequestBytes", "not from 0 to 2^53 - 1")
         }
         try Check.identifier("\(field).schema", rule.schema ?? "", required: false)
+        if let gateway = rule.modelGateway {
+            guard !rule.host.contains("*"), !(rule.schema ?? "").isEmpty, !rule.paths.isEmpty,
+                rule.paths.allSatisfy({ $0.hasPrefix(gateway.base + "/") }), !gateway.run.isEmpty,
+                gateway.ceiling ?? 1 > 0
+            else { throw invalid("\(field).modelGateway", "not in the allowed form") }
+        }
     }
 
     private static func credential(
@@ -1328,6 +1366,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
     case sshSession(GatewaySSHSession)
     /// `av-proxy` refused a call to a model, because the run had made this many.
     case modelCallLimit(Int)
+    /// The model gateway refused a call because of a ceiling of cost: whose, or empty.
+    case modelGatewayCeiling(String)
     case exchange(GatewayExchange)
     case dropCounters([GatewayDropCounter])
     case alert(GatewayAlert)
@@ -1348,6 +1388,7 @@ public enum GatewayRecordMessage: Sendable, Equatable {
         case .sshStream: return "ssh-stream"
         case .sshSession: return "ssh-session"
         case .modelCallLimit: return "model-call-limit"
+        case .modelGatewayCeiling: return "model-gateway-ceiling"
         case .exchange: return "exchange"
         case .dropCounters: return "drop-counters"
         case .alert: return "alert"
@@ -1380,7 +1421,7 @@ extension GatewayWire {
     private static let recordTypes: Set<String> = [
         "connection", "exchange", "drop-counters", "alert", "ca-certificate", "event", "capture",
         "browser-cookie-seen", "ssh-stream", "ssh-session", "key-question", "key-use",
-        "model-call-limit",
+        "model-call-limit", "model-gateway-ceiling",
     ]
 
     /// Decodes one record payload read on a record channel. Refuses everything the Go decoder
@@ -1427,6 +1468,8 @@ extension GatewayWire {
         case "ssh-session": message = .sshSession(try RecordDecode.sshSession(&bodyReader))
         case "model-call-limit":
             message = .modelCallLimit(try RecordDecode.modelCallLimit(&bodyReader))
+        case "model-gateway-ceiling":
+            message = .modelGatewayCeiling(try RecordDecode.modelGatewayCeiling(&bodyReader))
         case "exchange": message = .exchange(try RecordDecode.exchange(&bodyReader))
         case "drop-counters": message = .dropCounters(try RecordDecode.dropCounters(&bodyReader))
         case "alert": message = .alert(try RecordDecode.alert(&bodyReader))
@@ -1724,6 +1767,23 @@ enum RecordDecode {
             throw GatewayWireError(.schema, "\(path): missing field \(name)")
         }
         return counter
+    }
+
+    static func modelGatewayCeiling(
+        _ r: inout StrictJSON
+    ) throws(GatewayWireError) -> String {
+        var of = ""
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            guard key == "of" else {
+                throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+            of = try r.string("$.body.of")
+            try Check.identifier("$.body.of", of, required: false)
+        }
+        return of
     }
 
     static func modelCallLimit(_ r: inout StrictJSON) throws(GatewayWireError) -> Int {

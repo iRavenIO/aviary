@@ -85,6 +85,8 @@ public struct GatewayPlan: Sendable {
     public var maxModelCalls: Int?
     /// Called once when the run asks for one more call to a model than that.
     public var onModelCallLimit: (@Sendable () -> Void)?
+    /// Called with whose ceiling the model gateway named when it refused a call.
+    public var onModelGatewayCeiling: (@Sendable (String) -> Void)?
 
     public init(
         runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -250,6 +252,7 @@ public final class RunGateway: Sendable {
     private let cookieSink = Mutex<(@Sendable (GatewayBrowserCookieSeen) -> Void)?>(nil)
     private let onStopped: @Sendable (String) -> Void
     private let onModelCallLimit: (@Sendable () -> Void)?
+    private let onModelGatewayCeiling: (@Sendable (String) -> Void)?
     private let options: RunGatewayOptions
 
     /// Internal for tests of the record routing (missing test 4).
@@ -257,7 +260,8 @@ public final class RunGateway: Sendable {
         runID: String, log: @escaping @Sendable (String) -> Void,
         records: @escaping @Sendable (GatewayRecord) -> Void,
         onStopped: @escaping @Sendable (String) -> Void, options: RunGatewayOptions,
-        onModelCallLimit: (@Sendable () -> Void)? = nil
+        onModelCallLimit: (@Sendable () -> Void)? = nil,
+        onModelGatewayCeiling: (@Sendable (String) -> Void)? = nil
     ) {
         self.runID = runID
         self.log = log
@@ -270,6 +274,7 @@ public final class RunGateway: Sendable {
         }
         self.onStopped = onStopped
         self.onModelCallLimit = onModelCallLimit
+        self.onModelGatewayCeiling = onModelGatewayCeiling
         self.options = options
         self.supervisor = HelperSupervisor { line in
             log("\(line.helper)[\(line.pid)]: \(line.text)")
@@ -333,7 +338,8 @@ public final class RunGateway: Sendable {
         }
         let gateway = RunGateway(
             runID: plan.runID, log: log, records: records, onStopped: onStopped, options: options,
-            onModelCallLimit: plan.onModelCallLimit)
+            onModelCallLimit: plan.onModelCallLimit,
+            onModelGatewayCeiling: plan.onModelGatewayCeiling)
         gateway.state.withLock { state in
             state.rules = plan.start.policy.rules.map { LiveRule(rule: $0, addedDuringRun: false) }
             state.mode = plan.mode
@@ -1059,6 +1065,10 @@ public final class RunGateway: Sendable {
             }
             if case .modelCallLimit = message {
                 onModelCallLimit?()
+                return
+            }
+            if case .modelGatewayCeiling(let of) = message {
+                onModelGatewayCeiling?(of)
                 return
             }
             records(GatewayRecord(helper: helper, message: message))

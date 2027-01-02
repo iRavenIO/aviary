@@ -49,6 +49,8 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.agent.signIn` as resolved: the id of the sign-in way the run
     /// uses. Nil: the daemon picks at the start.
     public var agentSignIn: String?
+    /// `run.agent.modelGateway` as resolved; nil without an address.
+    public var modelGateway: RunModelGateway?
     /// `run.agent.hookSet` as resolved: the name of the hook set to add,
     /// nil for `none` or not set. Not used yet.
     public var agentHookSet: String?
@@ -555,12 +557,16 @@ public struct RunAgentCredential: Sendable, Equatable {
         public var launchArgs: [String]
         /// The sign-in file the VM gets; nil for a way that has none.
         public var signInFile: AgentDefinition.SignInFile?
+        /// Set for a way that signs in at the model gateway and not at the provider.
+        public var modelGateway: AgentDefinition.ModelGatewayWay?
 
         public init(
             id: String = "", title: String = "", environment: String, header: String,
             format: String, setup: AgentDefinition.SignInSetup = .paste, hint: String? = nil,
-            launchArgs: [String] = [], signInFile: AgentDefinition.SignInFile? = nil
+            launchArgs: [String] = [], signInFile: AgentDefinition.SignInFile? = nil,
+            modelGateway: AgentDefinition.ModelGatewayWay? = nil
         ) {
+            self.modelGateway = modelGateway
             self.signInFile = signInFile
             self.launchArgs = launchArgs
             self.id = id
@@ -576,7 +582,8 @@ public struct RunAgentCredential: Sendable, Equatable {
             self.init(
                 id: choice.id, title: choice.title, environment: choice.env,
                 header: choice.header, format: choice.format, setup: choice.setup,
-                hint: choice.hint, launchArgs: choice.launchArgs, signInFile: choice.signInFile)
+                hint: choice.hint, launchArgs: choice.launchArgs, signInFile: choice.signInFile,
+                modelGateway: choice.modelGateway)
         }
     }
 
@@ -1009,17 +1016,21 @@ public struct RunGatewayHandlers: Sendable {
     public var notice: @Sendable (RunHostNotice) -> Void
     /// The run asked for one more call to a model than `run.maxModelCalls`.
     public var modelCallLimit: @Sendable () -> Void
+    /// The model gateway refused a call because of a ceiling of cost, with whose it is.
+    public var modelGatewayCeiling: @Sendable (String) -> Void
 
     public init(
         stopped: @escaping @Sendable (String) -> Void,
         alert: @escaping @Sendable (String) -> Void,
         notice: @escaping @Sendable (RunHostNotice) -> Void = { _ in },
-        modelCallLimit: @escaping @Sendable () -> Void = {}
+        modelCallLimit: @escaping @Sendable () -> Void = {},
+        modelGatewayCeiling: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.stopped = stopped
         self.alert = alert
         self.notice = notice
         self.modelCallLimit = modelCallLimit
+        self.modelGatewayCeiling = modelGatewayCeiling
     }
 }
 
@@ -1259,6 +1270,8 @@ public protocol RunRecords: Sendable {
     func recordTimeLimit(_ id: RunID, minutes: Int) async
     /// The same for its limit of calls to a model.
     func recordModelCallLimit(_ id: RunID, calls: Int) async
+    /// The same for a ceiling of its model gateway.
+    func recordModelGatewayCeiling(_ id: RunID, of: String) async
     /// The six `record` functions never throw: a failed write is reported to the failure path
     /// by the store itself, so no caller can drop it.
     /// Records a host lifecycle event of a run, `standby` or `wake`, for the trace.
@@ -1345,6 +1358,7 @@ extension RunRecords {
     }
     public func recordTimeLimit(_ id: RunID, minutes: Int) async {}
     public func recordModelCallLimit(_ id: RunID, calls: Int) async {}
+    public func recordModelGatewayCeiling(_ id: RunID, of: String) async {}
     /// A store that keeps no history keeps no event.
     public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async {}
     /// A store that keeps no history keeps no browser step.

@@ -604,6 +604,7 @@ private final class PlanGateways: RunGateways {
             (.interrupted(.stopped, exit: nil), nil, nil, .daemonStopped),
             (.interrupted(.stopped, exit: nil), .timeLimit, .macSystem, .timeLimit),
             (.interrupted(.stopped, exit: nil), .modelCallLimit, .macSystem, .modelCallLimit),
+            (.interrupted(.modelGatewayCeiling, exit: nil), nil, .macSystem, .modelGatewayCeiling),
             (.interrupted(.gatewayStopped, exit: nil), nil, .macSystem, .gatewayStopped),
         ] as [(RunFinish, RunEndReason?, EventActor?, RunEndReason)] {
             #expect(HeadlessResult.reason(finish, limit: limit, stoppedBy: by) == reason)

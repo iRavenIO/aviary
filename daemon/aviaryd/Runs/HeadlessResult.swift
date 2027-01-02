@@ -234,6 +234,7 @@ public enum HeadlessResult {
         case .interrupted(.gatewayStopped, _): .gatewayStopped
         case .interrupted(.timeLimit, _): .timeLimit
         case .interrupted(.modelCallLimit, _): .modelCallLimit
+        case .interrupted(.modelGatewayCeiling, _): .modelGatewayCeiling
         }
     }
 
@@ -270,7 +271,8 @@ public enum HeadlessResult {
         case .exited: state == .completed
         case .failed: state == .failed
         // A step after the limit can fail; the run is then Failed, and the limit ended it.
-        case .timeLimit, .modelCallLimit: state == .interrupted || state == .failed
+        case .timeLimit, .modelCallLimit, .modelGatewayCeiling:
+            state == .interrupted || state == .failed
         case .stopped, .daemonStopped, .clientClosed, .daemonRestarted, .gatewayStopped,
             .interrupted:
             state == .interrupted
@@ -293,6 +295,8 @@ public enum HeadlessResult {
                     .timeLimit
                 } else if RunModelCalls.reached(run) != nil {
                     .modelCallLimit
+                } else if RunModelGateway.reached(run) != nil {
+                    .modelGatewayCeiling
                 } else if run.state == .failed {
                     .failed
                 } else {
