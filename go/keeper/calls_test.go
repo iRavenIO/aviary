@@ -659,3 +659,66 @@ func TestTheTerminalOfARunWithoutOne(t *testing.T) {
 		t.Error("nobody joined in the log", b.core.text())
 	}
 }
+
+// The program of a run with a terminal takes what is typed and has one output. A size that comes before the program is the
+// size of its start, and a later one goes to it.
+func TestTheTerminalOfARun(t *testing.T) {
+	t.Parallel()
+	change, core, _ := withCalls(t)
+	held, sizes := make(chan struct{}), make(chan link.Size, 4)
+	g := &guest{resized: sizes, onConfig: func(*guest, link.Configure) { <-held }, onStart: func(g *guest, s link.Start) {
+		if s.Terminal == nil || !s.Input {
+			t.Errorf("no terminal: %+v", s)
+			return
+		}
+		sizes <- *s.Terminal
+		o, in := g.open(link.OutputChannel, link.MainExec), g.open(link.InputChannel, link.MainExec)
+		g.send(link.Started{ID: link.MainExec})
+		go func() {
+			line, _ := bufio.NewReader(in).ReadString('\r')
+			_, _ = io.WriteString(o, "got "+line)
+			_ = o.CloseWrite()
+			g.mu.Lock()
+			g.over = true
+			g.mu.Unlock()
+			g.send(link.Exited{ID: link.MainExec})
+		}()
+	}}
+	b := newBench(t, strings.Replace(request, `"interaction":"none"`, `"interaction":"terminal"`, 1), g, change)
+	u, no := core.stream(&bob, theRun+"terminal")
+	if no != nil {
+		t.Fatal(no)
+	}
+	if got := u.want(outAttached, 0); got != `{"exec_id":"main","input":true,"stdin_position":0,"stdout_position":0,"terminal":true,"terminal_filter":true}` {
+		t.Errorf("%s", got)
+	}
+	u.send(inResize, "", "\x00\x64\x00\x1e")
+	u.allow(1, 1000)
+	for b.k.machine.wanted() != (link.Size{Columns: 100, Rows: 30}) {
+		time.Sleep(time.Millisecond)
+	}
+	close(held)
+	if got := <-sizes; got != (link.Size{Columns: 100, Rows: 30}) {
+		t.Errorf("it started with %v", got)
+	}
+	b.until(run.Running)
+	u.send(inResize, "", "\x00\x78\x00\x28")
+	if got := <-sizes; got != (link.Size{Columns: 120, Rows: 40}) {
+		t.Errorf("it got %v", got)
+	}
+	u.send(inInput, "\x00", "hello\r")
+	var shown string
+	for {
+		kind, got := u.next()
+		if kind == outOutput {
+			shown += string(got[8:])
+		}
+		if kind == outExit {
+			break
+		}
+	}
+	if shown != "got hello\r" {
+		t.Errorf("shown: %q", shown)
+	}
+	b.over()
+}

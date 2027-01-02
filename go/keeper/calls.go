@@ -70,8 +70,8 @@ type made struct {
 func newCalls(k *Keeper) *calls {
 	c := &calls{k: k, made: map[string]*made{}}
 	c.ctx, c.end = context.WithCancel(context.Background())
-	r := k.cfg.Run
-	c.main = newLive(run.Exec{ID: link.MainExec, Kind: run.KindExec, Argv: k.cfg.Request.Program.Argv, Cwd: k.cfg.Request.Program.Cwd, State: "running", OpenedBy: r.CreatedBy}, r.CreatedBy, false, false)
+	r, terminal := k.cfg.Run, k.cfg.Request.Interaction == run.InteractionTerminal
+	c.main = newLive(run.Exec{ID: link.MainExec, Kind: run.KindExec, Argv: k.cfg.Request.Program.Argv, Cwd: k.cfg.Request.Program.Cwd, State: "running", OpenedBy: r.CreatedBy}, r.CreatedBy, terminal, terminal)
 	c.main.touch = func() { k.driver.Touch() }
 	c.main.starting = c.launch
 	c.server = &http.Server{
@@ -236,7 +236,7 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		status, err := d.PutSecret(r.Context(), rest[0], in)
 		return http.StatusOK, status, err
 	case key == "GET terminal" && len(rest) == 0:
-		// The run's own program has no terminal here, so this is its output alone, and no input is taken (openapi, attachTerminal).
+		// Without a terminal this is the output of the run's own program alone, and no input is taken (openapi, attachTerminal).
 		// It is shown from before the start on: whoever follows from the creation has to be there before the program, since a
 		// quick one is over before its `running` is seen, and the core keeps no output.
 		if state, _ := d.Run(); state.State.Ended() {
@@ -465,10 +465,8 @@ func (c *calls) start(by run.Actor, in run.ExecRequest, key string, m *made) {
 		e.Terminal = &link.Size{Columns: uint16(t.Columns), Rows: uint16(t.Rows)} //nolint:gosec // 1 to 1000
 	}
 	l := newLive(run.Exec{Kind: in.Kind, Argv: in.Argv, Cwd: in.Cwd, State: "running", OpenedBy: by}, by, in.Stdin || in.Terminal != nil, in.Terminal != nil)
-	var from *io.PipeReader
-	from, l.in = io.Pipe()
 	if l.takes {
-		e.Input = from
+		e.Input = l.from
 	}
 	e.Output, e.Error = liveOutput{l, 1}, liveOutput{l, 2}
 	e.Opened = func(id string) {
@@ -479,7 +477,7 @@ func (c *calls) start(by run.Actor, in run.ExecRequest, key string, m *made) {
 	}
 	e.Started = ready
 	e.Ended = func(why string, exit run.Exit) {
-		_ = from.CloseWithError(errNoInput)
+		_ = l.from.CloseWithError(errNoInput)
 		l.finish(why, exit)
 	}
 	_, err := c.k.Exec(c.ctx, by, e)

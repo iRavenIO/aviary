@@ -30,6 +30,7 @@ type live struct {
 
 	gate chan struct{} // held by the one who gives input
 	in   *io.PipeWriter
+	from *io.PipeReader // what the program reads; closed when it takes no more
 
 	mu       sync.Mutex
 	about    run.Exec
@@ -62,7 +63,9 @@ func (t *tail) cut() {
 }
 
 func newLive(about run.Exec, owner run.Actor, takes, terminal bool) *live {
-	return &live{about: about, owner: owner, takes: takes, terminal: terminal, gate: make(chan struct{}, 1), changed: make(chan struct{})}
+	l := &live{about: about, owner: owner, takes: takes, terminal: terminal, gate: make(chan struct{}, 1), changed: make(chan struct{})}
+	l.from, l.in = io.Pipe()
+	return l
 }
 
 func (l *live) id() string { return l.exec().ID }

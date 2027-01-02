@@ -123,8 +123,6 @@ func (c Config) check() error {
 		return refused("settings", keyUser+": the ClusterPolicy gives no root.")
 	case c.Number > 1:
 		return errors.New("keeper: the run had a keeper already, and its program does not start again")
-	case r.Interaction != run.InteractionNone:
-		return refused("interaction", "This keeper gives no terminal yet.")
 	case len(c.Blocked) == 0:
 		return errors.New("keeper: the ranges of the cluster are not named")
 	case slices.ContainsFunc(c.Blocked, func(p netip.Prefix) bool { return !p.IsValid() || p.Addr().Is4In6() }):
