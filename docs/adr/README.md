@@ -24,3 +24,4 @@ Numbers 0001 to 0007 have no file.
 | [0022](0022-a-sealed-key-for-one-run.md) | A sealed key for one run | accepted |
 | [0023](0023-checkpoints-of-a-cluster-run.md) | Checkpoints of a run on a cluster | accepted |
 | [0024](0024-warm-boxes.md) | Warm boxes | proposed |
+| [0025](0025-the-mac-line.md) | The Mac line: a closed connection from a run to the person's Mac | accepted |
