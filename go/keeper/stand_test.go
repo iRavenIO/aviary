@@ -374,7 +374,15 @@ func newBench(t *testing.T, body string, g *guest, change func(*Config)) *bench 
 	b.cancel = cancel
 	p.tried = b.k.walls.Addresses
 	go p.serve(ctx)
-	t.Cleanup(cancel)
+	// A run that still goes on writes into the folder that the test removes next.
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-b.done:
+		case <-time.After(time.Minute):
+			t.Error("the run goes on after its test")
+		}
+	})
 	go g.serve(ctx)
 	go func() {
 		defer close(b.done)
