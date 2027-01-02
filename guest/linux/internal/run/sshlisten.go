@@ -13,8 +13,8 @@ const sshGoneLook = time.Second
 
 // ListenSSHAgent serves the SSH agent socket at path for one user, in a pod. ask gives the reply to one message, or nil. It has
 // no time limit: its context ends when the program that asked is gone, or with stop.
-func ListenSSHAgent(path string, uid, gid int, log func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error) {
-	ln, err := listenAccessSocket(path, uid, gid)
+func ListenSSHAgent(path string, uid int, log func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error) {
+	ln, err := listenAccessSocket(path, -1, -1)
 	if err != nil {
 		return nil, err
 	}

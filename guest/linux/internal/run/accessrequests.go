@@ -150,12 +150,15 @@ func listenAccessSocket(path string, uid, gid int) (*net.UnixListener, error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	if os.Geteuid() == 0 {
+	mode := os.FileMode(0o600)
+	if uid < 0 {
+		mode = 0o666 // a guest in a pod may give no file away, so who asks is told by the kernel alone
+	} else if os.Geteuid() == 0 {
 		if err := os.Chown(bound, uid, gid); err != nil {
 			return fail(err)
 		}
 	}
-	if err := os.Chmod(bound, 0o600); err != nil {
+	if err := os.Chmod(bound, mode); err != nil {
 		return fail(err)
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

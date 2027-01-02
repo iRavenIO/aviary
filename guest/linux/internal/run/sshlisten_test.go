@@ -18,7 +18,7 @@ func TestASocketForSignaturesInAPod(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	path := filepath.Join(dir, "a", "s.sock")
 	asked, left := make(chan []byte, 8), make(chan struct{}, 8)
-	stop, err := ListenSSHAgent(path, os.Getuid(), os.Getgid(), t.Logf, func(ctx context.Context, message []byte) []byte {
+	stop, err := ListenSSHAgent(path, os.Getuid(), t.Logf, func(ctx context.Context, message []byte) []byte {
 		asked <- message
 		if len(message) == 1 {
 			return []byte{sshAgentIdentitiesAnswer, 0, 0, 0, 0}

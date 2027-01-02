@@ -35,8 +35,8 @@ func (m *machine) Modes(said func(mode string)) (stop func(), err error) {
 
 // Signs implements Machine.
 func (m *machine) Signs(logf func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error) {
-	if err := run.SignGitOverSSH(); err != nil {
+	if err := run.SignGitOverSSH(link.SignGitConfig); err != nil {
 		return nil, err
 	}
-	return run.ListenSSHAgent(link.SignSocket, programUID, programGID, logf, ask)
+	return run.ListenSSHAgent(link.SignSocket, programUID, logf, ask)
 }

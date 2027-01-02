@@ -12,6 +12,9 @@ const MaxSigned = 64 << 10
 // SignSocket is the SSH agent socket of a program that may ask for a signature.
 const SignSocket = "/run/aviary/ssh-agent.sock"
 
+// SignGitConfig has the settings of git for such a program: those of the image, and how a commit is signed.
+const SignGitConfig = "/run/aviary/gitconfig"
+
 // WriteSigned writes one message of an SSH agent. The sender does not end its side after it: the end of a side says that the
 // question is no longer wanted.
 func WriteSigned(w io.Writer, message []byte) error {

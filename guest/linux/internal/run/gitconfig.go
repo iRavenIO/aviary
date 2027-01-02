@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -67,9 +68,10 @@ func setGitHTTPS(etc string, uid, gid int, on bool) error {
 // signSection makes git sign with SSH, when it signs, and take the key that the socket of the run shows.
 const signSection = "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tdefaultKeyCommand = ssh-add -L\n"
 
-// SignGitOverSSH adds to the settings of git for the whole system how a commit is signed. Whether one is signed stays with the
-// person and the program. The image sends the SSH addresses of GitHub over HTTPS; that ends here.
-func SignGitOverSSH() error {
+// SignGitOverSSH writes the settings of git for the whole system, with how a commit is signed, to a new file: in a pod those of the
+// image cannot be changed, and GIT_CONFIG_SYSTEM names the file to git. Whether a commit is signed stays with the person and the
+// program. The image sends the SSH addresses of GitHub over HTTPS; that ends here.
+func SignGitOverSSH(path string) error {
 	dir, err := openNoFollowDir(unix.AT_FDCWD, gitRoot)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", gitRoot, err)
@@ -79,14 +81,25 @@ func SignGitOverSSH() error {
 		return fmt.Errorf("%s: %w", gitRoot, err)
 	}
 	text, _, err := readGitConfig(dir)
-	if err != nil || strings.Contains(text, signSection) {
+	if err != nil {
 		return err
 	}
 	text = withoutGitHubRewrite(text) // with a key, SSH stays SSH
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	return replaceSystemFile(dir, gitConfigName, gitUID, gitGID, 0o644, []byte(text+signSection))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text + signSection)
+	return errors.Join(err, f.Chmod(0o644), f.Close())
 }
 
 // readGitConfig returns the content of a plain file. A link, a pipe or a
