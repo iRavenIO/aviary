@@ -838,6 +838,78 @@
       "additionalProperties": false,
       "x-aviary-note": "How the agent takes hooks."
     },
+    "controls": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "enum": [
+                "shift+tab"
+              ],
+              "x-aviary-note": "The key that goes to the next mode."
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$"
+              },
+              "x-aviary-note": "The modes in the order of the key, in the words of the agent's hook."
+            },
+            "withSkip": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$"
+              },
+              "x-aviary-note": "The modes that are there only when the agent started with launch.skipPermissionsArgs."
+            }
+          },
+          "required": [
+            "key",
+            "values"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "The permission mode."
+        },
+        "model": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[ -~]{1,200}$",
+              "x-aviary-note": "The line that a person would type; {value} is the new value."
+            }
+          },
+          "required": [
+            "line"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "The model."
+        },
+        "effort": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[ -~]{1,200}$",
+              "x-aviary-note": "The line that a person would type; {value} is the new value."
+            }
+          },
+          "required": [
+            "line"
+          ],
+          "additionalProperties": false,
+          "x-aviary-note": "The effort level."
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "x-aviary-note": "What a person can change in a live run on a cluster, and what Aviary types into the agent's terminal for it. Without a member the agent does not have that control."
+    },
     "turnEnd": {
       "type": "array",
       "items": {

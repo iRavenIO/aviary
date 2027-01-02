@@ -35,7 +35,7 @@ Tests hold this: on a Mac `whatTheServerClosesNobodyOpensAgain`, on a cluster
 | Size of the machine | `run.vm.cpus`, `run.vm.memory` | Yes | Yes, when the request names the size. Otherwise the run is refused |
 | Files that a run never gets | `run.security.exclude` | Yes | No. A run under such a rule is refused |
 | How changes come into the project | `run.changes.*` | Yes | Always by hand, by the person who takes the result. A rule that wants another way refuses the run |
-| Questions of a run to a person | `access.*` | Yes | Nobody is asked there: what is not allowed is closed |
+| Questions of a run to a person | `access.*` | Yes | Yes, in a run with a terminal. A person answers with `aviary-run answer`. In a run with nobody there what is not allowed is closed |
 | Root in the machine | `run.guest.user` | Yes | It can be closed. Only the `ClusterPolicy` grants it |
 | Images | `image.base`, `image.users`, `image.build.network.*`, `images.*` | Yes | Not from here. The `images` of the `ClusterPolicy` are the list |
 | The record | `failClosed`, `log.*`, `storage.keepRunsDays`, `storage.bodyRetentionDays` | Yes | Always on, in the core. `log.sealPolicy: pq` refuses the run |

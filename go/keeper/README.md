@@ -16,6 +16,9 @@ other:
 | `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
 | `agent.go` | The coding agent of a run: its definition, its settings, its sign-in, and how it is started |
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
+| `rules.go` | The network rules of a live run: a person changes them in one step, or not at all |
+| `questions.go` | What the program asks for and a person allows or denies |
+| `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |
 | `guards.go` | The exceptions of the cluster, what stays closed for all of them, and the rule about a shared node |
@@ -200,8 +203,9 @@ the folders that the definition names in `persist`, and `files/` with the worksp
   the reason (a socket, a name that is not text). They are dropped. The result of a run needs a member for them.
 - The record of an upload or a clone has no `list` of the files, since a record of a run cannot hold a blob yet.
 - The bodies of requests and answers are not sent to the core: no policy asks for them yet.
-- Of the calls of the run API these are refused as `not_offered`: single files,
-  changes of settings, controls and access requests. An exec has no other user than the program.
+- Of the calls of the run API these are refused as `not_offered`: single files. Of the settings only
+  the network mode and the two lists of hosts change in a live run. Questions are asked for hosts only: not for SSH, for root
+  or for what a program asks with `aviary-request`. An exec has no other user than the program.
   `GET /runs/{id}/terminal` is the terminal of the run's own program when `interaction` is `terminal`. Otherwise it gives the
   output and takes no input.
   It can be asked for from before the program starts until the run is over. Who asks before the start is written into

@@ -203,6 +203,8 @@ import Testing
             "guidePath",
             // Agents plan, A.4: where the agent keeps its sessions.
             "sessions",
+            // What a person changes in a live run on a cluster.
+            "controls",
         ]
         #expect(Set(object.keys) == spec)
     }

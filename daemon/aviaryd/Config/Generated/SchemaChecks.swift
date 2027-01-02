@@ -41,6 +41,8 @@ enum SchemaChecks {
                 checkAgentDefinitionConfigFiles(&c, entry.value, child, nil)
             case "context":
                 checkAgentDefinitionContext(&c, entry.value, child, nil)
+            case "controls":
+                checkAgentDefinitionControls(&c, entry.value, child, nil)
             case "credentials":
                 checkAgentDefinitionCredentials(&c, entry.value, child, nil)
             case "decoder":
@@ -92,6 +94,7 @@ enum SchemaChecks {
         "command",
         "configFiles",
         "context",
+        "controls",
         "credentials",
         "decoder",
         "files",
@@ -311,6 +314,131 @@ enum SchemaChecks {
 
     /// The keys of the object `checkAgentDefinitionContextWindowsItem` checks.
     static let keysAgentDefinitionContextWindowsItem: [String] = ["autoCompact", "model", "tokens"]
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: agent-definition-v1.schema.json#/properties/controls.
+    static func checkAgentDefinitionControls(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "effort":
+                checkAgentDefinitionControlsEffort(&c, entry.value, child, nil)
+            case "mode":
+                checkAgentDefinitionControlsMode(&c, entry.value, child, nil)
+            case "model":
+                checkAgentDefinitionControlsModel(&c, entry.value, child, nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysAgentDefinitionControls)
+            }
+        }
+    }
+
+    /// The keys of the object `checkAgentDefinitionControls` checks.
+    static let keysAgentDefinitionControls: [String] = ["effort", "mode", "model"]
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/effort.
+    static func checkAgentDefinitionControlsEffort(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "line":
+                c.string(entry.value, child, pattern: "^[ -~]{1,200}$", hint: nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysAgentDefinitionControlsEffort)
+            }
+        }
+        c.requireKeys(["line"], in: node, path)
+    }
+
+    /// The keys of the object `checkAgentDefinitionControlsEffort` checks.
+    static let keysAgentDefinitionControlsEffort: [String] = ["line"]
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/mode.
+    static func checkAgentDefinitionControlsMode(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "key":
+                c.oneOf(entry.value, child, ["shift+tab"], hint: nil)
+            case "values":
+                checkAgentDefinitionControlsModeValues(&c, entry.value, child, nil)
+            case "withSkip":
+                checkAgentDefinitionControlsModeWithSkip(&c, entry.value, child, nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysAgentDefinitionControlsMode)
+            }
+        }
+        c.requireKeys(["key", "values"], in: node, path)
+    }
+
+    /// The keys of the object `checkAgentDefinitionControlsMode` checks.
+    static let keysAgentDefinitionControlsMode: [String] = ["key", "values", "withSkip"]
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema:
+    /// agent-definition-v1.schema.json#/properties/controls/properties/mode/properties/values.
+    static func checkAgentDefinitionControlsModeValues(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index),
+                pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$", hint: nil)
+        }
+    }
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema:
+    /// agent-definition-v1.schema.json#/properties/controls/properties/mode/properties/withSkip.
+    static func checkAgentDefinitionControlsModeWithSkip(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index),
+                pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$", hint: nil)
+        }
+    }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/model.
+    static func checkAgentDefinitionControlsModel(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "line":
+                c.string(entry.value, child, pattern: "^[ -~]{1,200}$", hint: nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysAgentDefinitionControlsModel)
+            }
+        }
+        c.requireKeys(["line"], in: node, path)
+    }
+
+    /// The keys of the object `checkAgentDefinitionControlsModel` checks.
+    static let keysAgentDefinitionControlsModel: [String] = ["line"]
 
     /// Checks a list and each of its items.
     ///

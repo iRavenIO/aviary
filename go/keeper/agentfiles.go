@@ -179,6 +179,7 @@ func (a *agent) notes() []run.Record {
 // too many. Only the guest says so, and nothing is decided by it.
 func (s *store) mode(mode string) {
 	s.mu.Lock()
+	s.modes.now = mode
 	if s.modes.last == mode || s.modes.told > mostModeNews {
 		s.mu.Unlock()
 		return

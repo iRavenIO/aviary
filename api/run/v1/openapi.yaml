@@ -842,11 +842,12 @@ paths:
       description: >-
         Each member is a key of the policy contract and its whole new value. Keys that are not named stay.
         All changes are made, or none. A key that this version cannot change in a live run is refused with
-        `not_offered`. A change holds for new connections; the answer lists the values now in force.
+        `not_offered`. A change holds for every request from then on, also on a connection that is open, and it ends the
+        open streams that it forbids. The answer lists the values now in force.
       x-aviary-served-by: keeper
       x-aviary-role: control
       x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, policy_refused, log_unavailable]
-      x-aviary-records: ["The same record as for the same change on a Mac, one for each key, with the caller as actor. `outcome` = `blocked` when the policy refused it."]
+      x-aviary-records: ["`system` with `note` = `control`, `control` = `settings`, `value` = the names of the keys, `settings` = the new values, and the caller as actor: one record for the whole change. `outcome` = `blocked`, without the values, when the policy refused it."]
       x-aviary-limits: ["The keys in `live_settings` of the place. Only in `running`."]
       requestBody:
         required: true
@@ -881,11 +882,14 @@ paths:
       summary: Use a control of the program, for example its permission mode.
       description: >-
         The definition of the agent names its controls and their values. A `command` has none, and neither
-        has an agent whose definition names none; then the answer is `not_offered`.
+        has an agent whose definition names none; then the answer is `not_offered`. Aviary types for the caller, so
+        the program needs a terminal. While it is at work, or while a line in its terminal is half written, the
+        answer is `wrong_state`. Whether the program did what it was told shows in its terminal and, for the mode,
+        in the next record with `permissionMode`.
       x-aviary-served-by: keeper
       x-aviary-role: control
       x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, policy_refused, log_unavailable]
-      x-aviary-records: ["`system` with `note` = `control`, `control` = `mode`, `value` = the new mode, and the caller as actor. `outcome` = `blocked` when the policy refused it."]
+      x-aviary-records: ["`system` with `note` = `control`, `control` = the name of the control, `value` = its new value, and the caller as actor. `outcome` = `blocked` when the policy refused it."]
       x-aviary-limits: ["The value has at most 256 bytes. Only in `running`."]
       requestBody:
         required: true
@@ -2057,7 +2061,7 @@ components:
       required: [control, value]
       additionalProperties: false
       properties:
-        control: { type: string, enum: [mode] }
+        control: { type: string, enum: [mode, model, effort] }
         value: { type: string, minLength: 1, maxLength: 256 }
 
     AccessAnswer:
