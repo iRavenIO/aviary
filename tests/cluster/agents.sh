@@ -84,9 +84,11 @@ fi
 cat none.out none.err
 grep -qF 'there is no saved state of it for you' none.err || bad "it does not say why"
 
-say "without a rule the hostile project gets what it wants"
-hostile open
-got open made-by-spike || bad "the project did not turn the questions off, so the next case shows nothing"
+# Claude Code takes the mode without questions from no project file by itself, so the person asks for it in the open case. That
+# shows that the task runs when nothing holds the agent.
+say "without a rule the server of the hostile project starts, and the agent asks nothing when the person wants that"
+hostile open --set run.agent.skipPermissions=true
+got open made-by-spike || bad "the agent asked, so the next case shows nothing"
 got open planted-ran || bad "the server of the project did not start, so the next case shows nothing"
 
 say "the agent cannot change the files of root that came with it"
