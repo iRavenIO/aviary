@@ -62,7 +62,9 @@ jobs:
             --label "com.iraven.aviary.image.agents=$(cat out/prep-agents/agents.label)" --output type=oci,dest=out/agents,tar=false
           for name in base agents system keeper double; do skopeo inspect --format '{{.Digest}}' "oci:out/$name" > "out/digests/$name"; done
       - name: Make the cluster and install Aviary
-        run: tests/cluster/up.sh out "$RUNNER_TEMP/place"
+        run: |
+          tests/cluster/up.sh out "$RUNNER_TEMP/place"
+          nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
       - name: Runs in pods
         run: tests/cluster/run.sh "$RUNNER_TEMP/place"
       - name: Agents in pods
@@ -70,6 +72,7 @@ jobs:
       - name: What the cluster says
         if: failure()
         run: |
+          for file in "$RUNNER_TEMP"/said/*; do echo "== ${file##*/}"; tail -n 60 "$file"; done
           kubectl get pods -A -o wide || true
           kubectl get runs.aviary.iraven.io -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status}{"\n"}{end}' || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
