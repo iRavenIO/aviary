@@ -28,7 +28,7 @@ av-proxy --pair-dir /pairs --keeper-uid 10000 --netstack-uid 10001 --injector-ui
 ## Depends on / used by
 
 - Uses [pairsock](../pairsock/README.md) and [confine](../confine/README.md).
-- Used by the three programs in [cmd](../../cmd/README.md).
+- Used by `av-netstack`, `av-proxy`, `av-injector` and `av-line` in [cmd](../../cmd/README.md).
 
 ## Rules here
 

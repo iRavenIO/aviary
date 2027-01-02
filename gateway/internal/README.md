@@ -10,6 +10,7 @@ The packages of the gateway. Go lets only code inside `gateway/` import them.
 | `policy/`, `netcheck/`, `firewall/`, `dnsgate/` | What may be reached |
 | `httpcanon/`, `sniff/`, `ca/`, `tlsmint/` | Reading streams and ending TLS |
 | `modelcheck/`, `anthropic/`, `openai/`, `streamread/`, `fold/` | Model API traffic |
+| `passfd/`, `nodump/` | A stream handed on with its descriptor; no memory with a key in a file |
 | `podmode/`, `pairsock/`, `confine/` | The start in a cluster's keeper pod: named sockets and a system call filter |
 | `wire/` | The channel format between the daemon and the programs |
 | `standin/` | A stand-in model server for the integration runner; in no product build |

@@ -30,6 +30,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"io"
 	"log/slog"
 	"net"
@@ -266,7 +267,7 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 	if o.pod.On() {
 		cfg.Sealing = true
 		// Before any key is read, from a file or from the keeper.
-		if err := keepOutOfDumps(); err != nil {
+		if err := nodump.Set(); err != nil {
 			return 1, err
 		}
 		if cfg.SignIns, err = readSignIns(o.agents); err != nil {
