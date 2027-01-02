@@ -42,14 +42,14 @@ var may = map[string]func(pod.Message) bool{
 	},
 	"proxy": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit:
+		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit, pod.RulesSet:
 			return true
 		}
 		return false
 	},
 	"injector": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Alert, pod.CloneLoginGone, pod.SealingKey, pod.SecretOpened:
+		case pod.Connection, pod.Alert, pod.CloneLoginGone, pod.SealingKey, pod.SecretOpened, pod.RulesSet:
 			return true
 		}
 		return false
@@ -110,8 +110,12 @@ type gateway struct {
 		opened chan pod.SecretOpened
 	}
 
+	numbered uint64       // the last set-rules, for the one who holds talk
+	inForce  chan inForce // what the helpers answer to one
+
 	mu      sync.Mutex // for what follows, and never held while something waits
 	closing bool
+	cut     bool // the run is cut off, and mode is what it comes back to
 	conns   *pod.Conns
 	all     []*helper // from the program outward
 	tunnel  *tunnel.Tunnel
@@ -120,6 +124,7 @@ type gateway struct {
 
 func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []netip.Prefix, w *Walls, record func(string, pod.Message), fallen func(Fall)) *gateway {
 	g := &gateway{
+		inForce: make(chan inForce),
 		connect: connect, blocked: blocked, walls: w, record: record, fallen: fallen,
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
 		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
@@ -306,6 +311,14 @@ func (g *gateway) answers(h *helper, m pod.Message) bool {
 		case <-g.down:
 			return true
 		}
+	case pod.RulesSet:
+		select {
+		case g.inForce <- inForce{h.name, v.Number}:
+			return true
+		case <-late.C:
+		case <-g.down:
+			return true
+		}
 	default:
 		return false
 	}
@@ -484,6 +497,7 @@ func (g *gateway) Cut(ctx context.Context, cut bool) error {
 	defer g.release()
 	g.mu.Lock()
 	conns, mode, closing := g.conns, g.mode, g.closing
+	g.cut = cut
 	g.mu.Unlock()
 	if conns == nil || closing || mode == "" {
 		return errors.New("keeper: the gateway has not started")

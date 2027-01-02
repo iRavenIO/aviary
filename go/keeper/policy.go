@@ -28,6 +28,10 @@ const (
 	keyCountry = "run.network.blockCountries"
 	keyCPUs    = "run.vm.cpus" // the operator has given the machine its size already
 	keyMemory  = "run.vm.memory"
+
+	keyAnswerWait = "access.answerTimeoutSeconds"
+	keyAnswers    = "access.answers"
+	keyKinds      = "access.kinds"
 )
 
 const (
@@ -39,9 +43,9 @@ const (
 // because the key asks for nothing that this place does. A key in neither list is refused, whoever set it, so that no
 // rule is dropped in silence.
 var asIs = map[string]any{
-	"access.answerTimeoutSeconds":           nil, // nobody is asked for anything here
-	"access.answers":                        nil,
-	"access.kinds":                          nil,
+	keyAnswerWait:                           nil, // see askRulesOf
+	keyAnswers:                              nil,
+	keyKinds:                                nil,
 	"failClosed":                            true, // the run is cut off when the core takes no records
 	"log.sealPolicy":                        "hybrid",
 	keyAgentImport:                          false, // nothing of a Mac is here to import
@@ -75,39 +79,50 @@ type settings struct {
 	cluster   *run.PolicyDocument // of the ClusterPolicy
 	agent     *agent              // nil: a plain command
 	countries Countries
-	level     func() error // whether the run may have its level where it is. nil: yes
+	level     func() error              // whether the run may have its level where it is. nil: yes
+	began     func(run.Terms, askRules) // gets what the run starts with
 }
 
 // Fold implements run.Policy.
 func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
+	t, q, err := s.fold(r, false)
+	if err == nil && s.began != nil {
+		s.began(t, q)
+	}
+	return t, err
+}
+
+// fold does it for a run that starts, or for one that is going and gets other network rules. In the second case the agent
+// has its settings, the clone is over, and a secret whose host is closed goes nowhere.
+func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 	if s.level != nil {
 		if err := s.level(); err != nil {
-			return run.Terms{}, err
+			return run.Terms{}, askRules{}, err
 		}
 	}
 	p, refs, err := s.layers(r.Policy)
 	if err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	levels, err := asked(r.Settings)
 	if err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	base, err := tree(map[string]any{keyMinutes: min(defaultMinutes, s.most), keyMode: pod.ModeAllowlist})
 	if err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	folded, err := policy.Fold(p, policy.Input{Levels: append(levels, policy.Settings{Level: policy.LevelDefault, Tree: base})})
 	if err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	for _, f := range folded.Refused {
 		switch {
 		case f.Level == policy.LevelDefault || f.Level == policy.LevelPolicyDefault:
 		case f.ByPolicy:
-			return run.Terms{}, forbidden(p, f.Path.String(), "A policy does not allow this value.")
+			return run.Terms{}, askRules{}, forbidden(p, f.Path.String(), "A policy does not allow this value.")
 		default:
-			return run.Terms{}, notHere(f.Path.String(), "the setting does not fit beside the others")
+			return run.Terms{}, askRules{}, notHere(f.Path.String(), "the setting does not fit beside the others")
 		}
 	}
 	bad := folded.Unusable()
@@ -115,25 +130,25 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 		bad = slices.DeleteFunc(bad, func(f policy.Fault) bool { return f.Path.String() == keyUser })
 	}
 	if len(bad) > 0 {
-		return run.Terms{}, forbidden(p, bad[0].Path.String(), "The policy gives a value that no run can start with.")
+		return run.Terms{}, askRules{}, forbidden(p, bad[0].Path.String(), "The policy gives a value that no run can start with.")
 	}
-	c := carrier{root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, natural: s.agent.natural(), asked: r.Settings, out: map[string]any{}}
+	c := carrier{root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, natural: s.agent.natural(), asked: r.Settings, out: map[string]any{}, raw: map[string]policy.Value{}}
 	if err := c.walk(folded.Tree, nil); err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	if err := c.limits(p); err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
-	if in := r.Inputs; in != nil && in.Files != nil && in.Files.Kind == run.KindGit && c.out[keyMode] == pod.ModeBlocked {
-		return run.Terms{}, refused("inputs.files", "A clone needs the network, and this run has none.")
+	if in := r.Inputs; in != nil && in.Files != nil && in.Files.Kind == run.KindGit && c.out[keyMode] == pod.ModeBlocked && !live {
+		return run.Terms{}, askRules{}, refused("inputs.files", "A clone needs the network, and this run has none.")
 	}
 	t := run.Terms{MaxMinutes: &c.minutes, MostMinutes: &s.most, MaxModelCalls: c.calls, Policies: refs, Settings: c.out}
 	for _, k := range p.ForcedWithoutMeaning(policy.Cluster) {
 		t.Unheld = append(t.Unheld, k.String())
 	}
-	if s.agent != nil {
+	if s.agent != nil && !live {
 		if err := s.agent.take(c.out, p); err != nil {
-			return run.Terms{}, err
+			return run.Terms{}, askRules{}, err
 		}
 	}
 	t.Extend = func(minutes int) error {
@@ -150,24 +165,27 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 	codes, _ := c.out[keyCountry].([]string)
 	abroad, err := s.countries.of(codes)
 	if err != nil {
-		return run.Terms{}, notHere(keyCountry, err.Error())
+		return run.Terms{}, askRules{}, notHere(keyCountry, err.Error())
 	}
 	named, _ := c.out[keyBlock].([]netip.Prefix)
 	if n := len(blockSpans(named, abroad)); n > pod.MaxBlockRanges {
-		return run.Terms{}, notHere(keyCountry, fmt.Sprintf("the blocked countries make %d ranges, and %d are the most", n, pod.MaxBlockRanges))
+		return run.Terms{}, askRules{}, notHere(keyCountry, fmt.Sprintf("the blocked countries make %d ranges, and %d are the most", n, pod.MaxBlockRanges))
 	}
 	start, err := startMessage(t)
 	if err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
+	}
+	if live {
+		return t, askRules{}, nil
 	}
 	// And so does a secret that cannot be carried out: nothing has started yet.
 	if _, err := planOf(r.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
 	if err := cloneBesideSecret(r); err != nil {
-		return run.Terms{}, err
+		return run.Terms{}, askRules{}, err
 	}
-	return t, nil
+	return t, askRulesOf(p, c.raw), nil
 }
 
 // layers reads the documents and makes one policy of them. A document that cannot be read is never none.
@@ -368,9 +386,10 @@ type carrier struct {
 	command bool
 	most    int
 	asked   map[string]any
-	there   map[string]bool // the keys that have a value
-	natural map[string]any  // see agent.natural
-	out     map[string]any  // what the parts of the keeper get
+	there   map[string]bool         // the keys that have a value
+	natural map[string]any          // see agent.natural
+	out     map[string]any          // what the parts of the keeper get
+	raw     map[string]policy.Value // the keys about questions
 	minutes int
 	calls   int
 }
@@ -406,6 +425,8 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		return nil
 	}
 	switch name {
+	case keyAnswerWait, keyAnswers, keyKinds:
+		c.raw[name] = v
 	case keyAgentModel, keyAgentEffort, keyAgentSignIn, keyAgentHooks, keyAgentFold:
 		var text string
 		if json.Unmarshal(raw, &text) != nil {
