@@ -130,7 +130,7 @@ targets:
           # The built-in rules agent definitions name, not in
           # Resources/rules, which holds the request schemas av-proxy reads (`*.request.json`).
           mkdir -p "${app}/Resources/built-in-rules"
-          cp "${SRCROOT}/apps/Aviary/Resources/built-in-rules/rules.json" "${app}/Resources/built-in-rules/rules.json"
+          cp "${SRCROOT}"/apps/Aviary/Resources/built-in-rules/*.json "${app}/Resources/built-in-rules/"
           rm -f "${app}/Resources/rules.json"
           # The same for the rules: Xcode copies them flat; they belong in Resources/rules.
           for r in "${SRCROOT}"/apps/Aviary/Resources/rules/*.json; do rm -f "${app}/Resources/$(basename "$r")"; done

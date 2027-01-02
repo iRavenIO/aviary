@@ -55,8 +55,6 @@ const (
 	// signInWait is how long a call waits for a person who signs in again.
 	signInWait  = 5 * time.Minute
 	signInPause = 5 * time.Second
-	// accountHeader carries SignIn.Account.
-	accountHeader = "chatgpt-account-id"
 )
 
 // notForward are the fields that belong to one connection, and those that could carry another sign-in.
@@ -179,8 +177,8 @@ func (m *ModelCaller) send(ctx context.Context, from *http.Request, body []byte,
 		to.Header.Del(name)
 	}
 	to.Header.Set(m.Way.Header, strings.Replace(m.Way.Format, "{secret}", in.Token, 1))
-	if in.Account != "" {
-		to.Header.Set(accountHeader, in.Account)
+	if in.Account != "" && m.Way.AccountHeader != "" {
+		to.Header.Set(m.Way.AccountHeader, in.Account)
 	}
 	if _, has := to.Header["User-Agent"]; !has {
 		to.Header["User-Agent"] = nil // not the name of this program

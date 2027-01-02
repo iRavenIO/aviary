@@ -8,10 +8,11 @@ paths a run may reach, and which credential the gateway adds.
 | File | Content |
 |---|---|
 | `rules.json` | Named groups of rules, for example `anthropic-messages` |
+| `sign-in-files.json` | The form of a file in which an agent keeps its sign-in, with placeholders, and the field of a call that names the account |
 
 ## How to use it
 
-The build copies the file to `Contents/Resources/built-in-rules/rules.json`. To read it:
+The build copies both files to `Contents/Resources/built-in-rules/`. To read one:
 
 ```sh
 python3 -m json.tool apps/Aviary/Resources/built-in-rules/rules.json
@@ -19,7 +20,8 @@ python3 -m json.tool apps/Aviary/Resources/built-in-rules/rules.json
 
 ## Depends on / used by
 
-The daemon reads it (`daemon/aviaryd/Runs/BuiltInRules.swift`). Agent definitions in
+The daemon reads the rules (`daemon/aviaryd/Runs/BuiltInRules.swift`). The keeper of a run on a cluster and `aviary-run` read
+both; the daemon still has the form of the file in `daemon/aviaryd/Runs/RunSignInFile.swift`. Agent definitions in
 [`../agents`](../agents/README.md) name the groups.
 
 ## Rules here
