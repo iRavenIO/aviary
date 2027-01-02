@@ -24,6 +24,7 @@ Kubernetes. Each program has its own tests beside it; here is what only shows wh
 | Test | What it shows |
 |---|---|
 | `TestARunOfTheOperatorWithASecret` | The host of a key gets it in its header; the program has a placeholder only; the placeholder elsewhere is refused; the value is in no record, object, file or output but the mounted file |
+| `TestARunOfTheOperatorWithASealedKey` | The same with a value that the client seals to the injector, under `secrets: sealed`; one for another request or another host is refused; no object and no file ever has it |
 | `TestASecretWithoutTheWordOfTheAdministrator` | Without `secrets: allow` the run ends before a pod or a copy is made, and the Secret is not read |
 | `TestAProgramRunsAndEnds` | The output and the exit status of a program come through; the helpers end in order; the records have no gap; `aviary-run result` gets the result |
 | `TestAHostOnTheListAndOneThatIsNot` | A listed host answers through the three helpers, another is refused, and the log has both |
@@ -109,7 +110,6 @@ guest/linux/internal/pod/podroot/vm.sh <folder of the image>/disk.raw .build/pod
   between two requests.
 - **Who starts the next keeper.** Here it is the test, with what the operator makes. That the operator starts it at the right
   time is tested in [`go/operator/runs`](../operator/runs/README.md).
-- **Sealed secrets of a run.** The keeper still refuses them. Only stored keys are tested.
 
 ## On a real cluster
 

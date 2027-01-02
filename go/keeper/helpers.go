@@ -49,7 +49,7 @@ var may = map[string]func(pod.Message) bool{
 	},
 	"injector": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Alert, pod.CloneLoginGone:
+		case pod.Connection, pod.Alert, pod.CloneLoginGone, pod.SealingKey, pod.SecretOpened:
 			return true
 		}
 		return false
@@ -100,6 +100,14 @@ type gateway struct {
 	// for it longer than his context, and nothing that closes the way out needs it.
 	talk chan struct{}
 
+	// sealed belongs to the one who holds talk, but for the two channels.
+	sealed struct {
+		public []byte // the key of the injector
+		over   bool   // the injector got its configuration and takes no value any more
+		keys   chan pod.SealingKey
+		opened chan pod.SecretOpened
+	}
+
 	mu      sync.Mutex // for what follows, and never held while something waits
 	closing bool
 	conns   *pod.Conns
@@ -114,6 +122,7 @@ func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []net
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
 		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
 	}
+	g.sealed.keys, g.sealed.opened = make(chan pod.SealingKey), make(chan pod.SecretOpened)
 	go func() {
 		defer close(g.told)
 		select {
@@ -262,12 +271,44 @@ func (g *gateway) listen(h *helper) {
 			}
 			continue
 		}
+		if g.answers(h, m) {
+			continue
+		}
 		if _, is := m.(pod.ModelCallLimit); is {
 			g.spend.Do(func() { close(g.spent) })
 			continue
 		}
 		g.record(h.name, m)
 	}
+}
+
+// answers takes what the injector says about sealed secrets. Only who asked waits for it, so an answer that nobody asked
+// for is a fault.
+func (g *gateway) answers(h *helper, m pod.Message) bool {
+	late := time.NewTimer(sealWait)
+	defer late.Stop()
+	switch v := m.(type) {
+	case pod.SealingKey:
+		select {
+		case g.sealed.keys <- v:
+			return true
+		case <-late.C:
+		case <-g.down:
+			return true
+		}
+	case pod.SecretOpened:
+		select {
+		case g.sealed.opened <- v:
+			return true
+		case <-late.C:
+		case <-g.down:
+			return true
+		}
+	default:
+		return false
+	}
+	g.fail(fmt.Errorf("%w: %s sent a record of the kind %s that nobody asked for", ErrHelper, h.name, m.Type()))
+	return true
 }
 
 // Authority returns the certificate that the machine must trust.
@@ -317,6 +358,7 @@ func (g *gateway) Start(ctx context.Context, t run.Terms) error {
 		return err
 	}
 	defer g.release()
+	g.sealed.over = true
 	g.mu.Lock()
 	conns, closing := g.conns, g.closing
 	g.mu.Unlock()
@@ -410,11 +452,6 @@ func (g *gateway) placeholders() map[string]string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.variables
-}
-
-// Secret implements run.Gateway.
-func (g *gateway) Secret(context.Context, string, run.SealedSecret) error {
-	return &run.Error{Code: run.NotOffered, Message: "This keeper holds no secrets yet.", Details: map[string]any{"member": "secrets"}}
 }
 
 // reopen lets packets pass, unless a part is lost.

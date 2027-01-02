@@ -98,6 +98,10 @@ type (
 	Exchange          = wire.Exchange
 	DropCounters      = wire.DropCounters
 	CloneLoginGone    = wire.CloneLoginGone
+	MakeSealingKey    = wire.MakeSealingKey
+	SealedSecret      = wire.SealedSecret
+	SealingKey        = wire.SealingKey
+	SecretOpened      = wire.SecretOpened
 	ModelCallLimit    = wire.ModelCallLimit
 	Alert             = wire.Alert
 	Event             = wire.Event
@@ -110,6 +114,8 @@ type (
 
 // Network modes, and the numbers of a BlockRanges.
 const (
+	MaxSealedForBytes = wire.MaxSealedForBytes
+
 	ModeAllowlist = wire.ModeAllowlist
 	// MostModelCalls is the highest limit that a start can name.
 	MostModelCalls = wire.MostModelCalls

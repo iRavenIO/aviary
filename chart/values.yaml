@@ -31,8 +31,9 @@ clusterPolicy:
   # The machines a run may have, each with a digest. Required, for example
   # - {name: base, reference: "registry.example.com/aviary/base@sha256:...", for: [command]}
   images: []
-  # Whether a run may name a Kubernetes Secret, for a key or for the login of a clone: `refuse` or `allow`. Write
-  # `allow` only after Secrets are encrypted at rest (README.md). Aviary cannot check that: the word is yours.
+  # Which keys a run may have. `refuse`: none. `sealed`: one that its client sends to the gateway of the run, which alone
+  # can open it. `allow`: also one from a Kubernetes Secret, and the login of a clone. Write `allow` only after Secrets are
+  # encrypted at rest (README.md). Aviary cannot check that: the word is yours.
   secrets: refuse
 
 relay:

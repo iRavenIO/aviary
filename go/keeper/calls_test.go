@@ -160,7 +160,7 @@ func TestTheCallsOfTheCore(t *testing.T) {
 		"another user":      {&bob, "POST", theRun + "execs", keyOne, `{"kind":"exec","argv":["a"],"user":"daemon"}`, "not_offered"},
 		"root":              {&bob, "POST", theRun + "execs", keyOne, `{"kind":"exec","argv":["a"],"user":"root"}`, "invalid_request"},
 		"no WebSocket":      {&bob, "GET", theRun + "terminal", "", "", "invalid_request"},
-		"a secret":          {&bob, "PUT", theRun + "secrets/a", "", "", "not_offered"},
+		"a secret":          {&bob, "PUT", theRun + "secrets/a", "", "", "invalid_request"},
 		"no such exec":      {&bob, "GET", theRun + "execs/x9", "", "", "not_found"},
 		"no such call":      {&bob, "GET", theRun + "events", "", "", "not_found"},
 		"an unknown member": {&bob, "POST", theRun + "extend", "", `{"max_minutes":5,"by":"ann"}`, "invalid_request"},

@@ -118,6 +118,9 @@ type Config struct {
 	// by the slot's name. The command reads them from the files of its pod; a
 	// Mac has none. They are wiped once the slots have their copies.
 	Given map[string][]byte
+	// Sealing says that this injector may make a key that clients seal the
+	// values of slots to (ADR 0022). Only the one of a keeper pod may.
+	Sealing bool
 	// Logger takes the injector's own log lines. It never gets a header
 	// value, a body byte or a secret.
 	Logger *slog.Logger
@@ -282,14 +285,20 @@ func (s *Server) Run(control io.Reader, streams StreamSource) error {
 // taken: the injector gets the same start frame av-proxy gets, second, and
 // the same allow-rule frames.
 func (s *Server) controlLoop(cr *wire.Reader) error {
-	m, err := wire.ReadMessage(cr, wire.ControlChannel)
+	values := sealed{run: s.cfg.RunID}
+	defer values.wipe()
+	m, err := s.beforeConfig(cr, &values)
 	if err != nil {
-		return controlError(err)
+		return err
 	}
 	cfg, ok := m.(wire.InjectorConfig)
 	if !ok {
 		wipeMessage(m)
 		return ErrConfigFirst
+	}
+	if s.cfg.Given, err = values.into(cfg.Given, s.cfg.Given); err != nil {
+		cfg.Wipe()
+		return err
 	}
 	allow, err := s.configure(cfg)
 	expected := cfg.BlockRanges
@@ -334,7 +343,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 	}
 	s.fw = fw
 	s.bypass = append([]string(nil), start.Policy.Bypass...)
-	s.st.Store(newState(p))
+	first := newState(p)
+	if err := values.fits(first); err != nil {
+		return err
+	}
+	s.st.Store(first)
 	s.log.Info("started", "slots", len(s.slots), "rules", len(p.Rules))
 
 	for {
@@ -400,6 +413,33 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 			wipeMessage(m)
 			return ErrControlFrame
 		}
+	}
+}
+
+// beforeConfig takes what a keeper sends while its run waits for sealed values,
+// and returns the first other message.
+func (s *Server) beforeConfig(cr *wire.Reader, values *sealed) (wire.Message, error) {
+	for {
+		m, err := wire.ReadMessage(cr, wire.ControlChannel)
+		if err != nil {
+			return nil, controlError(err)
+		}
+		if !s.cfg.Sealing {
+			return m, nil
+		}
+		var answer wire.Message
+		switch v := m.(type) {
+		case wire.MakeSealingKey:
+			answer, err = values.makeKey()
+		case wire.SealedSecret:
+			answer, err = values.take(v)
+		default:
+			return m, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.record(answer)
 	}
 }
 

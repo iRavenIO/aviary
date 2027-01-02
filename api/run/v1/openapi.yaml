@@ -251,7 +251,7 @@ x-aviary-error-codes:
 # The states and their moves. The checker reads this and compares it with the schema RunState.
 x-aviary-run-states:
   preparing: { ended: false, meaning: "The machine and the keeper are being made. At most 10 minutes." }
-  waiting: { ended: false, meaning: "Waits for files and secrets. At most 5 minutes from here." }
+  waiting: { ended: false, meaning: "Waits for files and secrets, at most until `waiting_for.until`." }
   starting: { ended: false, meaning: "All is there. The files are put in place, the policy is folded, the program is started." }
   running: { ended: false, meaning: "The program runs, or a `session` is open for execs." }
   cut_off: { ended: false, meaning: "The log cannot be written or its quota is full. The program still runs, but its network, its terminal and its execs are closed." }
@@ -507,7 +507,7 @@ paths:
       x-aviary-served-by: keeper
       x-aviary-role: control
       x-aviary-errors: [run_not_found, run_removed, not_found, wrong_state, too_large, secret_unreadable]
-      x-aviary-records: ["None yet: the record contract has no event for a secret that arrived. This is an open point."]
+      x-aviary-records: ["The start of the run names each secret: its name, host, header and variable, and that it was sealed. Never the value."]
       x-aviary-limits: ["65,536 bytes of ciphertext. Only in `waiting`."]
       requestBody:
         required: true

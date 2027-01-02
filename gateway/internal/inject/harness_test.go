@@ -292,6 +292,7 @@ const testUpstreamAddr = "198.51.100.10"
 
 type envOptions struct {
 	given      map[string][]byte
+	sealing    bool
 	dial       DialFunc
 	lookup     func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	localAddrs func() ([]netip.Addr, error)
@@ -328,7 +329,7 @@ func newEnv(t *testing.T, up *upstream, o envOptions) *env {
 		local = func() ([]netip.Addr, error) { return nil, nil }
 	}
 	srv, err := New(Config{
-		RunID: testRunID, Records: e.records, Given: o.given,
+		RunID: testRunID, Records: e.records, Given: o.given, Sealing: o.sealing,
 		Logger: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Dial:   dial, Roots: roots, LookupNetIP: lookup, LocalAddrs: local, Now: o.now,
 	})

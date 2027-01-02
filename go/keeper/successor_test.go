@@ -39,6 +39,9 @@ func (a asKeeper) Files(ctx context.Context) ([]intake.File, error) { return a.c
 func (a asKeeper) OpenUpload(context.Context, string, int64, string) (io.ReadCloser, error) {
 	return nil, io.EOF
 }
+func (a asKeeper) SignKeys(ctx context.Context, r intake.KeyRequest) ([]byte, error) {
+	return a.c.SignKeys(ctx, a.who, r)
+}
 func (a asKeeper) DropUpload(context.Context, string, int64, string) error { return io.EOF }
 
 func realCore(t *testing.T) func(number int64) asKeeper {

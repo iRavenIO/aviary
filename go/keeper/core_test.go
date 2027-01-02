@@ -3,9 +3,11 @@ package keeper
 import (
 	"context"
 	"crypto/sha512"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -44,6 +46,14 @@ func (c *standCore) OpenUpload(ctx context.Context, _ string, _ int64, _ string)
 		return nil, errors.New("there is no upload")
 	}
 	return give(n)
+}
+
+// SignKeys signs nothing: it gives the keys back in the form of a signed object.
+func (c *standCore) SignKeys(_ context.Context, r intake.KeyRequest) ([]byte, error) {
+	if len(r.Keys) != 1 || r.Seconds < 1 {
+		return nil, errors.New("no key")
+	}
+	return fmt.Appendf(nil, `{"keys":[%q],"signatures":[{"alg":"ml-dsa-87","key_id":"sha384:aa","sig":"AA=="}]}`, base64.StdEncoding.EncodeToString(r.Keys[0].Public)), nil
 }
 
 func (c *standCore) DropUpload(context.Context, string, int64, string) error {

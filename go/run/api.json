@@ -4010,7 +4010,7 @@
       "65,536 bytes of ciphertext. Only in `waiting`."
      ],
      "x-aviary-records": [
-      "None yet: the record contract has no event for a secret that arrived. This is an open point."
+      "The start of the run names each secret: its name, host, header and variable, and that it was sealed. Never the value."
      ],
      "x-aviary-role": "control",
      "x-aviary-served-by": "keeper"
@@ -4507,9 +4507,9 @@
    },
    "waiting": {
     "ended": false,
-    "meaning": "Waits for files and secrets. At most 5 minutes from here."
+    "meaning": "Waits for files and secrets, at most until `waiting_for.until`."
    }
   }
  },
- "source_sha384": "551252bcaa67174fd536f7a3f39729436966b6673c8dc1831471c491de1bafbb7ce214a66d80af6e848588419f9fbe0e"
+ "source_sha384": "e766d83c32c2236516c6629be16127a830f046fa736010efaa77a15761df181293d81eeaf32f8778bba1fd077fef16d0"
 }

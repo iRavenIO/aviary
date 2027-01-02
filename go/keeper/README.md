@@ -149,16 +149,18 @@ named sockets and the system call filter of a pod need Linux and are not tested 
 
 ## Not finished
 
-- No terminal, no agent, no sealed secrets. A secret whose source is a Kubernetes Secret passes: the gateway gets the slot
-  and the marked rules, the program a placeholder, and the keeper never has the value. A run with a private clone from the
+- No terminal and no agent.
+- A secret comes from a Kubernetes Secret or sealed from the client ([ADR 0022](../../docs/adr/0022-a-sealed-key-for-one-run.md)). The
+  gateway gets the slot and the marked rules, the program a placeholder, and the keeper never has the value. Sealed values were
+  tried with the real programs on one machine, not on a cluster. A run with a private clone from the
   host of a secret is refused.
 - **The notes of a result have no place yet:** the files that the machine left out of the changes or the outputs, with
   the reason (a socket, a name that is not text). They are dropped. The result of a run needs a member for them.
 - The record of an upload or a clone has no `list` of the files, since a record of a run cannot hold a blob yet.
 - The bodies of requests and answers are not sent to the core: no policy asks for them yet.
-- Of the calls of the run API these are refused as `not_offered`: single files, secrets,
+- Of the calls of the run API these are refused as `not_offered`: single files,
   changes of settings, controls and access requests. An exec has no other user than the program.
   `GET /runs/{id}/terminal` gives the output of the run's own program, which has no terminal, and takes no input.
   It can be asked for from before the program starts until the run is over. Who asks before the start is written into
   the log right before the program starts, and not at all for a run whose program never starts.
-- Never run on a cluster.
+- On a real cluster runs of the level `container` have gone through since 26 December 2026. The level `vm` has not.
