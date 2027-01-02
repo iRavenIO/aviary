@@ -713,6 +713,13 @@ are known `listener` (the address that was reached) and `visitor` (who came). It
 | `allowed` | `channels`: an array of `sign`, `model`, `files` | At the start: what the run may ask the Mac of its person for. Actor: who made the run |
 | `up`, `down` | | The line stands, or is broken. No actor. At most one record in 5 seconds, so a shorter break is not in the log |
 
+Each question for a signature is a `note` = `access-request` with `kind` = `ssh`, as in 7.3, with the steps `raised`, `answered`,
+`expired` and `dropped` (the program that asked is gone). `target` is `user@host` or `a commit or a tag`. It has `fingerprint`, the
+key of the person, and for a connection `hostKey`, the key that the server proved. Each signature is one `answered` with `once` or
+`session`, and its actor is who made the run. A question that the Mac did not show to the person is an `answered` with `deny`,
+without an actor and with `refused`: `not_chosen` (another key), `not_known` (no connection or commit that it could check) or
+`no_key` (it could not sign).
+
 ### 7.4 Order against the network's events
 
 1. The `opened` record is durable (in the keeper's spool) before the process starts. If it cannot be

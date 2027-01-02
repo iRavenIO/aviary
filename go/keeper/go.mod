@@ -9,6 +9,7 @@ require (
 	github.com/iRavenIO/aviary/go/core v0.0.0
 	github.com/iRavenIO/aviary/go/defaults v0.0.0
 	github.com/iRavenIO/aviary/go/files v0.0.0
+	github.com/iRavenIO/aviary/go/line v0.0.0
 	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/policy v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0

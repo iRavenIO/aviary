@@ -28,6 +28,7 @@ type job struct {
 	file    *os.File
 	// warnings has the names of the variables that look like keys.
 	warnings []string
+	line     *keeping // nil: the run has no line to this machine
 }
 
 func (j *job) wipe() {
@@ -90,6 +91,12 @@ func (o *options) job(args []string) (_ *job, err error) {
 	}
 	if r.Resumes = o.resumes; r.Resumes != "" && (o.agent == "" || o.files != "" || o.clone != "") {
 		return nil, wrongf("--resumes goes with --agent, and without --files and --clone: the files come from the run before")
+	}
+	if j.line, err = o.wantsLine(); err != nil {
+		return nil, err
+	}
+	if j.line != nil {
+		r.Line = &j.line.asked
 	}
 	in := &client.Inputs{}
 	switch {

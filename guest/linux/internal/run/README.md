@@ -17,6 +17,7 @@ writes the agent's home files, starts the agent as the unprivileged user and rel
 | `agentstate.go`, `catrust.go`, `mcp*.go` | Saved state, CA variables, MCP token scrub |
 | `context*.go`, `modereport.go`, `siftreport*.go` | Context reads and reports from hooks |
 | `gitconfig.go` | The rewrite of GitHub's SSH remotes to HTTPS in `/etc/gitconfig`, only in a run without the SSH agent socket |
+| `sshlisten.go` | The same socket in a pod, where a request waits without a limit while the one who asked is there |
 | `sshagent.go` | The SSH agent socket, which carries agent messages to the host |
 | `*_linux.go`, `*_other.go`, `*_darwin.go` | Kernel work and its stand-ins |
 

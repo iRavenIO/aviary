@@ -269,7 +269,7 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		now, err := c.k.controls.set(r.Context(), by, in)
 		return http.StatusOK, now, err
 	case key == "GET access-requests" && len(rest) == 0:
-		return http.StatusOK, map[string]any{"access_requests": c.k.rules.open()}, nil
+		return http.StatusOK, map[string]any{"access_requests": append(c.k.rules.open(), c.k.gateway.line.signing.asked()...)}, nil
 	case key == "POST access-requests" && len(rest) == 2 && rest[1] == "answer":
 		var in struct {
 			Answer string `json:"answer"`
@@ -279,6 +279,9 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		}
 		if err := forPeople(by); err != nil {
 			return 0, nil, err
+		}
+		if c.k.gateway.line.signing.has(rest[0]) {
+			return 0, nil, &run.Error{Code: run.NotOffered, Message: "Only the person at the other end of the line answers this.", Details: map[string]any{"member": "answer", "reason": "it is a signature with a key of that person"}}
 		}
 		err := c.k.rules.answer(r.Context(), by, rest[0], in.Answer)
 		return http.StatusOK, map[string]any{"id": rest[0], "answer": in.Answer}, err

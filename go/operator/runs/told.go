@@ -216,7 +216,7 @@ func requestOf(s v1alpha1.RunSpec) (run.Request, []byte, error) {
 		Program: run.Program{Kind: s.Program.Kind, Argv: words(s.Program.Argv), Cwd: string(s.Program.CWD), Agent: s.Program.Agent},
 	}
 	if s.Line != nil {
-		r.Line = &run.LineRequest{Pin: string(s.Line.Pin), Channels: words(s.Line.Channels)}
+		r.Line = &run.LineRequest{Pin: string(s.Line.Pin), Channels: words(s.Line.Channels), SSHKey: s.Line.SSHKey}
 	}
 	if s.IdleMinutes != nil {
 		r.IdleMinutes = int(*s.IdleMinutes)

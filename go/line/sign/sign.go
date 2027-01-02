@@ -24,10 +24,12 @@ const (
 
 // Ask is one question. The Mac reads all of it as the word of somebody it does not trust.
 type Ask struct {
-	// Message is one message of an SSH agent, without its length: List, or a request for a signature.
+	// Message is a request for a signature as an SSH agent gets it, without its length.
 	Message []byte `json:"message"`
 	// Server is the one that the gateway found to have signed the connection.
 	Server *Server `json:"server,omitempty"`
+	// OnceOnly says that the policies of the place allow no answer for the rest of the run.
+	OnceOnly bool `json:"once_only,omitempty"`
 }
 
 // Server is a server of an open connection. Its key and its signature can be checked. Its name is what the gateway says.

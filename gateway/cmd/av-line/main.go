@@ -16,6 +16,8 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -34,6 +36,8 @@ const (
 	// mostConns are the connections of the Mac at one time. A link has two lanes, and a new pair may come before the old one
 	// is known to be dead.
 	mostConns = 4
+	// mostAsks are the connections on which the keeper asks. The line has its own limit for each channel.
+	mostAsks = 32
 	// nameWait is how long a connection may take to say which link it belongs to.
 	nameWait = 10 * time.Second
 )
@@ -161,7 +165,7 @@ func serve(control io.ReadCloser, records io.WriteCloser, streams *net.UnixConn)
 			stop(err)
 		}
 	}()
-	go func() { stop(take(streams, gateway)) }()
+	go func() { stop(take(ctx, streams, gateway)) }()
 	for {
 		select {
 		case <-ctx.Done():
@@ -177,9 +181,10 @@ func serve(control io.ReadCloser, records io.WriteCloser, streams *net.UnixConn)
 	}
 }
 
-// take gives each connection that the keeper passes on to the line. The keeper closes the channel at the end of the run.
-func take(streams *net.UnixConn, gateway *line.Gateway) error {
-	places := make(chan struct{}, mostConns)
+// take gives each connection that the keeper passes on to the line: one of the Mac, or one on which the keeper asks the Mac. The
+// keeper closes the channel at the end of the run.
+func take(ctx context.Context, streams *net.UnixConn, gateway *line.Gateway) error {
+	all, macs := make(chan struct{}, mostConns+mostAsks), make(chan struct{}, mostConns)
 	for {
 		f, err := passfd.Receive(streams)
 		if errors.Is(err, io.EOF) {
@@ -193,23 +198,56 @@ func take(streams *net.UnixConn, gateway *line.Gateway) error {
 		if err != nil {
 			continue
 		}
-		select {
-		case places <- struct{}{}:
-		default: // the keeper lets no more through, so this is a race at most
+		free := room(all)
+		if free == nil { // the keeper lets no more through, so this is a race at most
 			_ = c.Close()
 			continue
 		}
 		go func() {
-			c := &held{Conn: c, gone: func() { <-places }}
-			id, err := linkOf(c)
-			if err != nil {
-				_ = c.Close()
-				return
+			head, err := headOf(c)
+			name := strings.TrimRight(head, " ")
+			switch {
+			case err != nil:
+			case slices.Contains([]line.Channel{line.Sign, line.Model, line.Files}, line.Channel(name)):
+				ask(ctx, c, gateway, line.Channel(name))
+			case linkName.MatchString(head):
+				if mac := room(macs); mac != nil {
+					// An error closes the connection. The Mac sees that and comes again.
+					_ = gateway.Attach(&held{Conn: c, gone: func() { mac(); free() }}, head)
+					return
+				}
 			}
-			// An error closes the connection. The Mac sees that and comes again.
-			_ = gateway.Attach(c, id)
+			_ = c.Close()
+			free()
 		}()
 	}
+}
+
+// room takes a place, and returns what gives it free again. nil: there is none.
+func room(places chan struct{}) (free func()) {
+	select {
+	case places <- struct{}{}:
+		return func() { <-places }
+	default:
+		return nil
+	}
+}
+
+// ask carries one request of the keeper to the Mac, and the answer back. A connection that ends without a byte was not asked, or
+// has no answer: the line is down, or it broke.
+func ask(ctx context.Context, c net.Conn, gateway *line.Gateway, on line.Channel) {
+	r, err := gateway.Ask(ctx, on)
+	if err != nil {
+		return
+	}
+	defer func() { _ = r.Close() }()
+	go func() {
+		// The end of the keeper's side goes on to the Mac. A fault of it takes the request back.
+		if _, err := io.Copy(r, c); err != nil || r.CloseWrite() != nil {
+			r.Fail()
+		}
+	}()
+	_, _ = io.Copy(c, r)
 }
 
 // held gives its place free when it is closed.
@@ -224,17 +262,18 @@ func (h *held) Close() error {
 	return h.Conn.Close()
 }
 
-var linkName = regexp.MustCompile(`^[A-Z2-7]{26}\n$`)
+var linkName = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
-// linkOf reads the name of the link: the first 27 bytes of a connection, before those of the Mac. It takes no byte more.
-func linkOf(c net.Conn) (string, error) {
+// headOf reads the first line of a connection, which says what it is for. It takes no byte more.
+func headOf(c net.Conn) (string, error) {
 	_ = c.SetReadDeadline(time.Now().Add(nameWait))
-	first := make([]byte, 27)
+	first := make([]byte, wire.LineHeadBytes)
 	if _, err := io.ReadFull(c, first); err != nil {
 		return "", err
 	}
-	if !linkName.Match(first) {
-		return "", errors.New("no name of a link")
+	head, good := strings.CutSuffix(string(first), "\n")
+	if !good {
+		return "", errors.New("no first line")
 	}
-	return string(first[:26]), c.SetReadDeadline(time.Time{})
+	return head, c.SetReadDeadline(time.Time{})
 }

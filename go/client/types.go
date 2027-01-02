@@ -34,6 +34,8 @@ type Request struct {
 type Line struct {
 	Pin      string   `json:"pin"`
 	Channels []string `json:"channels"`
+	// SSHKey is the public half of the key that may sign, without a comment. The programs of the run see it.
+	SSHKey string `json:"ssh_key,omitempty"`
 }
 
 // Policy is the policy of the client. It can only tighten.

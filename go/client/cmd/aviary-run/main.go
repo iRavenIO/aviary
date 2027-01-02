@@ -40,6 +40,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run follow  [--json] [--raw] <run>
   aviary-run attach  [--raw] <run>
   aviary-run change  --set <key=json>... <run>
+  aviary-run line    <file>
   aviary-run requests [--json] <run>
   aviary-run answer  <run> <question> deny|once|session
   aviary-run control <run> mode|model|effort <value>
@@ -81,10 +82,16 @@ create:
                           ends as paused and not as exited
   --key <key>             the idempotency key; the same key never starts a second run
   --terminal              the program gets a terminal: see attach. Then a person can answer what it asks for
+  --sign-with <file>      the public half (.pub) of the SSH key with which the run may ask for signatures. The key stays in the SSH
+                          agent here. --line names a new file for the key of the line to this machine: see line
   --follow                stay, show the output, and end with the status of the program
 
 attach shows the terminal of a run that was made with --terminal, and types into it. Ctrl-] leaves, and the run goes on.
 It lets text, colours and the cursor through and nothing that reaches further; --raw gives every byte.
+
+line holds the line to a run that was made with --sign-with, until the run ends or Ctrl-C. Each signature is asked for here, with
+the server or Git as its use, and the SSH agent at SSH_AUTH_SOCK signs. This machine checks each question by itself. Without the
+line the program that asked waits. The file has the key of the line: remove it when the run is over.
 
 change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
 whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
@@ -131,6 +138,7 @@ type options struct {
 	json, raw, force, staying, terminal                                      bool
 	paused                                                                   int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
+	signWith, line                                                           string
 	env, secrets, outputs, settings, labels                                  list
 }
 
@@ -138,6 +146,7 @@ type command struct {
 	*options
 	*client.Client
 	screen *screen
+	in     io.Reader // what the person types
 }
 
 func run(ctx context.Context, args []string, out, err io.Writer) int {
@@ -177,13 +186,13 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&o.place, "place", os.Getenv("AVIARY_PLACE"), "")
 	flags.BoolVar(&o.json, "json", false, "")
-	c := &command{options: o, screen: s}
+	c := &command{options: o, screen: s, in: os.Stdin}
 	var do func(context.Context, []string) (int, error)
 	switch args[0] {
 	case "create":
 		for name, at := range map[string]*string{"agent": &o.agent, "prompt-file": &o.prompt, "files": &o.files, "clone": &o.clone,
 			"ref": &o.ref, "cwd": &o.cwd, "image": &o.image, "level": &o.level, "title": &o.title, "key": &o.key,
-			"resumes": &o.resumes} {
+			"resumes": &o.resumes, "sign-with": &o.signWith, "line": &o.line} {
 			flags.StringVar(at, name, "", "")
 		}
 		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels} {
@@ -211,6 +220,8 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	case "attach":
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = one(c.attach)
+	case "line":
+		do = c.holdLine
 	case "requests":
 		do = one(c.requests)
 	case "answer":
@@ -290,14 +301,28 @@ func (c *command) create(ctx context.Context, args []string) (int, error) {
 		return exitUsage, err
 	}
 	defer what.wipe()
+	if what.line != nil {
+		if err := what.line.save(client.Run{}, true); err != nil {
+			return exitUsage, wrong{err}
+		}
+	}
 	for _, name := range what.warnings {
 		c.screen.say("--env %s looks like a key, and a variable is no place for one: see aviary-run secret set", name)
 	}
 	run, err := c.Create(ctx, what.request, c.key)
 	if err != nil {
+		if what.line != nil {
+			_ = os.Remove(what.line.to)
+		}
 		return exitUnavailable, err
 	}
 	c.screen.say("run %s was created", run.ID)
+	if what.line != nil {
+		if err := what.line.save(run, false); err != nil {
+			c.screen.say("run %s has no line: %s", run.ID, err)
+			return exitUnavailable, errors.New("the file of the line cannot be written; stop the run and make it again")
+		}
+	}
 	if err := c.supply(ctx, run, what); err != nil {
 		c.screen.say("run %s does not have all it waits for; it ends by itself, or stop it", run.ID)
 		return exitUnavailable, err

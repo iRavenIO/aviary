@@ -119,6 +119,7 @@ type fakeMachine struct {
 	filesGone int
 	sigs      []syscall.Signal
 	says      func(mode string) // what Modes was given
+	signs     func(context.Context, []byte) []byte
 }
 
 func (m *fakeMachine) CanaryClosed(context.Context, string) bool {
@@ -158,6 +159,13 @@ func (m *fakeMachine) Modes(said func(mode string)) (stop func(), err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.says = said
+	return func() {}, nil
+}
+
+func (m *fakeMachine) Signs(_ func(string, ...any), ask func(context.Context, []byte) []byte) (stop func(), err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.signs = ask
 	return func() {}, nil
 }
 

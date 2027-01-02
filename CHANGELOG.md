@@ -12,6 +12,8 @@ What each version brings for a person who uses Aviary, newest first.
   In a live run `aviary-run attach` is its terminal, `change` changes the allowed hosts, `requests` and `answer` are for the
   hosts that the program asks for, and `control` changes the mode, the model or the effort of Claude Code.
   `aviary-run create --resumes <run>` goes on with the conversation and the files of an ended run of yours.
+  A run can sign a commit and sign in over SSH with a key that stays on your Mac (`--sign-with`): `aviary-run line` checks each
+  request there and asks you.
 
 ## 0.15.0
 

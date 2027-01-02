@@ -18,6 +18,7 @@ other:
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `rules.go` | The network rules of a live run: a person changes them in one step, or not at all |
 | `questions.go` | What the program asks for and a person allows or denies |
+| `sign.go` | A question of a program for a signature with the SSH key of the person: on the line, and in the log |
 | `line.go` | The line to the Mac of the person: the key of `av-line`, its connections, and the records about it |
 | `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |

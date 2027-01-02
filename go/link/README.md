@@ -23,6 +23,7 @@ wire are in [`SPEC.md`](SPEC.md), so that another program can speak them.
 | `canary.go` | The wait of a pod for its network rule: `CanaryClosed` and `Pace.Settle` |
 | `channels.go` | The streams between guest and keeper, and their messages, read strictly |
 | `names.go` | Names that Git refuses, and paths that differ in case only |
+| `sign.go` | The messages of a `sign` stream |
 | `files.go` | What goes over a `files` stream: a checked list and the bytes of the files |
 | `SPEC.md` | The wire, for another implementation |
 | `*_test.go` | Tests over pipes and TCP, a peer that follows no rule, and four fuzz targets |

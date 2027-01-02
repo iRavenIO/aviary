@@ -57,6 +57,10 @@ func TakeStream(ch *net.UnixConn) (net.Conn, error) {
 	return net.FileConn(f)
 }
 
+// LineHead is the first line of a connection on which the keeper asks the Mac: the channel of the line, instead of the name of a
+// link of the Mac. Everything after it goes to the Mac as it is, and the answer comes back.
+func LineHead(channel string) string { return wire.LineHead(channel) }
+
 // Open gives one end of a new connection. The helper has the other.
 func (s *Streams) Open() (net.Conn, error) { return s.ch.Open() }
 

@@ -67,6 +67,41 @@ func (c *Client) Line(ctx context.Context, run Run, own tls.Certificate, asked L
 	}}.Run(ctx)
 }
 
+// KeptLine is what a program needs to take the line of a run up again after a new start. It has the private key of the line: keep
+// it where only the person can read it, and as long as the run.
+type KeptLine struct {
+	Run string `json:"run"`
+	// Asked is the sum of the request that made the run.
+	Asked string `json:"asked"`
+	Line  Line   `json:"line"`
+	Own   []byte `json:"own"` // the certificate
+	Key   []byte `json:"key"` // and its key, in PKCS 8
+	// SignWith is the public half of the SSH key that the person chose for the run.
+	SignWith []byte `json:"sign_with,omitempty"`
+}
+
+// KeepLine gives what is to be kept for a run that Create gave, or for none yet.
+func KeepLine(run Run, own tls.Certificate, asked Line) (KeptLine, error) {
+	key, err := x509.MarshalPKCS8PrivateKey(own.PrivateKey)
+	if err != nil {
+		return KeptLine{}, err
+	}
+	return KeptLine{Run: run.ID, Asked: run.asked, Line: asked, Own: own.Certificate[0], Key: key}, nil
+}
+
+// TakeUp is Line for what KeepLine gave.
+func (c *Client) TakeUp(ctx context.Context, kept KeptLine, answers LineAnswers, told func(up bool)) error {
+	key, err := x509.ParsePKCS8PrivateKey(kept.Key)
+	if err != nil {
+		return errors.New("the key of the line is not good")
+	}
+	own, err := x509.ParseCertificate(kept.Own)
+	if err != nil {
+		return errors.New("the certificate of the line is not good")
+	}
+	return c.Line(ctx, Run{ID: kept.Run, asked: kept.Asked}, tls.Certificate{Certificate: [][]byte{kept.Own}, PrivateKey: key, Leaf: own}, kept.Line, answers, told)
+}
+
 // linePin gives the pin of the key of av-line out of a statement whose signatures were checked.
 func linePin(body record.Value) (pin link.Pin, err error) {
 	found := false

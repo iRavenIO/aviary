@@ -2113,6 +2113,13 @@ components:
           maxItems: 3
           uniqueItems: true
           items: { type: string, enum: [sign, model, files] }
+        ssh_key:
+          description: >-
+            The public half of the SSH key for `sign`, as in a file `.pub`, without the comment. The programs of the run see it in their
+            SSH agent. Without it they see no key, and nothing is signed.
+          type: string
+          maxLength: 12100
+          pattern: "^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com) [A-Za-z0-9+/]{32,}={0,2}$"
 
     AccessAnswer:
       description: >-
@@ -2126,7 +2133,13 @@ components:
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/AccessRequestId" }
-        kind: { type: string, enum: [host, port, root] }
+        kind:
+          description: >-
+            `ssh` is a signature with the SSH key of the one who made the run. Only that person answers it, on the Mac at the other
+            end of the line, so `answers` is empty and no answer is taken here. It ends when the program that asked ends, and its time
+            runs only while the line stands.
+          type: string
+          enum: [host, port, root, ssh]
         target: { type: string, x-aviary-text: program }
         reason:
           description: What the program says it needs this for.
@@ -2136,7 +2149,7 @@ components:
         raised_at: { $ref: "#/components/schemas/Time" }
         expires_at: { $ref: "#/components/schemas/Time" }
         answers:
-          description: The answers this request takes, by its kind and by the policy.
+          description: The answers this request takes here, by its kind and by the policy.
           type: array
           items: { $ref: "#/components/schemas/AccessAnswer" }
 

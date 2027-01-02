@@ -8,6 +8,8 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -109,7 +111,13 @@ func TestTheLineStandsAndEndsWithTheRun(t *testing.T) {
 	defer stop()
 	mac := line.Mac{
 		Own: own, Gateway: sha512.Sum384(der), Pause: 10 * time.Millisecond,
-		Answer: map[line.Channel]func(context.Context, *line.Request) error{line.Sign: func(context.Context, *line.Request) error { return nil }},
+		Answer: map[line.Channel]func(context.Context, *line.Request) error{line.Sign: func(_ context.Context, r *line.Request) error {
+			if b, err := io.ReadAll(r); err != nil || string(b) != "a question" {
+				return fmt.Errorf("%q, %w", b, err)
+			}
+			_, _ = io.WriteString(r, "an answer")
+			return r.CloseWrite()
+		}},
 		Dial: func(_ context.Context, id string) (net.Conn, error) {
 			c, err := k.streams.Open()
 			if err == nil {
@@ -122,6 +130,22 @@ func TestTheLineStandsAndEndsWithTheRun(t *testing.T) {
 	go func() { _ = mac.Run(ctx); close(away) }()
 	if s := k.read(t).(wire.LineState); !s.Up {
 		t.Fatal("the line does not stand")
+	}
+	// What the keeper asks on an allowed channel goes to the Mac and comes back. Nothing else has an answer.
+	for head, want := range map[string]string{
+		wire.LineHead("sign"): "an answer", wire.LineHead("model"): "", wire.LineHead("signs"): "", strings.Repeat("1", 26) + "\n": "",
+	} {
+		c, err := k.streams.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+		_, _ = io.WriteString(c, head+"a question")
+		_ = c.(*net.UnixConn).CloseWrite()
+		if got, _ := io.ReadAll(c); string(got) != want {
+			t.Errorf("%q: the answer is %q", head, got)
+		}
+		_ = c.Close()
 	}
 	stop()
 	<-away
@@ -150,15 +174,15 @@ func TestWhatIsNoMessageOfTheKeeperEndsIt(t *testing.T) {
 	}
 }
 
-func TestTheNameOfALink(t *testing.T) {
+func TestTheFirstLineOfAConnection(t *testing.T) {
 	id := strings.Repeat("A", 26)
-	for given, good := range map[string]bool{id + "\n": true, id + "\r": false, id[1:] + "1\n": false, strings.Repeat("\n", 27): false} {
+	for given, good := range map[string]bool{id + "\n": true, wire.LineHead("sign"): true, id + "\r": false} {
 		a, b := pair(t)
 		if _, err := a.Write([]byte(given + "rest")); err != nil {
 			t.Fatal(err)
 		}
-		got, err := linkOf(b)
-		if (err == nil) != good || good && got != id {
+		got, err := headOf(b)
+		if (err == nil) != good || good && got+"\n" != given {
 			t.Errorf("%q: %q, %v", given, got, err)
 		}
 		rest := make([]byte, 4)

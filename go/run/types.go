@@ -94,10 +94,12 @@ type Request struct {
 	Notify       *Notify           `json:"notify,omitempty"`
 }
 
-// LineRequest lets a run ask the Mac of its caller, over a connection that the Mac opens. Pin is the key of the Mac.
+// LineRequest lets a run ask the Mac of its caller, over a connection that the Mac opens. Pin is the key of the Mac, and SSHKey the
+// public half of the one that may sign.
 type LineRequest struct {
 	Pin      string   `json:"pin"`
 	Channels []string `json:"channels"`
+	SSHKey   string   `json:"ssh_key,omitempty"`
 }
 
 // Program is what a run starts: a command with Argv and Cwd, or an agent.

@@ -56,7 +56,7 @@ the request.
 - The agent can do with the key what the hosts allow the key to do. Give it a token with few rights.
 - It does not work for the password of a database, or for a service that signs each request, such as AWS.
 - A host in `run.network.tlsPassthrough` gets no key, since its traffic passes unread.
-- A run on a cluster gets no keys yet.
+- A run on a cluster gets no keys yet, but the SSH key: see below.
 
 ## The SSH key
 
@@ -70,3 +70,20 @@ without `ssh-add`.
 - Without a chosen key, a run uses the keys that are loaded in the Mac's agent. A key on a hardware token works only
   this way.
 - New Run tells you when the project has a remote over SSH and no key can be used.
+
+### For a run on a cluster
+
+Preview, with the command line. The key stays in the SSH agent of your Mac, and the cluster never has it.
+
+```sh
+aviary-run create --place place.json --sign-with ~/.ssh/id_ed25519.pub --line run.line --set 'run.network.allow=["github.com:22"]' -- ./work.sh
+aviary-run line --place place.json run.line
+```
+
+- The second command answers for the run while it is open. Without it Git waits, and goes on when it is there again.
+- Your Mac checks each request by itself: that it is for the key you chose, and for a commit, a tag or a connection whose server
+  proved its key. Everything else gets no signature, whatever the cluster says.
+- The name of a server is what the cluster says, unless it is in your `known_hosts` with this key. The question tells you which.
+  A server that is there with another key gets no signature.
+- Which commit is signed cannot be seen: Git sends only its sum.
+- `run.line` has the key of this connection. Remove it when the run is over.

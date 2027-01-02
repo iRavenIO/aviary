@@ -132,3 +132,15 @@ func TestConfigureSetsTheGitRewrite(t *testing.T) {
 		}
 	}
 }
+
+func TestGitSignsWithTheKeyOfThePerson(t *testing.T) {
+	put(t, filepath.Join(gitRoot, "gitconfig"), gitHubSection+"\n\t"+gitHubLines[0]+"\n[user]\n\tname = A")
+	for range 2 {
+		if err := SignGitOverSSH(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := gitConfigOf(t, gitRoot); got != "[user]\n\tname = A\n"+signSection {
+		t.Errorf("the settings are %q", got)
+	}
+}

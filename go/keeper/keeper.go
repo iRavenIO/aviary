@@ -237,6 +237,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		k.store.helper(helper, m)
 		k.rules.saw(helper, m)
 		k.controls.saw(m)
+		k.gateway.line.signing.saw(m)
 	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
@@ -278,6 +279,9 @@ func New(cfg Config) (_ *Keeper, err error) {
 		files:  inMachine,
 		stdout: out, stderr: errOut, outputLost: k.store.outputLost,
 	})
+	if k.gateway.line.signs() {
+		k.machine.cfg.sign = k.sign
+	}
 	var giveRoot func()
 	if wantsRoot(cfg.Request) { // check() let it pass, so it is granted
 		giveRoot = k.machine.grantRoot

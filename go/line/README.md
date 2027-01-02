@@ -6,6 +6,7 @@ attacker can do. It is built on [`link`](../link/README.md).
 
 | File | Content |
 |---|---|
+| [`sign/`](sign/README.md) | What goes over the channel `sign`, and the checks of the Mac |
 | `line.go` | The channels `sign`, `model` and `files`, their limits, and `Request`: one question and its answer |
 | `gateway.go` | `Gateway`: the end in the cluster. It asks, and takes the connections that come |
 | `mac.go` | `Mac`: the end on the Mac. It dials, comes back after a break, and answers only what the person allowed |

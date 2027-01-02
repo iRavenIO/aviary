@@ -331,7 +331,7 @@ FUZZ_TARGETS := guest/linux:./internal/proto:FuzzFrame guest/linux:./internal/pr
 	imagebuilder:./internal/verify:FuzzVerify imagebuilder:./internal/qcow:FuzzOpen \
 	go/record:.:FuzzParse go/record:.:FuzzRoundTrip go/record:.:FuzzChain \
 	go/record:.:FuzzExport go/record:.:FuzzSeal go/link:.:FuzzFrame go/link:.:FuzzPeer go/run:.:FuzzParseRequest go/link:.:FuzzMessage go/link:.:FuzzFiles \
-	go/policy:.:FuzzRead go/files:./archive:FuzzUnpack go/core:./crypt:FuzzReader
+	go/line:./sign:FuzzAsk go/policy:.:FuzzRead go/files:./archive:FuzzUnpack go/core:./crypt:FuzzReader
 
 m1-gate:
 	@status=0; \
