@@ -50,7 +50,11 @@ for pair in claude-code:anthropic codex:openai; do
       --secret "name=model,slot=$slot,choice=gateway-key,env=MODEL_KEY" > "$agent.$1.out" 2> "$agent.$1.err" || return 1
   }
   say "$agent reaches its model through a model gateway, and no provider"
-  through SPIKE-TEXT || bad "the run of $agent failed"
+  if ! through SPIKE-TEXT; then # the others would say the same, each after its whole time
+    cat "$agent.SPIKE-TEXT.out" "$agent.SPIKE-TEXT.err"
+    bad "the run of $agent failed"
+    exit 1
+  fi
   cat "$agent.SPIKE-TEXT.out" "$agent.SPIKE-TEXT.err"
   has "$agent.SPIKE-TEXT.out" "$ANSWER" || bad "$agent did not show the answer of the gateway"
   through SPIKE-GATEWAY || bad "the run of $agent failed"
