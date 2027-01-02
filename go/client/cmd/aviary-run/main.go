@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -378,7 +379,11 @@ func (c *command) supply(ctx context.Context, run client.Run, what *job) error {
 			}
 		}
 	}
-	return c.SendSecrets(ctx, run, what.request.Secrets, what.values)
+	sent := slices.DeleteFunc(slices.Clone(what.request.Secrets), func(s client.Secret) bool {
+		_, there := what.values[s.Name] // one that stays on this machine has none
+		return !there
+	})
+	return c.SendSecrets(ctx, run, sent, what.values)
 }
 
 func (c *command) status(ctx context.Context, id string) (int, error) {
