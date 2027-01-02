@@ -78,6 +78,15 @@ type KeptLine struct {
 	Key   []byte `json:"key"` // and its key, in PKCS 8
 	// SignWith is the public half of the SSH key that the person chose for the run.
 	SignWith []byte `json:"sign_with,omitempty"`
+	// Model is the sign-in of this machine that pays for the calls of the run to its model.
+	Model *KeptModel `json:"model,omitempty"`
+}
+
+// KeptModel names a sign-in and has nothing of it. See ReadSignInWay.
+type KeptModel struct {
+	Agent  string `json:"agent"`
+	Slot   string `json:"slot"`
+	Choice string `json:"choice"`
 }
 
 // KeepLine gives what is to be kept for a run that Create gave, or for none yet.

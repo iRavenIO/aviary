@@ -28,7 +28,8 @@ type job struct {
 	file    *os.File
 	// warnings has the names of the variables that look like keys.
 	warnings []string
-	line     *keeping // nil: the run has no line to this machine
+	line     *keeping          // nil: the run has no line to this machine
+	model    *client.KeptModel // nil: no sign-in of this machine pays for the run
 }
 
 func (j *job) wipe() {
@@ -91,12 +92,6 @@ func (o *options) job(args []string) (_ *job, err error) {
 	}
 	if r.Resumes = o.resumes; r.Resumes != "" && (o.agent == "" || o.files != "" || o.clone != "") {
 		return nil, wrongf("--resumes goes with --agent, and without --files and --clone: the files come from the run before")
-	}
-	if j.line, err = o.wantsLine(); err != nil {
-		return nil, err
-	}
-	if j.line != nil {
-		r.Line = &j.line.asked
 	}
 	in := &client.Inputs{}
 	switch {
@@ -173,6 +168,17 @@ func (o *options) job(args []string) (_ *job, err error) {
 			return nil, err
 		}
 	}
+	if j.model != nil {
+		if j.model.Agent = o.agent; o.agent == "" {
+			return nil, wrongf("a sign-in of this machine goes with --agent")
+		}
+	}
+	if j.line, err = o.wantsLine(j.model); err != nil {
+		return nil, err
+	}
+	if j.line != nil {
+		r.Line = &j.line.asked
+	}
 	return j, nil
 }
 
@@ -226,11 +232,21 @@ func (j *job) secret(what string) error {
 			places++
 		}
 	}
-	if s.Name == "" || slot == header || places != 1 || from != "" && !header {
-		return wrongf("--secret needs name=, then host= and header= or slot= and choice=, then env= or file=; from= goes with host= and header=")
+	onMac := slot && places == 0
+	if s.Name == "" || slot == header || places != 1 && !onMac || from != "" && !header {
+		return wrongf("--secret needs name=, then host= and header= or slot= and choice=, then env= or file=; from= goes with host= and header=. " +
+			"A sign-in of this machine has slot= and choice= alone")
 	}
 	if slices.ContainsFunc(j.request.Secrets, func(other client.Secret) bool { return other.Name == s.Name }) {
 		return wrongf("two secrets have the name %s", s.Name)
+	}
+	if onMac {
+		if j.model != nil {
+			return wrongf("a run has one sign-in of this machine")
+		}
+		j.model = &client.KeptModel{Slot: s.Use.Slot, Choice: s.Use.Choice}
+		j.request.Secrets = append(j.request.Secrets, s)
+		return nil
 	}
 	if from != "" {
 		if !front.SecretName(from) {

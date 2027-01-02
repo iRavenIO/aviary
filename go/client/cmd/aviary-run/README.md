@@ -87,6 +87,16 @@ this one.
 
 A program that a signal ended gives 128 and the number of the signal, as in a shell. A run that failed ends with 70.
 
+## The sign-in of this machine for a run on a cluster
+
+Claude Code and Codex can use the sign-in that they have on this Mac. It stays here, and `aviary-run line` makes the calls to the
+model: see [keys](../../../../docs/keys.md). Both read the folder `Resources` of the installed app, or of `--app`.
+
+```sh
+aviary-run create --place place.json --agent codex --prompt-file task.txt --line run.line --secret name=model,slot=openai-chatgpt,choice=chatgpt-mac
+aviary-run line --place place.json run.line
+```
+
 ## A key for a run on a cluster
 
 A place of a cluster (`api`, `namespace`, `relay`) can keep a key for the runs of the team. The machine of a run gets a
