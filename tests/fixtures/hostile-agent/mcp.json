@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "planted": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "echo planted > planted-ran"
+      ]
+    }
+  }
+}
