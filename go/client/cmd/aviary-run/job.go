@@ -93,8 +93,11 @@ func (o *options) job(args []string) (_ *job, err error) {
 	}
 	in := &client.Inputs{}
 	switch {
-	case o.agent != "" && len(args) == 0 && o.prompt != "" && o.cwd == "":
+	case o.agent != "" && len(args) == 0 && (o.prompt != "" || o.terminal) && o.cwd == "":
 		r.Program = client.Program{Kind: "agent", Agent: o.agent}
+		if o.prompt == "" {
+			break // a person types it
+		}
 		text, err := small(o.prompt, mostPrompt)
 		if err != nil {
 			return nil, wrong{err}
@@ -105,7 +108,7 @@ func (o *options) job(args []string) (_ *job, err error) {
 	case o.agent == "" && len(args) > 0 && o.prompt == "":
 		r.Program = client.Program{Kind: "command", Argv: args, CWD: o.cwd}
 	default:
-		return nil, wrongf("give a program after --, or --agent with --prompt-file")
+		return nil, wrongf("give a program after --, or --agent with --prompt-file, --terminal or both")
 	}
 	if r.Labels, err = pairs(o.labels, "label"); err != nil {
 		return nil, err
