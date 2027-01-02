@@ -202,6 +202,7 @@ These Global keys have a range. Each default equals the behaviour before the key
 |---|---|---|---|
 | `log.sealPolicy` | `hybrid` | `hybrid`, `pq` | The signature family that seals the log |
 | `log.heartbeatSeconds` | 60 | 15 to 600 | Seconds between log seals during a run |
+| `integrations.trace` | `off` | `off`, `facts`, `content` | What of a run goes to the trace server of `integrations.otlpEndpoint` |
 | `vm.standbyIdleSeconds` | 60 | 30 to 3600 | Idle seconds before a VM goes to standby |
 | `vm.freeSpacePauseGB` | 2 | 2 to 200 | Free disk (GB) below which a run pauses |
 | `vm.freeSpaceStartGB` | 5 | 5 to 500 | Free disk (GB) needed to start a VM. Not below the pause value. |
@@ -363,6 +364,7 @@ keys apply to each agent id or server name.
 | `images.maxAgeDays` | default, allow (max) | `14` |
 | `images.sessionIdleMinutes` | force, default, allow | `120` |
 | `integrations.otlpEndpoint` | force, default | none |
+| `integrations.trace` | force, default, allow | `off` |
 | `log.heartbeatSeconds` | force, default, allow | `60` |
 | `log.sealPolicy` | force, default, allow | `hybrid` |
 | `mcp.servers.*.hosts` | list, rule ceiling | none |

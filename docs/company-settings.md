@@ -39,6 +39,7 @@ Tests hold this: on a Mac `whatTheServerClosesNobodyOpensAgain`, on a cluster
 | Root in the machine | `run.guest.user` | Yes | It can be closed. Only the `ClusterPolicy` grants it |
 | Images | `image.base`, `image.users`, `image.build.network.*`, `images.*` | Yes | Not from here. The `images` of the `ClusterPolicy` are the list |
 | The record | `failClosed`, `log.*`, `storage.keepRunsDays`, `storage.bodyRetentionDays` | Yes | Always on, in the core. `log.sealPolicy: pq` refuses the run |
+| The trace of runs, sent to a server | `integrations.trace`, `integrations.otlpEndpoint` | Yes | Not from there |
 | Parts of Aviary, on or off | `features.*` | Yes | They are no part of a run there |
 | The lock of the window, free space, standby | `app.unlockMinutes`, `vm.freeSpace*`, `vm.standbyIdleSeconds` | Yes | They mean nothing there |
 

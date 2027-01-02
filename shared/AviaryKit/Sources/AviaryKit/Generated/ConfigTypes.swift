@@ -1668,13 +1668,27 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
 
     /// Schema: config-global-v1.schema.json#/properties/integrations.
     public struct Integrations: Codable, Sendable, Equatable, Hashable {
-        /// Absent means events are not forwarded.
+        /// Only an https address without a path gets anything. Nothing is sent while
+        /// integrations.trace is off.
         public var otlpEndpoint: String?
+        /// A run keeps the value it was made with, and a later value can only make it less.
+        public var trace: ConfigGlobal.Integrations.Trace?
 
         public init(
-            otlpEndpoint: String? = nil
+            otlpEndpoint: String? = nil,
+            trace: ConfigGlobal.Integrations.Trace? = nil
         ) {
             self.otlpEndpoint = otlpEndpoint
+            self.trace = trace
+        }
+
+        /// A run keeps the value it was made with, and a later value can only make it less.
+        ///
+        /// Schema: config-global-v1.schema.json#/properties/integrations/properties/trace.
+        public enum Trace: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+            case off
+            case facts
+            case content
         }
     }
 
@@ -4171,10 +4185,25 @@ public enum ConfigKeyTable {
             applies: .mac,
             part: .run,
             order: ConfigKeyInfo.Order.none,
-            orderReason: "Nothing in this version reads it.",
-            title: "OTLP endpoint",
+            orderReason: "It names one server; no server is stricter than another.",
+            title: "Trace server",
             group: "Integrations",
-            help: "Not used in this version. No run trace is sent anywhere."
+            help: "The https address of the Odin server that gets the trace of runs."
+        ),
+        ConfigKeyInfo(
+            path: "integrations.trace",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: "off",
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .chains([["off", "facts", "content"]]),
+            orderReason: "Less of a run leaves the Mac.",
+            title: "Send the trace",
+            group: "Integrations",
+            help: "For new runs. Facts: no text of a run. Content: also short texts."
         ),
         ConfigKeyInfo(path: "kind", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(path: "log", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
@@ -5992,10 +6021,25 @@ public enum ConfigKeyTable {
             applies: .mac,
             part: .run,
             order: ConfigKeyInfo.Order.none,
-            orderReason: "Nothing in this version reads it.",
-            title: "OTLP endpoint",
+            orderReason: "It names one server; no server is stricter than another.",
+            title: "Trace server",
             group: "Integrations",
-            help: "Not used in this version. No run trace is sent anywhere."
+            help: "The https address of the Odin server that gets the trace of runs."
+        ),
+        ConfigKeyInfo(
+            path: "defaults.integrations.trace",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: "off",
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .chains([["off", "facts", "content"]]),
+            orderReason: "Less of a run leaves the Mac.",
+            title: "Send the trace",
+            group: "Integrations",
+            help: "For new runs. Facts: no text of a run. Content: also short texts."
         ),
         ConfigKeyInfo(
             path: "defaults.log",
@@ -7866,10 +7910,25 @@ public enum ConfigKeyTable {
             applies: .mac,
             part: .run,
             order: ConfigKeyInfo.Order.none,
-            orderReason: "Nothing in this version reads it.",
-            title: "OTLP endpoint",
+            orderReason: "It names one server; no server is stricter than another.",
+            title: "Trace server",
             group: "Integrations",
-            help: "Not used in this version. No run trace is sent anywhere."
+            help: "The https address of the Odin server that gets the trace of runs."
+        ),
+        ConfigKeyInfo(
+            path: "force.integrations.trace",
+            keyClass: nil,
+            levels: [.global],
+            defaultValue: "off",
+            hint: nil,
+            policyClass: .policy,
+            applies: .mac,
+            part: .run,
+            order: .chains([["off", "facts", "content"]]),
+            orderReason: "Less of a run leaves the Mac.",
+            title: "Send the trace",
+            group: "Integrations",
+            help: "For new runs. Facts: no text of a run. Content: also short texts."
         ),
         ConfigKeyInfo(path: "force.log", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(

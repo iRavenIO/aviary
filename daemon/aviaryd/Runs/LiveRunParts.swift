@@ -27,6 +27,8 @@ public struct StoredRunRecords: RunRecords {
     private let eventLoss: EventLossReporter?
     /// The interval of the heartbeats, for the start marker (record contract, section 6.2).
     private let heartbeatSeconds: Int64?
+    /// Where the trace of a new run goes; nil when it stays on this Mac.
+    private let traceMark: @Sendable (RunID) -> TraceMarkRow?
 
     /// `now` stamps the lifecycle event of a move that has no time of its own (pause, resume).
     /// `heartbeatInterval` is the time between two heartbeat markers of a running run.
@@ -39,9 +41,11 @@ public struct StoredRunRecords: RunRecords {
         now: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
         heartbeatInterval: Duration = .seconds(60),
         sealKeys: SealKeys? = nil, sealUnavailable: String? = nil,
-        sealKeyHolder: SealKeyHolder? = nil, eventLoss: EventLossReporter? = nil
+        sealKeyHolder: SealKeyHolder? = nil, eventLoss: EventLossReporter? = nil,
+        traceMark: @escaping @Sendable (RunID) -> TraceMarkRow? = { _ in nil }
     ) {
         self.database = database
+        self.traceMark = traceMark
         self.now = now
         self.eventLoss = eventLoss
         let seals =
@@ -63,7 +67,11 @@ public struct StoredRunRecords: RunRecords {
     }
 
     public func insert(_ run: Run) async throws(AviaryError) {
-        try await write { try $0.insertRun(run) }
+        let mark = traceMark(run.id)
+        try await write {
+            try $0.insertRun(run)
+            if let mark { try $0.insertTraceMark(mark) }
+        }
     }
 
     public func move(

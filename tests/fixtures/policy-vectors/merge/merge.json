@@ -92,6 +92,7 @@
     {"key": "features.memory", "stricter": false, "other": true},
     {"key": "images.maxAgeDays", "stricter": 7, "other": 30},
     {"key": "images.sessionIdleMinutes", "stricter": 20, "other": 30},
+    {"key": "integrations.trace", "stricter": "off", "other": "facts"},
     {"key": "log.heartbeatSeconds", "stricter": 30, "other": 60},
     {"key": "log.sealPolicy", "stricter": "hybrid", "other": "pq"},
     {"key": "mcp.servers.jira.way", "stricter": "off", "other": "copy"},

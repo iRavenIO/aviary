@@ -16,6 +16,7 @@ The SQL of the database, one file per numbered step. Part of [`Storage`](../READ
 | `Migration0024.swift` | The variable and the projects of a key of the person |
 | `Migration0025.swift` | The SSH key that runs may use |
 | `Migration0026.swift` | The hosts for which a key was allowed for a project |
+| `Migration0027.swift` | How far the trace of each run was sent to a server |
 
 ## Depends on / used by
 

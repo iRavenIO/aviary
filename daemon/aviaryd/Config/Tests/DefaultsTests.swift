@@ -141,7 +141,7 @@ import Testing
         #expect(
             a.keys == [
                 "app", "run", "image", "images", "vm", "security", "storage", "agents",
-                "advanced", "features", "access", "log", "desktop",
+                "advanced", "features", "access", "integrations", "log", "desktop",
             ])
     }
 

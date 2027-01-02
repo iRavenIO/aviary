@@ -2198,6 +2198,9 @@ enum SchemaChecks {
             case "otlpEndpoint":
                 guard c.permits(entry, child, [.global]) else { continue }
                 c.string(entry.value, child, pattern: "^https?://\\S+$", hint: nil)
+            case "trace":
+                guard c.permits(entry, child, [.global]) else { continue }
+                c.oneOf(entry.value, child, ["off", "facts", "content"], hint: nil)
             default:
                 c.unknownKey(entry, child, known: Self.keysGlobalIntegrations)
             }
@@ -2205,7 +2208,7 @@ enum SchemaChecks {
     }
 
     /// The keys of the object `checkGlobalIntegrations` checks.
-    static let keysGlobalIntegrations: [String] = ["otlpEndpoint"]
+    static let keysGlobalIntegrations: [String] = ["otlpEndpoint", "trace"]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///

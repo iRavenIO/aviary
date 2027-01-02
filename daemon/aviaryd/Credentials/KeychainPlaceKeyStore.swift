@@ -11,12 +11,32 @@ public struct KeychainPlaceKeyStore: Sendable {
 
     public let scope: KeychainScope
 
-    public init(scope: KeychainScope) { self.scope = scope }
+    /// The service and the name in the Keychain. The key of the trace server has its own.
+    private let service: String
+    private let label: String
+
+    public init(scope: KeychainScope) {
+        self.scope = scope
+        service = Self.realService
+        label = "Aviary cluster key"
+    }
+
+    private init(scope: KeychainScope, service: String, label: String) {
+        self.scope = scope
+        self.service = service
+        self.label = label
+    }
+
+    /// The key for the server that gets the trace of runs.
+    public static func trace(scope: KeychainScope) -> KeychainPlaceKeyStore {
+        KeychainPlaceKeyStore(
+            scope: scope, service: "com.iraven.aviary.trace", label: "Aviary trace key")
+    }
 
     private func query(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.realService
+            kSecAttrService as String: service
                 + KeychainSealKeyStore.serviceSuffix(for: scope),
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
@@ -44,7 +64,7 @@ public struct KeychainPlaceKeyStore: Sendable {
         guard status == errSecItemNotFound else { throw Self.failure(status) }
         var new = query(account)
         new[kSecValueData as String] = value
-        new[kSecAttrLabel as String] = "Aviary cluster key"
+        new[kSecAttrLabel as String] = label
         let added = SecItemAdd(new as CFDictionary, nil)
         guard added == errSecSuccess else { throw Self.failure(added) }
     }

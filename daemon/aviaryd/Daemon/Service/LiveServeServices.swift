@@ -7,6 +7,7 @@ import AviaryKit
 import AviaryRuns
 import AviaryStorage
 import AviaryTelemetry
+import AviaryTrace
 import AviaryVM
 import AviaryWorkspace
 import Foundation
@@ -608,10 +609,18 @@ enum LiveServeServices {
         // A diff cut short by a crash leaves copies of file content: remove them.
         history.sweepStaleWork()
 
+        // A configuration that cannot be read sends nothing.
+        let traceSetting: @Sendable () -> TraceSetting = {
+            LiveTrace.setting(
+                (try? resolver.resolve(loader.load(), projectFolder: nil, starting: false))?
+                    .config.settings)
+        }
+
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(
                 database: database, heartbeatInterval: .seconds(limits.heartbeatSeconds),
-                sealKeyHolder: sealKeyHolder, eventLoss: live.eventLoss),
+                sealKeyHolder: sealKeyHolder, eventLoss: live.eventLoss,
+                traceMark: { LiveTrace.mark($0, traceSetting()) }),
             projects: projects,
             config: LiveRunConfigResolver(
                 snapshot: { loader.load() }, resolver: resolver, imageSettings: imageSettings),
@@ -774,6 +783,19 @@ enum LiveServeServices {
                     marker, ts: at, database: database, eventLoss: live.eventLoss)
             })
         watches.start()
+        let traceKeys = KeychainPlaceKeyStore.trace(scope: keychainScope)
+        let traceCalls = TraceCalls()
+        let traceStore = StoredTrace(database: database)
+        let trace = LiveTrace(
+            store: traceStore,
+            sender: TraceSender(
+                store: traceStore, setting: { traceSetting() },
+                key: {
+                    (try? traceKeys.read(LiveTrace.account)).flatMap { $0 }
+                        .flatMap { String(data: $0, encoding: .utf8) }
+                }, call: { try await traceCalls.call($0) }),
+            log: { log.write($0) })
+        trace.start()
 
         await cleanCredentials(credentials, setup: setup)
 
@@ -903,6 +925,7 @@ enum LiveServeServices {
                 // folders go before the VM manager and the database close.
                 await goldenImages.endAll()
                 await watches.stop()
+                await trace.stop()
                 // The clean-ups and measures stop, and the one in progress ends,
                 // before the database closes.
                 await changes.stop()

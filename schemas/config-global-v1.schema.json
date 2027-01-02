@@ -519,7 +519,7 @@
       "properties": {
         "otlpEndpoint": {
           "$ref": "defs-v1.schema.json#/$defs/url",
-          "x-aviary-note": "Absent means events are not forwarded.",
+          "x-aviary-note": "Only an https address without a path gets anything. Nothing is sent while integrations.trace is off.",
           "x-aviary-levels": [
             "G"
           ],
@@ -527,10 +527,37 @@
           "x-aviary-applies": "mac",
           "x-aviary-part": "run",
           "x-aviary-order": "none",
-          "x-aviary-order-why": "Nothing in this version reads it.",
-          "x-aviary-title": "OTLP endpoint",
+          "x-aviary-order-why": "It names one server; no server is stricter than another.",
+          "x-aviary-title": "Trace server",
           "x-aviary-group": "Integrations",
-          "x-aviary-help": "Not used in this version. No run trace is sent anywhere."
+          "x-aviary-help": "The https address of the Odin server that gets the trace of runs."
+        },
+        "trace": {
+          "type": "string",
+          "enum": [
+            "off",
+            "facts",
+            "content"
+          ],
+          "default": "off",
+          "x-aviary-note": "A run keeps the value it was made with, and a later value can only make it less.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-policy": "policy",
+          "x-aviary-applies": "mac",
+          "x-aviary-part": "run",
+          "x-aviary-order": [
+            [
+              "off",
+              "facts",
+              "content"
+            ]
+          ],
+          "x-aviary-order-why": "Less of a run leaves the Mac.",
+          "x-aviary-title": "Send the trace",
+          "x-aviary-group": "Integrations",
+          "x-aviary-help": "For new runs. Facts: no text of a run. Content: also short texts."
         }
       },
       "additionalProperties": false

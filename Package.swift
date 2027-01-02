@@ -199,7 +199,7 @@ let package = Package(
             dependencies: [
                 "AviaryRuns", "AviaryChanges", "AviaryWorkspace", "AviaryVM", "AviaryTelemetry",
                 "AviaryImages", "AviaryGateway", "AviaryCredentials", "AviaryConfig",
-                "AviaryRemote", "AviaryStorage",
+                "AviaryRemote", "AviaryStorage", "AviaryTrace",
                 "AviaryKit",
             ],
             path: "daemon/aviaryd/Daemon",
@@ -211,7 +211,8 @@ let package = Package(
             dependencies: [
                 "aviaryd", "AviaryRemote", "AviaryRemoteTestSupport", "AviaryTestSupport",
                 "AviaryRuns", "AviaryWorkspace", "AviaryVM",
-                "AviaryTelemetry", "AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit",
+                "AviaryTelemetry", "AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryTrace",
+                "AviaryKit",
                 .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "daemon/aviaryd/Daemon/Tests"

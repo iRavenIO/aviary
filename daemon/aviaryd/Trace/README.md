@@ -1,7 +1,8 @@
 # Trace
 
 Makes OpenTelemetry spans of the steps of a run, for a trace store such as Saga. It is the library `AviaryTrace`.
-The sender is here too. The daemon does not run it yet, and there is no setting for it. That is issue 98.
+It is off until `integrations.trace` is set.
+The app has no view for it yet, and no program writes the key into the Keychain. That is issue 98.
 
 ## What is here
 
@@ -23,7 +24,7 @@ let body = try JSONEncoder().encode(SpanBatch(run: run, spans: maker.spans(event
 ## Depends on / used by
 
 - Uses `AviaryKit` for the events. The form of an event is in [the trace contract](../../../docs/trace-contract.md).
-- Used by its tests only.
+- Used by the daemon: `LiveTrace.swift` in [`Service`](../Daemon/Service/README.md) runs the sender and reads the marks.
 
 ## Rules here
 

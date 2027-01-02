@@ -288,7 +288,8 @@ the value or limit of the other one holds, also when it is less strict than the 
 | `image.users` | Mac | run | No order | This version takes only an empty list. |
 | `images.maxAgeDays` | Mac | run | The lower | An image is outdated sooner; images.autoRebuild then builds it again. |
 | `images.sessionIdleMinutes` | Mac | run | The lower | An idle image session ends sooner. |
-| `integrations.otlpEndpoint` | Mac | run | No order | Nothing in this version reads it. |
+| `integrations.otlpEndpoint` | Mac | run | No order | It names one server; no server is stricter than another. |
+| `integrations.trace` | Mac | run | `off`, `facts`, `content` | Less of a run leaves the Mac. |
 | `log.heartbeatSeconds` | Both | run | The lower | Less time passes between two signed marks of the log. |
 | `log.sealPolicy` | Both | run | `hybrid`, `pq` | hybrid needs two signatures on a seal, pq one of the two. |
 | `mcp.servers.*.hosts` | Both | agent | No order | Each host becomes a rule of the run; see run.network.allow. |

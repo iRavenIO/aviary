@@ -237,8 +237,8 @@ func TestOrderVectors(t *testing.T) {
 		Unwritten map[string]json.RawMessage `json:"unwritten"`
 	}
 	readVector(t, "orders.json", &file)
-	if len(file.Cases) != 77 {
-		t.Errorf("%d cases; this test knows 77", len(file.Cases))
+	if len(file.Cases) != 78 {
+		t.Errorf("%d cases; this test knows 78", len(file.Cases))
 	}
 	ordered, shown := map[string]Value{}, map[string]bool{}
 	for _, k := range Keys() {

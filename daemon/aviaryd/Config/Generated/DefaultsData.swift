@@ -99,6 +99,7 @@ enum DefaultsData {
               "answers": ["once", "session", "project"],
               "answerTimeoutSeconds": 120
             },
+            "integrations": {"trace": "off"},
             "log": {"heartbeatSeconds": 60, "sealPolicy": "hybrid"},
             "desktop": {"idleMinutes": 30}
           },

@@ -3051,6 +3051,9 @@
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
         },
+        "integrations" : {
+          "trace" : "off"
+        },
         "log" : {
           "heartbeatSeconds" : 60,
           "sealPolicy" : "hybrid"
@@ -3239,6 +3242,9 @@
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
         },
+        "integrations" : {
+          "trace" : "off"
+        },
         "log" : {
           "heartbeatSeconds" : 60,
           "sealPolicy" : "hybrid"
@@ -3424,6 +3430,9 @@
           "keepVersions" : 2,
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
+        },
+        "integrations" : {
+          "trace" : "off"
         },
         "log" : {
           "heartbeatSeconds" : 60,
@@ -3613,6 +3622,9 @@
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
         },
+        "integrations" : {
+          "trace" : "off"
+        },
         "log" : {
           "heartbeatSeconds" : 60,
           "sealPolicy" : "hybrid"
@@ -3798,6 +3810,9 @@
           "keepVersions" : 2,
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
+        },
+        "integrations" : {
+          "trace" : "off"
         },
         "log" : {
           "heartbeatSeconds" : 60,
@@ -3986,6 +4001,9 @@
           "keepVersions" : 2,
           "maxAgeDays" : 14,
           "sessionIdleMinutes" : 120
+        },
+        "integrations" : {
+          "trace" : "off"
         },
         "log" : {
           "heartbeatSeconds" : 60,
