@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "AviaryChanges", targets: ["AviaryChanges"]),
         .library(name: "AviaryRuns", targets: ["AviaryRuns"]),
         .library(name: "AviaryRemote", targets: ["AviaryRemote"]),
+        .library(name: "AviaryTrace", targets: ["AviaryTrace"]),
         .executable(name: "aviary", targets: ["aviary"]),
         .executable(name: "aviaryd", targets: ["aviaryd"]),
         .executable(name: "aviary-integration", targets: ["aviary-integration"]),
@@ -128,6 +129,17 @@ let package = Package(
             name: "AviaryImagesTests",
             dependencies: ["AviaryImages", "AviaryTestSupport"],
             path: "daemon/aviaryd/Images/Tests"
+        ),
+        .target(
+            name: "AviaryTrace",
+            dependencies: ["AviaryKit"],
+            path: "daemon/aviaryd/Trace",
+            exclude: ["Tests", "README.md"]
+        ),
+        .testTarget(
+            name: "AviaryTraceTests",
+            dependencies: ["AviaryTrace", "AviaryKit"],
+            path: "daemon/aviaryd/Trace/Tests"
         ),
         .target(
             name: "AviaryRemote",

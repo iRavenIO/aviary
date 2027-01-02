@@ -40,6 +40,7 @@ The app and the `aviary` command ask it for work over XPC (the message system be
 | [`Gateway/`](Gateway/README.md) | `AviaryGateway`: the network helper processes |
 | [`Remote/`](Remote/README.md) | `AviaryRemote`: the client of a cluster run. Not used yet |
 | [`Telemetry/`](Telemetry/README.md) | `AviaryTelemetry`: channels to the guest, terminal, events |
+| [`Trace/`](Trace/README.md) | `AviaryTrace`: the steps of a run as OpenTelemetry spans |
 | [`Credentials/`](Credentials/README.md) | `AviaryCredentials`: secrets and placeholders |
 | [`Storage/`](Storage/README.md) | `AviaryStorage`: database, blobs, local log |
 | [`Config/`](Config/README.md) | `AviaryConfig`: configuration files and policy |
