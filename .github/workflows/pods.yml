@@ -73,6 +73,9 @@ jobs:
       - name: Live runs in pods
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/live.sh "$RUNNER_TEMP/place"
+      - name: What was not tried
+        if: always()
+        run: echo 'The level `vm`, and root in a machine of its own (`TestClusterRootInAMachine`): kind has no such machine.' >> "$GITHUB_STEP_SUMMARY"
       - name: What the cluster says
         if: failure()
         run: |

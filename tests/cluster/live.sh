@@ -3,6 +3,7 @@
 # come after agents.sh, and they put back the ClusterPolicy without its rule. Usage: tests/cluster/live.sh <folder of up.sh>
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+here=$root/tests/cluster
 cd "$1"
 fault=0
 say() { echo "== $*"; }
@@ -13,9 +14,12 @@ av() { local what=$1; shift; timeout 120 ./aviary-run "$what" --place place.json
 soon() { local left=$1; shift; while ! "$@" > /dev/null 2>&1; do left=$((left - 1)); [ "$left" -gt 0 ] || return 1; sleep 1; done; }
 has() { grep -qaF -- "$2" "$1"; }
 running() { [ "$(av status --json "$1" | jq -r .state)" = running ]; }
+# away takes the relay away under the connections that are open, and waits for the next one.
+away="kubectl -n aviary-system rollout restart deployment/aviary-relay && kubectl -n aviary-system rollout status deployment/aviary-relay --timeout=60s && sleep 10"
 asks() { [ "$(av requests --json "$1" | jq '.access_requests | length')" -gt 0 ]; }
 
-helm upgrade aviary "$root/chart" --namespace aviary-system --values values.yaml --set "keeperImage=$(cat double.image)" --wait --timeout 5m > /dev/null
+# The image with the double of the model reaches nothing but that double, so the hosts are tried with the one of the product.
+helm upgrade aviary "$root/chart" --namespace aviary-system --values values.yaml --wait --timeout 5m > /dev/null
 
 say "a person opens a host in a live run, and closes it again"
 cat > ask.sh <<'ASK'
@@ -57,23 +61,18 @@ grep -aF '"step":"answered"' ask.log | grep -qF '"id":"system:serviceaccount:tea
 say "the terminal of a run takes keys, and goes on after its relay went away"
 run=$(av create --level container --terminal -- /bin/bash --norc -i)
 soon 180 running "$run" || bad "the run does not start"
-{
-  sleep 3
-  printf 'echo typed-$((40+2))\r'
-  sleep 3
-  kubectl -n aviary-system rollout restart deployment/aviary-relay > restart.txt 2>&1
-  sleep 25
-  printf 'echo after-$((50+5))\r'
-  sleep 5
-  printf 'exit 9\r'
-  sleep 30
-} | { status=0; timeout 200 ./aviary-run attach --place place.json "$run" > typed.txt 2> typed.err || status=$?; echo "$status" > typed.status; } || true
-cat -v typed.txt typed.err restart.txt | tail -40
+status=0
+timeout 200 "$here/term.py" typed.txt size:30x90 wait:3 'type:echo typed-$((40+2))\r' until:20:typed-42 'type:stty size\r' until:20:'30 90' \
+  size:44x132 wait:2 'type:stty size\r' until:20:'44 132' "run:$away" 'type:echo after-$((50+5))\r' until:60:after-55 'type:exit 9\r' end:60 \
+  -- ./aviary-run attach --place place.json "$run" 2> typed.err || status=$?
+cat -v typed.txt typed.err | tail -40
 has typed.txt typed-42 || bad "the program did not get the keys"
+has typed.txt '44 132' || bad "the program did not learn the new size"
 has typed.txt after-55 || bad "the terminal does not go on after the relay came back"
-[ "$(cat typed.status)" = 9 ] || bad "attach ended with $(cat typed.status) and not with the status of the program"
+[ "$status" = 9 ] || bad "attach ended with $status and not with the status of the program"
 
 # An agent with a person at its terminal. Its key is in no file, variable or process of its box.
+helm upgrade aviary "$root/chart" --namespace aviary-system --values values.yaml --set "keeperImage=$(cat double.image)" --wait --timeout 5m > /dev/null
 for pair in claude-code:anthropic codex:openai; do
   agent=${pair%:*} slot=${pair#*:}
   say "$agent has a terminal"
@@ -81,14 +80,11 @@ for pair in claude-code:anthropic codex:openai; do
     --secret "name=model,slot=$slot,choice=api-key,env=MODEL_KEY" > "$agent.run" 2> "$agent.terminal.err" || { bad "$agent has no run"; cat "$agent.terminal.err"; continue; }
   run=$(cat "$agent.run")
   soon 180 running "$run" || bad "the run of $agent does not start"
-  {
-    sleep 15
-    printf 'Reply. SPIKE-TEXT'
-    sleep 2
-    printf '\r'
-    sleep 20
-  } | timeout 90 ./aviary-run attach --place place.json "$run" > "$agent.terminal" 2>> "$agent.terminal.err" &
-  sleep 30
+  timeout 200 "$here/term.py" "$agent.terminal" size:40x100 wait:15 'type:Reply. SPIKE-TEXT' wait:2 'type:\r' until:40:forty-two "run:touch $agent.answered" \
+    size:44x132 "run:while ! [ -e $agent.sizes ]; do sleep 1; done" "run:$away" 'type:And now? SPIKE-AGAIN' wait:2 'type:\r' until:60:known=true \
+    'type:\x1d' end:10 -- ./aviary-run attach --place place.json "$run" 2>> "$agent.terminal.err" &
+  terminal=$!
+  soon 90 test -e "$agent.answered" || bad "$agent did not answer in its terminal"
   home=$(kubectl -n team get runs.aviary.iraven.io -o json | jq -r --arg run "$run" '.items[] | select(.status.id == $run) | .status.namespace')
   box=$(kubectl -n "${home:-none}" get pods -o json | jq -r '[.items[] | select(any(.spec.containers[]; .name == "agent")) | .metadata.name][0] // empty')
   if [ -n "$box" ]; then
@@ -100,17 +96,20 @@ for pair in claude-code:anthropic codex:openai; do
     grep -qx searched "$agent.search" || bad "the box of $agent was not searched"
     ! grep -vx searched "$agent.search" | grep -q . || bad "the key is in the box of $agent"
     cat "$agent.search"
+    # The size of the terminal as its own user sees it.
+    sizes() { kubectl -n "$home" exec "$box" -- /bin/sh -c 'for t in /dev/pts/[0-9]*; do setpriv --reuid="$(stat -c %u "$t")" --regid="$(stat -c %g "$t")" --clear-groups stty -F "$t" size; done' > "$agent.size" 2>&1; has "$agent.size" '44 132'; }
+    soon 20 sizes || { bad "the terminal of $agent does not follow a new size"; cat "$agent.size"; }
   else
     bad "there is no box of $agent to search"
   fi
-  wait
-  has "$agent.terminal" forty-two || { bad "$agent did not answer in its terminal"; cat -v "$agent.terminal" | tail -c 3000; }
+  touch "$agent.sizes"
+  wait "$terminal" || { bad "the terminal of $agent ended with $?"; cat -v "$agent.terminal" | tail -c 3000; }
   cat "$agent.terminal.err"
   if [ "$agent" = claude-code ]; then
     av control "$run" mode plan || bad "the mode was not taken"
     av control "$run" effort low || bad "the effort was not taken"
-    { sleep 5; printf 'Reply. SPIKE-TEXT'; sleep 2; printf '\r'; sleep 15; } |
-      timeout 60 ./aviary-run attach --place place.json "$run" > "$agent.again" 2>&1 || true
+    timeout 90 "$here/term.py" "$agent.again" size:44x132 wait:5 'type:Once more. SPIKE-TEXT' wait:2 'type:\r' wait:15 'type:\x1d' end:10 \
+      -- ./aviary-run attach --place place.json "$run" 2>> "$agent.terminal.err" || true
   else
     ! av control "$run" mode plan > "$agent.control" 2>&1 || bad "$agent took a control that its definition does not name"
     has "$agent.control" not_offered || bad "it does not say that the control is not offered"
