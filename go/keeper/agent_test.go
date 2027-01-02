@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iRavenIO/aviary/gateway/pod"
 	"github.com/iRavenIO/aviary/go/link"
 	"github.com/iRavenIO/aviary/go/run"
 )
@@ -179,5 +180,70 @@ func TestTheSignInOfAnAgent(t *testing.T) {
 		if _, _, err := of(one[0], one[1]); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// An agent reaches its model with the rules of a Mac, also when nobody listed the host, and only as far as a policy lets it.
+func TestTheRulesOfTheSignIn(t *testing.T) {
+	t.Parallel()
+	of := func(set string, doc *run.PolicyDocument, live bool) (pod.Start, error) {
+		r, _, err := run.ParseRequest([]byte(`{"program":{"kind":"agent","agent":"claude-code"},"interaction":"terminal","life":"session","settings":{` + set + `},
+			"secrets":[{"name":"model","use":{"slot":"anthropic","choice":"api-key"}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := agentOf(r, agentsHere)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Secrets, err = a.signIn(r.Secrets); err != nil {
+			t.Fatal(err)
+		}
+		terms, _, err := settings{most: 60, agent: a, cluster: doc}.fold(r, live)
+		if err != nil {
+			return pod.Start{}, err
+		}
+		start, err := startMessage(terms)
+		if err != nil {
+			return start, err
+		}
+		p, err := planOf(r.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny)
+		start.Policy.Rules = p.rules
+		return start, err
+	}
+	s, err := of(`"run.network.allow":["docs.example.com"]`, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Validate(); err != nil {
+		t.Error(err)
+	}
+	forms, models := "", 0
+	for _, r := range s.Policy.Rules {
+		if r.Host == "api.anthropic.com" {
+			models++
+			forms += r.Schema + " "
+			if r.Credential != "model" || len(r.Paths) != 1 || len(r.Methods) != 1 {
+				t.Errorf("%+v", r)
+			}
+		}
+	}
+	if models < 2 || !strings.Contains(forms, "anthropic-messages ") || len(s.Policy.Rules) != models+1 {
+		t.Errorf("%+v", s.Policy.Rules)
+	}
+	for name, c := range map[string]struct {
+		settings string
+		doc      *run.PolicyDocument
+	}{
+		"a policy has other hosts": {"", document("house", "allow: {run.network.allow: {hosts: [docs.example.com]}}\n")},
+		"a policy closes the host": {"", forced("house", "{run: {network: {deny: [api.anthropic.com]}}}")},
+		"the rule's own id":        {`"run.network.allow":[{"id":"anthropic-messages","host":"example.com"}]`, nil},
+	} {
+		if s, err := of(c.settings, c.doc, false); err == nil {
+			t.Errorf("%s: %+v", name, s.Policy)
+		}
+	}
+	if s, err := of(`"run.network.allow":[]`, nil, true); err != nil || len(s.Policy.Rules) != models {
+		t.Errorf("an empty list closes the model: %+v %v", s.Policy.Rules, err)
 	}
 }

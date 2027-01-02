@@ -142,6 +142,9 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 	if in := r.Inputs; in != nil && in.Files != nil && in.Files.Kind == run.KindGit && c.out[keyMode] == pod.ModeBlocked && !live {
 		return run.Terms{}, askRules{}, refused("inputs.files", "A clone needs the network, and this run has none.")
 	}
+	if err := s.agent.reach(c.out, p); err != nil {
+		return run.Terms{}, askRules{}, err
+	}
 	t := run.Terms{MaxMinutes: &c.minutes, MostMinutes: &s.most, MaxModelCalls: c.calls, Policies: refs, Settings: c.out}
 	for _, k := range p.ForcedWithoutMeaning(policy.Cluster) {
 		t.Unheld = append(t.Unheld, k.String())
@@ -465,6 +468,7 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		}
 		c.out[name] = mode
 	case keyAllow:
+		c.raw[name] = v
 		var list []pod.Rule
 		d := json.NewDecoder(bytes.NewReader(raw))
 		d.DisallowUnknownFields()

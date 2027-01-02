@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -47,6 +48,7 @@ type askRules struct {
 	host    bool     // a host may be asked for
 	answers []string // beside deny
 	wait    time.Duration
+	list    []any // the allow list of the start, which can be that of a policy
 }
 
 // askRulesOf reads the three keys out of a fold. A key that nobody set has its value of the contract, as far as the policy
@@ -77,6 +79,9 @@ func askRulesOf(p *policy.Policy, set map[string]policy.Value) askRules {
 		}
 	}
 	q.wait = time.Duration(seconds * float64(time.Second))
+	if text, err := set[keyAllow].MarshalJSON(); err == nil {
+		_ = json.Unmarshal(text, &q.list) // a list went in
+	}
 	return q
 }
 
@@ -245,10 +250,7 @@ func (r *rules) raise(host string, port int) {
 	a.mu.Unlock()
 
 	// What a policy does not allow is no question for anybody.
-	change, err := r.allowed(ruleFor(host, port))
-	if err == nil {
-		_, _, err = r.with(change)
-	}
+	_, _, err := r.with(r.allowed(ruleFor(host, port)))
 	byPolicy := map[string]any(nil)
 	if e := (*run.Error)(nil); asRun(err, &e) && e.Code == run.PolicyRefused {
 		id, _ := e.Details["policy"].(string)
@@ -396,11 +398,7 @@ func (r *rules) decide(ctx context.Context, by run.Actor, q *question, answer st
 	}
 	added := ruleFor(q.host, q.port)
 	rule, _ = added["id"].(string)
-	change, err := r.allowed(added)
-	if err != nil {
-		return "", err
-	}
-	request, terms, err := r.with(change)
+	request, terms, err := r.with(r.allowed(added))
 	if err != nil {
 		return "", err
 	}

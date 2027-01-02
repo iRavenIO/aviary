@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/iRavenIO/aviary/gateway/pod"
 	"github.com/iRavenIO/aviary/go/agentdef"
 	"github.com/iRavenIO/aviary/go/link"
 	"github.com/iRavenIO/aviary/go/policy"
@@ -45,6 +47,8 @@ type agent struct {
 	prompted   bool
 	hookSets   string // the folder of the hook sets, beside that of the definitions
 	governed   governed
+	builtIn    string     // the file of the built-in rules, beside them
+	rules      []pod.Rule // those of its sign-in
 }
 
 // agentOf reads the definition of the run's agent in folder.
@@ -77,7 +81,9 @@ func agentOf(r run.Request, folder string) (*agent, error) {
 	if len(form) > link.MaxForm {
 		return nil, errors.New("keeper: the definition of the agent is too long")
 	}
-	a := &agent{definition: d, form: string(form), hookSets: filepath.Join(filepath.Dir(filepath.Clean(folder)), "hook-sets")}
+	a := &agent{definition: d, form: string(form)}
+	beside := filepath.Dir(filepath.Clean(folder))
+	a.hookSets, a.builtIn = filepath.Join(beside, "hook-sets"), filepath.Join(beside, "built-in-rules", "rules.json")
 	a.choices.Alone = r.Interaction == run.InteractionNone
 	if !a.choices.Alone {
 		a.choices.Terminal = terminalName
@@ -113,8 +119,69 @@ func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
 		case a.choices.SignIn != "":
 			return nil, refused("secrets", "An agent signs in once.")
 		}
-		a.choices.SignIn = way.ID
+		rules, err := modelRules(a.builtIn, slot)
+		if err != nil {
+			return nil, err
+		}
+		a.choices.SignIn, a.rules = way.ID, rules
 		out[i].Use = run.SecretUse{Hosts: slot.Hosts, Header: strings.ToLower(way.Header), Format: way.Format, Variable: way.Env}
+	}
+	return out, nil
+}
+
+// reach adds the rules of the agent's sign-in to those of the run, as on a Mac: whoever starts an agent with its key wants it to
+// reach its model. They are the built-in rules of the app, so each request is also held against the form that the model's own
+// tools for the web do not fit. The rules of the run stay beside them. What a policy forbids is not added.
+func (a *agent) reach(settings map[string]any, p *policy.Policy) error {
+	if a == nil || len(a.rules) == 0 || settings[keyMode] != pod.ModeAllowlist {
+		return nil
+	}
+	for _, r := range a.rules {
+		if p.MayAddRule(r.Host) != nil {
+			return forbidden(p, keyAllow, "The agent needs the host "+r.Host+" for its model, and a policy does not allow it.")
+		}
+	}
+	asked, _ := settings[keyAllow].([]pod.Rule)
+	for _, r := range asked {
+		if slices.ContainsFunc(a.rules, func(own pod.Rule) bool { return own.ID == r.ID }) {
+			return notHere(keyAllow, "the agent has a rule with the id "+r.ID+" of its own")
+		}
+	}
+	settings[keyAllow] = append(slices.Clone(a.rules), asked...)
+	return nil
+}
+
+// modelRules reads the built-in rules for a slot. One whose definition names no form of requests gets a plain rule for each
+// of its hosts.
+func modelRules(file string, slot agentdef.DefinitionCredentialsItem) ([]pod.Rule, error) {
+	if slot.Schema == "" {
+		var out []pod.Rule
+		for i, host := range slot.Hosts {
+			out = append(out, pod.Rule{ID: fmt.Sprint("model-", i+1), Protocol: "http", Host: host, Port: 443, MaxRequestBytes: ruleBytes})
+		}
+		return out, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var table map[string][]struct {
+		pod.Rule
+		Decoder string `json:"decoder"`
+	}
+	if err := json.Unmarshal(data, &table); err != nil {
+		return nil, fmt.Errorf("keeper: the built-in rules: %w", err)
+	}
+	var out []pod.Rule
+	for _, r := range table[slot.Schema] {
+		if !slices.Contains(slot.Hosts, r.Host) {
+			return nil, errors.New("keeper: a built-in rule is for a host that the sign-in does not name")
+		}
+		r.Credential = "" // the name of the secret comes with the secret
+		out = append(out, r.Rule)
+	}
+	if len(out) == 0 {
+		return nil, errors.New("keeper: there is no built-in rule for the requests of this agent")
 	}
 	return out, nil
 }

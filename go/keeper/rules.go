@@ -152,21 +152,16 @@ func (r *rules) carry(ctx context.Context, request run.Request, t run.Terms) err
 }
 
 // allowed gives the settings that add one rule to those of the run.
-func (r *rules) allowed(rule map[string]any) (map[string]any, error) {
+func (r *rules) allowed(rule map[string]any) map[string]any {
 	r.mu.Lock()
 	list, set := r.request.Settings[keyAllow].([]any)
-	force := r.force.Settings[keyAllow]
 	r.mu.Unlock()
-	if !set && force != nil { // the list of a policy's defaults holds, and a list of our own would take its place
-		text, err := json.Marshal(force)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(text, &list); err != nil {
-			return nil, err
-		}
+	if !set { // the list of a policy's defaults holds, and one of our own takes its place
+		r.asks.mu.Lock()
+		list = r.asks.rules.list
+		r.asks.mu.Unlock()
 	}
-	return map[string]any{keyAllow: append(slices.Clone(list), rule)}, nil
+	return map[string]any{keyAllow: append(slices.Clone(list), rule)}
 }
 
 // remove takes the rule of an answer out again. Nobody asked for it now: the time of the answer is over.

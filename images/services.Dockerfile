@@ -28,7 +28,7 @@ ENV GOFLAGS=-mod=readonly GOPROXY=off GOOS=linux
 RUN --network=none test -n "$VERSION"
 RUN --network=none mkdir -p /out/system /out/keeper
 # The folders of the end images. A COPY with --chmod gives a folder it has to make the mode of the file, and nobody could enter it.
-RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/local/share/aviary/agents /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
+RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/local/share/aviary/agents /tree/usr/local/share/aviary/built-in-rules /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
 # The hook sets, a folder for each agent that has some.
 COPY apps/Aviary/Resources/hook-sets/ /hook-sets/
 RUN --network=none find /hook-sets -name README.md -delete && chmod -R u=rwX,go=rX /hook-sets
@@ -62,6 +62,8 @@ COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
 COPY --chmod=0444 apps/Aviary/Resources/rules/*.json /usr/local/share/aviary/rules/
 # The definitions of the agents, which say how each one starts.
 COPY --chmod=0444 apps/Aviary/Resources/agents/*.json /usr/local/share/aviary/agents/
+# The rules of the network that an agent gets with its sign-in.
+COPY --chmod=0444 apps/Aviary/Resources/built-in-rules/rules.json /usr/local/share/aviary/built-in-rules/
 COPY --from=build --chown=0:0 /hook-sets/ /usr/local/share/aviary/hook-sets/
 # The country table (NOTICE names its source and licence), for run.network.blockCountries.
 COPY --chmod=0444 apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin /usr/local/share/aviary/geoip.bin
