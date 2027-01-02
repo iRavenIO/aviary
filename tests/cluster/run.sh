@@ -34,4 +34,28 @@ grep -qx 'token none' ways.txt || bad "a token of the cluster is in the box"
 for way in unlisted address device api service metadata; do
   grep -qxE "$way (000|403)" ways.txt || bad "the way $way is open, or was not tried"
 done
+
+say "a run whose keeper is lost ends, and says so"
+run=$(./aviary-run create --place place.json --level container -- /bin/sleep 600)
+home=
+for _ in $(seq 120); do
+  home=$(kubectl -n team get runs.aviary.iraven.io -o json | jq -r --arg run "$run" '.items[] | select(.status.id == $run and .status.state == "running") | .status.namespace')
+  [ -z "$home" ] || break
+  sleep 1
+done
+keeper=$(kubectl -n "${home:-none}" get pods -o json | jq -r '[.items[] | select(any(.spec.containers[]; .name == "keeper")) | .metadata.name][0] // empty')
+if [ -n "$keeper" ]; then
+  kubectl -n "$home" exec "$keeper" -c keeper -- /usr/local/bin/aviary-keeper --version > /dev/null || bad "the keeper does not answer before it is killed"
+  kubectl -n "$home" delete pod "$keeper" --grace-period=0 --force > /dev/null 2>&1
+  state=
+  for _ in $(seq 120); do
+    state=$(./aviary-run status --place place.json --json "$run" | jq -r '.state + " " + (.end.reason // "")')
+    case $state in interrupted*) break ;; esac
+    sleep 1
+  done
+  echo "$state"
+  [ "$state" = "interrupted keeper_lost" ] || bad "the run is \"$state\" after its keeper was lost"
+else
+  bad "the run did not start, so its keeper cannot be lost"
+fi
 exit "$fault"
