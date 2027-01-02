@@ -31,6 +31,7 @@ struct RunCommand: ContextCommand {
               70   the run failed or was interrupted, no sign-in, or the output is not whole
               75   the Aviary daemon stopped, started again or does not answer; try again
               78   the configuration does not allow the run
+              122  a ceiling of cost of the model gateway ended the run
               123  the run reached its limit of model calls (run.maxModelCalls)
               124  the run reached its time limit (run.maxMinutes)
               130  the run was stopped, or Control-C here; 143 for SIGTERM

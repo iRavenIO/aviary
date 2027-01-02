@@ -916,6 +916,11 @@ enum LiveServeServices {
         services.goldenImages = goldenImages
         services.serverPolicy = serverPolicy
         services.currentPolicy = { loader.load().policyInForce }
+        services.modelGateway = {
+            let agent = try? resolver.resolve(loader.load(), projectFolder: nil, starting: false)
+                .config.run.agent
+            return agent?.modelGateway?.address.flatMap { RunModelGateway(address: $0) }
+        }
         let resumeLog = standbyParts.logResume
         services.resumeLog = { await resumeLog() }
         services.recordPolicy = {

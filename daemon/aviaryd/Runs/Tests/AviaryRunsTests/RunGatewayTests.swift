@@ -468,6 +468,24 @@ struct RunGatewayTests {
         #expect(said < ended)
     }
 
+    /// The ceiling of the run ends it. Another one is a note while a person is there.
+    @Test func aCeilingOfTheModelGatewayEndsTheRun() async throws {
+        let rig = try await GatewayRig()
+        defer { Task { await rig.remove() } }
+        let launch = try await rig.world.startRunning()
+        let vm = try #require(rig.world.vms.firstVM)
+        let plan = try #require(rig.claimed.withLock { $0[vm] })
+        plan.onModelGatewayCeiling?("user")
+        plan.onModelGatewayCeiling?("run")
+        #expect(
+            await rig.world.coordinator.end(of: launch.runId)
+                == .interrupted(.modelGatewayCeiling))
+        let notes = await rig.world.coordinator.notes(for: launch.runId)
+        #expect(notes.contains { $0.contains("is reached (ceiling: user)") })
+        #expect(notes.contains { $0.contains("lets it cost no more (ceiling: run)") })
+        #expect(rig.world.log.all.contains("records.modelGatewayCeiling run"))
+    }
+
     /// An alert becomes a note and the run goes on. The helper's detail is not
     /// used, and a host that holds the run's placeholder is hidden.
     @Test func alertLandsInTheNotesAndTheRunGoesOn() async throws {

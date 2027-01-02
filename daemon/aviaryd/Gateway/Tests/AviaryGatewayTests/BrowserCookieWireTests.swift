@@ -153,6 +153,51 @@ import Testing
     }
 }
 
+/// A model gateway between the daemon and `av-proxy`.
+@Suite struct ModelGatewayWireTests {
+    private static func sent(_ change: (inout GatewayRule) -> Void) throws -> String {
+        var rule = GatewayRule(
+            id: "m", host: "models.example.com", port: 443, methods: ["POST"],
+            paths: ["/huginn/v1/messages"], credential: "anthropic", maxRequestBytes: 5,
+            schema: "anthropic-messages")
+        rule.modelGateway = GatewayModelGateway(
+            provider: "api.anthropic.com", base: "/huginn", run: "run_A", ceiling: 500)
+        change(&rule)
+        var start = GatewayStart(mode: .allowlist)
+        start.policy.rules = [rule]
+        return String(decoding: try GatewayWire.frame(.start(start)).bytes, as: UTF8.self)
+    }
+
+    @Test func aRuleSaysWhatItStandsFor() throws {
+        #expect(
+            try Self.sent { _ in }.contains(
+                #""modelGateway":{"for":"api.anthropic.com","base":"/huginn","run":"run_A","ceiling":500}}"#
+            ))
+        let plain = try Self.sent { $0.modelGateway?.ceiling = nil }
+        #expect(plain.contains(#""run":"run_A"}}"#))
+        #expect(throws: (any Error).self) { try Self.sent { $0.paths = ["/v1/messages"] } }
+        #expect(throws: (any Error).self) { try Self.sent { $0.host = "*.example.com" } }
+        #expect(throws: (any Error).self) { try Self.sent { $0.schema = nil } }
+    }
+
+    @Test func aReachedCeilingGoesToTheRun() throws {
+        let told = Mutex<[String]>([])
+        let gateway = RunGateway(
+            runID: "run-01abc", log: { _ in }, records: { _ in Issue.record("in the trace") },
+            onStopped: { _ in }, options: RunGatewayOptions(),
+            onModelGatewayCeiling: { of in told.withLock { $0.append(of) } })
+        func decoded(_ body: String) throws -> GatewayRecordMessage {
+            try GatewayWire.decodeRecord(
+                Array(#"{"version":1,"type":"model-gateway-ceiling","body":\#(body)}"#.utf8))
+        }
+        gateway.readerEvent(.proxy, .record(try decoded(#"{"of":"run"}"#)))
+        gateway.readerEvent(.proxy, .record(try decoded("{}")))
+        #expect(told.withLock { $0 } == ["run", ""])
+        #expect(throws: (any Error).self) { try decoded(#"{"of":"a b"}"#) }
+        #expect(throws: (any Error).self) { try decoded(#"{"x":1}"#) }
+    }
+}
+
 /// `run.maxModelCalls` between the daemon and `av-proxy`.
 @Suite struct ModelCallLimitWireTests {
     private static func payload(_ body: String) -> [UInt8] {
