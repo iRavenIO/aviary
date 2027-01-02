@@ -41,7 +41,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run follow  [--json] [--raw] <run>
   aviary-run attach  [--raw] <run>
   aviary-run change  --set <key=json>... <run>
-  aviary-run line    [--awake] <file>
+  aviary-run line    [--awake] [--app <folder>] <file>
   aviary-run requests [--json] <run>
   aviary-run answer  <run> <question> deny|once|session
   aviary-run control <run> mode|model|effort <value>
@@ -96,7 +96,7 @@ It lets text, colours and the cursor through and nothing that reaches further; -
 line holds the line to a run that was made with --line, until the run ends or Ctrl-C. Each signature is asked for here, with
 the server or Git as its use, and the SSH agent at SSH_AUTH_SOCK signs. This machine checks each question by itself. Without the
 line the program that asked waits, and so does a call to the model with the sign-in of this machine. The file has the key of the line: remove it when the run is over.
-With --awake this Mac does not go to sleep by itself while the line is held and it is on power.
+It takes --app where create took it. With --awake this Mac does not go to sleep by itself while the line is held and it is on power.
 
 change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
 whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
@@ -227,6 +227,7 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 		do = one(c.attach)
 	case "line":
 		flags.BoolVar(&o.awake, "awake", false, "")
+		flags.StringVar(&o.app, "app", "", "")
 		do = c.holdLine
 	case "requests":
 		do = one(c.requests)

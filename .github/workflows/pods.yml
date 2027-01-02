@@ -76,6 +76,8 @@ jobs:
       - name: Make the cluster and install Aviary
         id: place
         run: |
+          # Each node and each `kubectl logs --follow` takes some, and the default is for one machine.
+          sudo sysctl -q fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
           tests/cluster/up.sh out "$RUNNER_TEMP/place"
           nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
       - name: Runs in pods

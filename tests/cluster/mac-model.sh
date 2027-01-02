@@ -46,7 +46,7 @@ soon 20 test -s provider.pem
 # line <name>: holds the line of a run until it is over, in the background. Its calls go to the stand-in.
 line() {
   HOME=$PWD/home HTTPS_PROXY=http://127.0.0.1:18443 SSL_CERT_FILE=$PWD/provider.pem \
-    ../aviary-run line --place ../place.json "$1.line" >> "$1.said" 2>&1 < /dev/null &
+    ../aviary-run line --app app --place ../place.json "$1.line" >> "$1.said" 2>&1 < /dev/null &
 }
 box() { # the namespace and the name of the pod of a run
   kubectl get runs.aviary.iraven.io -A -o json | jq -r --arg run "$1" '.items[] | select(.status.id == $run) | .status.namespace' | head -1
