@@ -54,6 +54,7 @@ type machine struct {
 	streams  map[string]bool // channels that were opened, each once
 	reports  bool
 	env      map[string]string
+	prompt   string // of an agent
 	out, err *output
 	execs    execs
 	files    *machineFiles
@@ -98,6 +99,8 @@ type machineConfig struct {
 	checkpoints func(context.Context)
 	// main is told what the run's own program writes and how it ended. nil: nobody looks.
 	main *live
+	// agent is the run's coding agent. nil: a plain command.
+	agent *agent
 }
 
 func newMachine(l *link.Link, cfg machineConfig) *machine {
@@ -536,10 +539,25 @@ func (m *machine) Put(ctx context.Context, name run.InputName, r io.Reader) erro
 		said.Actor = m.sender
 		m.mu.Unlock()
 		return m.moved(ctx, said, err)
+	case run.InputPrompt:
+		if m.cfg.agent == nil {
+			break
+		}
+		b, err := io.ReadAll(io.LimitReader(r, maxAgentPrompt+1))
+		if err != nil {
+			return err
+		}
+		m.mu.Lock()
+		m.prompt = string(b)
+		m.mu.Unlock()
+		return nil
 	case run.InputEnvironment:
-	default:
-		return &run.Error{Code: run.NotOffered, Message: "The machine does not take this input.", Details: map[string]any{"member": "inputs." + string(name)}}
+		return m.putEnvironment(r)
 	}
+	return &run.Error{Code: run.NotOffered, Message: "The machine does not take this input.", Details: map[string]any{"member": "inputs." + string(name)}}
+}
+
+func (m *machine) putEnvironment(r io.Reader) error {
 	b, err := io.ReadAll(io.LimitReader(r, run.MaxEnvironmentBytes+1))
 	if err != nil {
 		return err
@@ -640,6 +658,16 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 	m.mu.Unlock()
 	if msg.Input {
 		msg.Terminal = &size
+	}
+	if a := m.cfg.agent; a != nil {
+		m.mu.Lock()
+		prompt := m.prompt
+		m.mu.Unlock()
+		s, err := a.start(prompt, env, msg.Root)
+		if err != nil {
+			return err
+		}
+		msg.Argv, msg.Form, env = s.Argv, a.form, s.Environment
 	}
 	if msg.Dir == "" {
 		msg.Dir = DefaultDir

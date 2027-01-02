@@ -34,6 +34,8 @@ type Config struct {
 	// GiveRoot lets the run's own program start as root. It is set only where the place grants it, and the driver
 	// records the grant before it calls it. Nil is no root.
 	GiveRoot func()
+	// Agents says that the guest starts a coding agent by its name, and not only a command.
+	Agents bool
 }
 
 // Driver takes one run of a command from preparing to its end. Drive does the work in one goroutine;
@@ -77,7 +79,7 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.Run.State != Preparing {
 		return nil, refuse(WrongState, map[string]any{"state": string(cfg.Run.State)}, "A driver begins with a run that is being prepared.")
 	}
-	if err := drivable(cfg.Request, cfg.Given); err != nil {
+	if err := drivable(cfg.Request, cfg.Given, cfg.Agents); err != nil {
 		return nil, err
 	}
 	if in := cfg.Request.Inputs; in != nil {
@@ -91,9 +93,9 @@ func New(cfg Config) (*Driver, error) {
 	}, nil
 }
 
-func drivable(r Request, given bool) error {
+func drivable(r Request, given, agents bool) error {
 	switch {
-	case r.Program.Kind != KindCommand:
+	case r.Program.Kind != KindCommand && !agents:
 		return notOffered("program.kind", "This driver runs commands only.")
 	case r.Resumes != "":
 		return notOffered("resumes", "This driver does not go on from a saved state.")

@@ -51,6 +51,8 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
 # The request schemas av-proxy reads (--rules).
 COPY --chmod=0444 apps/Aviary/Resources/rules/*.json /usr/local/share/aviary/rules/
+# The definitions of the agents, which say how each one starts.
+COPY --chmod=0444 apps/Aviary/Resources/agents/*.json /usr/local/share/aviary/agents/
 # The country table (NOTICE names its source and licence), for run.network.blockCountries.
 COPY --chmod=0444 apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin /usr/local/share/aviary/geoip.bin
 COPY --from=build --chown=0:0 --chmod=0755 /out/keeper/ /usr/local/bin/

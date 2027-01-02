@@ -1,0 +1,129 @@
+package keeper
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/iRavenIO/aviary/go/link"
+	"github.com/iRavenIO/aviary/go/run"
+)
+
+const agentsHere = "../../apps/Aviary/Resources/agents"
+
+func withAgents(c *Config) { c.Agents = agentsHere }
+
+func agentBody(id, interaction, settings, prompt string) string {
+	body := map[string]any{"program": map[string]any{"kind": "agent", "agent": id}, "interaction": interaction, "life": "task"}
+	if settings != "" {
+		body["settings"] = json.RawMessage(settings)
+	}
+	if prompt != "" {
+		body["inputs"] = map[string]any{"prompt": map[string]any{"bytes": len(prompt), "digest": run.DigestOf([]byte(prompt))}}
+	}
+	b, _ := json.Marshal(body)
+	return string(b)
+}
+
+func TestAnAgentStarts(t *testing.T) {
+	t.Parallel()
+	const prompt = "--say\nhello"
+	for name, one := range map[string]struct {
+		id, interaction, settings string
+		want                      []string
+	}{
+		"with nobody there": {"claude-code", "none", `{"run.agent.model":"opus","run.agent.skipPermissions":true,"run.agent.args":["--verbose"]}`, []string{"claude", "-p", "--dangerously-skip-permissions", "--model", "opus", "--verbose", "--", prompt}},
+		"with a terminal":   {"codex", "terminal", `{"run.agent.effort":"high"}`, []string{"codex", "high", "--", prompt}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			starts := make(chan link.Start, 1)
+			g := &guest{onStart: func(g *guest, s link.Start) {
+				starts <- s
+				o := g.open(link.OutputChannel, link.MainExec)
+				if s.Input {
+					g.open(link.InputChannel, link.MainExec)
+				} else {
+					_ = g.open(link.ErrorChannel, link.MainExec).CloseWrite()
+				}
+				g.send(link.Started{ID: link.MainExec})
+				_ = o.CloseWrite()
+				g.mu.Lock()
+				g.over = true
+				g.mu.Unlock()
+				g.send(link.Exited{ID: link.MainExec})
+			}}
+			b := newBench(t, agentBody(one.id, one.interaction, one.settings, prompt), g, withAgents)
+			b.until(run.Waiting)
+			if _, err := b.k.Driver().PutInput(context.Background(), run.InputPrompt, 0, []byte(prompt)); err != nil {
+				t.Fatal(err)
+			}
+			s := <-starts
+			at := 0
+			for _, word := range one.want { // in this order; the definition may have more
+				i := slices.IndexFunc(s.Argv[at:], func(a string) bool { return a == word || strings.HasSuffix(a, "="+word) })
+				if i < 0 {
+					t.Fatalf("%q is not in its place: %q", word, s.Argv)
+				}
+				at += i + 1
+			}
+			if at != len(s.Argv) || s.Argv[0] != one.want[0] {
+				t.Errorf("%q", s.Argv)
+			}
+			if has := slices.Contains(s.Env, "TERM="+terminalName); has != (one.interaction == "terminal") || has != (s.Terminal != nil) {
+				t.Errorf("the terminal: %v %q", s.Terminal, s.Env)
+			}
+			if (one.id == "claude-code") != strings.Contains(s.Form, `".claude.json"`) {
+				t.Errorf("the form: %q", s.Form)
+			}
+			b.over()
+			if strings.Contains(b.core.text(), "hello") {
+				t.Error("the prompt is in the log")
+			}
+		})
+	}
+}
+
+func TestAnAgentThatCannotStart(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"another agent":   agentBody("nobody", "terminal", "", ""),
+		"a way out":       strings.Replace(agentBody("nobody", "terminal", "", ""), "nobody", "../agents/codex", 1),
+		"a longer prompt": agentBody("codex", "terminal", "", strings.Repeat("a", maxAgentPrompt+1)),
+	} {
+		r, _, err := run.ParseRequest([]byte(body))
+		if err != nil {
+			continue // the contract refuses it before
+		}
+		if _, err := agentOf(r, agentsHere); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	r, _, err := run.ParseRequest([]byte(agentBody("claude-code", "none", "", "x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agentOf(r, ""); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
+		t.Errorf("a keeper without definitions: %v", err)
+	}
+	for name, value := range map[string]string{
+		"an effort it does not have": `{"run.agent.effort":"endless"}`, "a model that is an option": `{"run.agent.model":"--yes"}`,
+		"a sign-in it does not have": `{"run.agent.signIn":"other"}`, "a key that nothing does yet": `{"run.agent.hookSet":"lean"}`,
+	} {
+		r, _, err := run.ParseRequest([]byte(agentBody("claude-code", "none", value, "x")))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		a, err := agentOf(r, agentsHere)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (settings{most: 60, agent: a}).Fold(context.Background(), r); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}

@@ -1018,7 +1018,7 @@ func TestASecretOfTheClusterIsNotWaitedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, r := range map[string]Request{"a text of the cluster": req} {
-		if err := drivable(r, true); err == nil {
+		if err := drivable(r, true, false); err == nil {
 			t.Error(name, "was taken")
 		}
 	}

@@ -95,6 +95,7 @@ func command(ctx context.Context, args []string, env func(string) string, stderr
 		file := flags.String("file", "", "the file that names the run")
 		state := flags.String("state", stateFile, "a file for the command health; empty for none")
 		countries := flags.String("countries", "/usr/local/share/aviary/geoip.bin", "the country table, for a run that may not reach a country")
+		agents := flags.String("agents", "/usr/local/share/aviary/agents", "the folder of the definitions of the agents")
 		message := flags.String("message", "", "a file that gets the end of the run")
 		if flags.Parse(args[1:]) != nil {
 			return exitUsage
@@ -103,7 +104,7 @@ func command(ctx context.Context, args []string, env func(string) string, stderr
 			log.Error("bad arguments", "reason", "--file is needed, and nothing else")
 			return exitUsage
 		}
-		return drive(ctx, *file, *message, *state, *countries, env, log)
+		return drive(ctx, *file, *message, *state, *countries, *agents, env, log)
 	case "health":
 		state := flags.String("state", stateFile, "the file that run was told")
 		if flags.Parse(args[1:]) != nil || flags.NArg() != 1 || !slices.Contains(states, flags.Arg(0)) {
@@ -205,7 +206,7 @@ func replace(path, text string) error {
 	return os.Rename(path+".new", path)
 }
 
-func drive(ctx context.Context, file, message, state, countries string, env func(string) string, log *slog.Logger) int {
+func drive(ctx context.Context, file, message, state, countries, agents string, env func(string) string, log *slog.Logger) int {
 	fault := func(what string, err error) int {
 		log.Error(what, "reason", err.Error())
 		// A refusal is a sentence of Aviary's own about the request. Any other error stays in the log.
@@ -226,6 +227,7 @@ func drive(ctx context.Context, file, message, state, countries string, env func
 		return fault("the run cannot be set up", err)
 	}
 	cfg.OwnNode, cfg.Countries = env("HOST_IP"), keeper.CountriesOf(countries)
+	cfg.Agents = agents
 	if cfg.Number > 1 {
 		r, err := keeper.Succeed(ctx, cfg)
 		if err != nil {

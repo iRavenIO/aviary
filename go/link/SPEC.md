@@ -178,7 +178,7 @@ bytes after the object. A member that is missing has the value 0, false, empty o
 | Kind | Name | From | Members | Meaning |
 |---|---|---|---|---|
 | `0x01` | configure | keeper | `mac`, `certificate_authority`, `probes`, `resume_seconds`, `canary` (left out when there is none) | Sets up the machine. Once in the life of a guest |
-| `0x02` | start | keeper | `id`, `argv`, `dir`, `env`, `input`, `terminal` | Starts a program. `env` holds texts NAME=value and is the whole environment. `terminal` is null, or `columns` and `rows`, each 1 to 1000; `input` is true with it |
+| `0x02` | start | keeper | `id`, `argv`, `dir`, `env`, `input`, `terminal`, `form` | Starts a program. `env` holds texts NAME=value and is the whole environment. `terminal` is null, or `columns` and `rows`, each 1 to 1000; `input` is true with it. `form` is there only for `main` and never with `root`: JSON text of at most 4096 bytes that says which files an agent needs in its home. The guest writes them before the program starts, with the rights of the program and no others. A guest without this step refuses it |
 | `0x03` | signal | keeper | `id`, `signal` | One of SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGKILL, SIGUSR1, SIGUSR2 to the program and its process group |
 | `0x04` | resize | keeper | `id`, `size` | A new size of its terminal: `columns` and `rows` |
 | `0x05` | stop | keeper | `grace_seconds`, 0 to 600 | SIGTERM to every process of the program, after the grace SIGKILL to what is left |

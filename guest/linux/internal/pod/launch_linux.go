@@ -42,6 +42,7 @@ type order struct {
 	Dir  string   `json:"dir"`
 	Env  []string `json:"env"`
 	Root bool     `json:"root,omitempty"`
+	Form string   `json:"form,omitempty"`
 }
 
 // launch starts Launch and returns once the program runs in its place.
@@ -51,7 +52,7 @@ func launch(ctx context.Context, s link.Start, stdio [3]*os.File) (*exec.Cmd, er
 	if err := run.CloseOnExecAll("/proc/self/fd"); err != nil {
 		return nil, err
 	}
-	b, err := json.Marshal(order{s.Argv, s.Dir, s.Env, s.Root})
+	b, err := json.Marshal(order{s.Argv, s.Dir, s.Env, s.Root, s.Form})
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +134,11 @@ func become() error {
 	// From here on with the rights of the program, so its folder and its file are only what it may use.
 	if err := unix.Chdir(o.Dir); err != nil {
 		return fmt.Errorf("the working folder: %w", err)
+	}
+	if o.Form != "" {
+		if err := run.SeedHome(variable(o.Env, "HOME"), programUID, programGID, o.Env, o.Dir, o.Argv, []byte(o.Form)); err != nil {
+			return fmt.Errorf("the home of the agent: %w", err)
+		}
 	}
 	path, err := find(o.Argv[0], o.Env)
 	if err != nil {
@@ -259,6 +265,16 @@ func raiseWalls(flags uintptr) error {
 		return errors.New("the system call filter does not hold")
 	}
 	return nil
+}
+
+// variable gives the value of a variable, empty when it is not there.
+func variable(env []string, name string) string {
+	for _, one := range env {
+		if value, is := strings.CutPrefix(one, name+"="); is {
+			return value
+		}
+	}
+	return ""
 }
 
 // find looks for a program as a shell does, in the PATH of the program's own environment.

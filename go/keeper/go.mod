@@ -5,6 +5,7 @@ go 1.27.0
 
 require (
 	github.com/iRavenIO/aviary/gateway v0.0.0
+	github.com/iRavenIO/aviary/go/agentdef v0.0.0
 	github.com/iRavenIO/aviary/go/core v0.0.0
 	github.com/iRavenIO/aviary/go/defaults v0.0.0
 	github.com/iRavenIO/aviary/go/files v0.0.0
@@ -30,6 +31,7 @@ require (
 
 replace (
 	github.com/iRavenIO/aviary/gateway => ../../gateway
+	github.com/iRavenIO/aviary/go/agentdef => ../agentdef
 	github.com/iRavenIO/aviary/go/core => ../core
 	github.com/iRavenIO/aviary/go/defaults => ../defaults
 	github.com/iRavenIO/aviary/go/files => ../files
