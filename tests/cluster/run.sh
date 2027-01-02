@@ -5,7 +5,7 @@ cd "$1"
 fault=0
 say() { echo "== $*"; }
 bad() { echo "::error::$*"; fault=1; }
-go() { timeout 300 ./aviary-run create --place place.json --follow "$@"; }
+go() { timeout 300 ./aviary-run create --place place.json --level container --follow "$@"; }
 
 say "a command runs to its end, and its status comes back"
 status=0
