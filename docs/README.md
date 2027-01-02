@@ -10,6 +10,7 @@ How Aviary behaves, what its files hold and why some things were decided.
 | [update-and-remove.md](update-and-remove.md) | How to update Aviary, go back, or remove it, by hand |
 | [installer-notes.md](installer-notes.md) | What an installer and an updater must handle |
 | [adding-an-agent.md](adding-an-agent.md) | What a new agent needs |
+| [live-copy.md](live-copy.md) | A run on a cluster that works on the folder of your Mac |
 | [keys.md](keys.md) | Your own keys in a run, such as a GitHub token |
 | [sift.md](sift.md) | Sift: shorter command output for the agent |
 | [policy.md](policy.md) | Policy files, for administrators |

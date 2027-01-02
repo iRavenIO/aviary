@@ -717,6 +717,10 @@ A run that needs its Mac for all that it does (`model`, `files`) stands still wh
 records have `note` = `standby`, the kind `system` and no actor. `step` = `begun` has `since`, when the line broke, and says that
 every process of the program was stopped and none was ended. `step` = `over` says that they go on.
 
+A run with `files` has records with `note` = `live-folder`, the kind `system` and no actor. `step` = `begun`: the first copy of the
+folder is in the run. `step` = `over`: the last changes are on the Mac. `step` = `lost`: they did not get there, and are in the result of
+the run. The records do not name the files.
+
 Each question for a signature is a `note` = `access-request` with `kind` = `ssh`, as in 7.3, with the steps `raised`, `answered`,
 `expired` and `dropped` (the program that asked is gone). `target` is `user@host` or `a commit or a tag`. It has `fingerprint`, the
 key of the person, and for a connection `hostKey`, the key that the server proved. Each signature is one `answered` with `once` or
