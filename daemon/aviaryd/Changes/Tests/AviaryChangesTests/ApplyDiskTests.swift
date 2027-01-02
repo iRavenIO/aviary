@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 @testable import AviaryChanges
 
 /// Disk full on a real small volume, and the database side.
-@Suite struct ApplyDiskTests {
+@Suite(.ownThreads) struct ApplyDiskTests {
     /// Runs `hdiutil` with `arguments`; returns its exit status.
     @discardableResult
     static func hdiutil(_ arguments: [String]) -> Int32 {

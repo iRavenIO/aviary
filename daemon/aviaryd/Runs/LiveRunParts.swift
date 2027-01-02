@@ -599,7 +599,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     ) async -> SecretScan.Result {
         guard let live = project as? LiveProjectShare else { return SecretScan.Result() }
         let root = live.root
-        return await Task.detached {
+        return await Task.detached(executorPreference: DiskWork.executor) {
             SecretScan(exclude: exclude).scan(root: root.descriptor)
         }.value
     }
@@ -614,7 +614,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         let forbidden = self.forbidden
         let root = live.root
         return try await Self.mappedAsync {
-            try await Task.detached {
+            try await Task.detached(executorPreference: DiskWork.executor) {
                 let folder = try data.shareFolder(vm)
                 let share = try ShareRoot.open(
                     path: folder.path, forbidden: forbidden, kind: .workspace)
@@ -649,7 +649,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         let forbidden = self.forbidden
         let root = live.root
         return try await Self.mappedAsync {
-            try await Task.detached {
+            try await Task.detached(executorPreference: DiskWork.executor) {
                 // The source's changes were made against the folder it was started on. A
                 // folder replaced since is refused, as apply refuses it. An older source
                 // has no identity file and is checked against the project's record when opened.
@@ -749,7 +749,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         let forbidden = self.forbidden
         let root = live.root
         return try await Self.mappedAsync {
-            try await Task.detached {
+            try await Task.detached(executorPreference: DiskWork.executor) {
                 let folder = try data.shareFolder(vm)
                 // The share holds the workspace that was just built from the scanned
                 // project, so it is not scanned again; its identity checks still run.
@@ -782,7 +782,7 @@ public struct LiveRunWorkspaces: RunWorkspaces {
             return moved
         }
         return try await Self.mappedAsync {
-            try await Task.detached {
+            try await Task.detached(executorPreference: DiskWork.executor) {
                 try WorkspaceBuilder(data: data).finish(run: run, vm: vm)
             }.value
         }

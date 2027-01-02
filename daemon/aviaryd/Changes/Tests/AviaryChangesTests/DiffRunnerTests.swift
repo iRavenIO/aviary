@@ -138,7 +138,7 @@ import Testing
         defer { try? first.close() }
         // The shell holds its script at 10 or 255, so the number asked for is none of these.
         let open = fcntl(first.fileDescriptor, F_DUPFD, 100)
-        try #require(open >= 100 && open < 255)
+        try #require(open >= 100 && open != 255)
         defer { close(open) }
         // Fails the run (no summary) when a usual variable is set or a descriptor above 2 is open.
         let body = """

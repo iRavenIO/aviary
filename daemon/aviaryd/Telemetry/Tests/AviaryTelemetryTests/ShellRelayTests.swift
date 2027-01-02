@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Shell terminals: the channels open one connection on port 1019 per
 /// shell, and `ShellRelay` relays it to the app's socket, bounded, recording nothing.
-@Suite(.serialized) struct ShellRelayTests {
+@Suite(.serialized, .ownThreads) struct ShellRelayTests {
     // MARK: Helpers
 
     /// Channels whose guest said hello with `protocolNumber`, and the control guest end.
@@ -231,7 +232,7 @@ import Testing
         let piece = [UInt8](repeating: 0x41, count: 60_000)
         let chunk = try frame(.data(piece), .fromGuest)
         let rounds = 140  // about 8 MiB, eight times the old 1 MiB limit
-        let writer = Task.detached {
+        let writer = Task.detached(executorPreference: OwnThreads.executor) {
             for _ in 0..<rounds where guest.send(bytes: chunk) {}
         }
         var received = 0
@@ -261,7 +262,7 @@ import Testing
         let (other, otherClient, otherGuest, _) = try pairRelay()
         let chunk = try frame(.data([UInt8](repeating: 0x41, count: 60_000)), .fromGuest)
         let sent = ShellBox(0)
-        let writer = Task.detached {
+        let writer = Task.detached(executorPreference: OwnThreads.executor) {
             for _ in 0..<1000 {
                 guard guest.send(bytes: chunk) else { return }
                 sent.withLock { $0 += 1 }

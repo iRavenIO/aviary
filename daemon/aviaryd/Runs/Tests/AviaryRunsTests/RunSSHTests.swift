@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -10,7 +11,7 @@ import Testing
 /// The SSH gate on the coordinator: the key goes to a guest of protocol
 /// 12 or later only, a connection opens in a Running run that has the gate only, at most four a
 /// run, and an open connection keeps the run from standby.
-@Suite(.serialized) struct RunSSHTests {
+@Suite(.serialized, .ownThreads) struct RunSSHTests {
     static let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest aviary"
 
     static func world(

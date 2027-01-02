@@ -2,6 +2,7 @@ import AviaryConfig
 import AviaryKit
 import AviaryStorage
 import AviaryTelemetry
+import AviaryTestSupport
 import AviaryVM
 import Darwin
 import Foundation
@@ -151,7 +152,7 @@ private final class GatedImageBuilder: ImageBuilderTool {
     {
         state.withLock { $0.entered = true }
         while !state.withLock({ $0.open }) {
-            try? await Task.sleep(for: .milliseconds(5))
+            await steadyPause(.milliseconds(5))
         }
         return try await inner.fetch(into: folder, log: log)
     }

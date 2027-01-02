@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Testing
@@ -8,7 +9,7 @@ import Testing
 
 /// At the service: `runDiskUse` measures an ended run, stores the size and returns
 /// it, and refuses an unknown, an active or a deleted run.
-@Suite struct ChangeServiceDiskUseTests {
+@Suite(.ownThreads) struct ChangeServiceDiskUseTests {
     @Test func anEndedRunIsMeasuredAndTheSizeIsStored() async throws {
         let f = try await ServiceFixture()
         f.put("a.txt", String(repeating: "x", count: 64 * 1024), in: f.checkpoint)

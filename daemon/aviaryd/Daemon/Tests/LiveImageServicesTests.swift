@@ -1,6 +1,7 @@
 import AviaryImages
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -72,7 +73,7 @@ import Testing
             async throws(AviaryError) -> BuildLaunch
         {
             launches.withLock { $0 += 1 }
-            while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+            while held.withLock({ $0 }) { await steadyPause(.milliseconds(5)) }
             let id = BuildID(generator: ids)
             let row = ImageBuild(
                 id: id.rawValue, kind: line.kind, projectId: line.projectId,
@@ -90,7 +91,7 @@ import Testing
                 // A detached task does not see the cancel.
                 await Task.detached {
                     while !self.released.withLock({ $0.contains(id.rawValue) }) {
-                        try? await Task.sleep(for: .milliseconds(5))
+                        await steadyPause(.milliseconds(5))
                     }
                 }.value
                 return await end(id, Task.isCancelled ? .cancelled : .succeeded)

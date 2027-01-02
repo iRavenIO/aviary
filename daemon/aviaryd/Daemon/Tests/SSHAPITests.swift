@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -8,7 +9,7 @@ import Testing
 
 /// The XPC call `openSSH`: a socket whose bytes the daemon
 /// relays to the guest's SSH gate in both directions until either side closes.
-@Suite struct SSHAPITests {
+@Suite(.ownThreads) struct SSHAPITests {
     /// On a thread of its own: the daemon under test needs the few threads that the tests run on.
     private func readSome(_ descriptor: Int32) async -> [UInt8]? {
         await withCheckedContinuation { done in

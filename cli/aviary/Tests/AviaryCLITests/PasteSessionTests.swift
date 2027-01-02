@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -7,7 +8,7 @@ import Testing
 @testable import aviary
 
 /// Pastes of files at a real terminal (a pty), in the terminal session.
-@Suite(.serialized) struct PasteSessionTests {
+@Suite(.serialized, .ownThreads) struct PasteSessionTests {
     let start = PasteFilter.pasteStart
     let end = PasteFilter.pasteEnd
 

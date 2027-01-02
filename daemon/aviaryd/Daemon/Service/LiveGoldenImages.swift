@@ -254,7 +254,7 @@ struct LiveSessionWorkspace: ImageSessionWorkspace {
         let forbidden = forbidden
         let root: ShareRoot
         do {
-            root = try await Task.detached {
+            root = try await Task.detached(executorPreference: DiskWork.executor) {
                 try ShareRoot.open(path: projectRoot, forbidden: forbidden, kind: .project)
             }.value
         } catch {
@@ -273,7 +273,7 @@ struct LiveSessionWorkspace: ImageSessionWorkspace {
         let data = data
         let forbidden = forbidden
         do {
-            try await Task.detached {
+            try await Task.detached(executorPreference: DiskWork.executor) {
                 let share = try ShareRoot.open(
                     path: try data.shareFolder(vm).path, forbidden: forbidden, kind: .workspace)
                 defer { share.close() }

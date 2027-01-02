@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -168,7 +169,9 @@ final class StepGate: Sendable {
     }
 
     func waitEntered() async {
-        await Task.detached { [self] in blockUntilEntered() }.value
+        await Task.detached(executorPreference: OwnThreads.executor) { [self] in blockUntilEntered()
+        }
+        .value
     }
 
     private func blockUntilEntered() { entered.wait() }

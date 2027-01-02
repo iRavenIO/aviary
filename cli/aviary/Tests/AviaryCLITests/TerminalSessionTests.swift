@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -22,7 +23,7 @@ final class FakeSignalSource: SessionSignalSource, @unchecked Sendable {
     /// The same from a task, without holding a thread of the pool that the session needs too.
     func sendWhenStarted(_ signal: SessionSignal) async {
         while handler.withLock({ $0 }) == nil, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(5))
+            await steadyPause(.milliseconds(5))
         }
         handler.withLock { $0 }?(signal)
     }
@@ -158,6 +159,10 @@ final class Flag: Sendable {
     }
 }
 
+/// A session puts back what it found for SIGPIPE when it ends. Side by side in one process, that would take the
+/// protection from another session, so the tests switch the signal off before the first one.
+let quietPipe: Void = { _ = Darwin.signal(SIGPIPE, SIG_IGN) }()
+
 /// One session on its own thread, with a fake daemon end on a socketpair.
 final class Harness: @unchecked Sendable {
     let daemonEnd: Int32
@@ -168,6 +173,7 @@ final class Harness: @unchecked Sendable {
     let done = DispatchSemaphore(value: 0)
 
     init() {
+        quietPipe
         var fds: [Int32] = [0, 0]
         socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
         daemonEnd = fds[0]
@@ -203,7 +209,7 @@ final class Harness: @unchecked Sendable {
     }
 }
 
-@Suite(.serialized) struct TerminalSessionTests {
+@Suite(.serialized, .ownThreads) struct TerminalSessionTests {
     func isRaw(_ fd: Int32) -> Bool {
         var t = termios()
         tcgetattr(fd, &t)

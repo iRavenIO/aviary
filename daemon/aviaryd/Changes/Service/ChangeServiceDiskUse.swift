@@ -19,7 +19,9 @@ extension ChangeService {
         } catch {
             throw AviaryError(.internal, message: "The run's size could not be measured: \(error)")
         }
-        if let hold = measureHold { await Task.detached { hold() }.value }
+        if let hold = measureHold {
+            await Task.detached(executorPreference: DiskWork.executor) { hold() }.value
+        }
         // A delete that began during the walk wins: nothing is stored for it.
         try refuseDeleting(run)
         let now = clock()

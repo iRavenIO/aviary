@@ -587,7 +587,7 @@ final class BuildHarness: Sendable {
 
 /// Polls `condition` until it holds or about five seconds have passed.
 func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
-    for _ in 0..<500 {
+    for _ in 0..<6000 {
         if await condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }

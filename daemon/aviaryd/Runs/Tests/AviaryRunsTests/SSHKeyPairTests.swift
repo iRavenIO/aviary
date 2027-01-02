@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -8,7 +9,7 @@ import Testing
 
 /// The person's SSH key pair. The key maker is a fake, so no test needs
 /// `ssh-keygen`.
-@Suite struct SSHKeyPairTests {
+@Suite(.ownThreads) struct SSHKeyPairTests {
     static let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest aviary"
 
     final class Counter: Sendable {

@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -8,7 +9,7 @@ import Testing
 
 /// A full queue makes the helper's reader wait; nothing is dropped, and an
 /// unbind, a close or the gateway's stop lets a waiting reader go.
-@Suite struct RecordSinkBackPressureTests {
+@Suite(.ownThreads) struct RecordSinkBackPressureTests {
     typealias Fixture = RecordSinkTests.Fixture
 
     /// Holds every commit until it is opened, so a test can keep a queue full.

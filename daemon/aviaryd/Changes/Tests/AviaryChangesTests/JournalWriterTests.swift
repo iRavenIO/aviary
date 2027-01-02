@@ -1,9 +1,10 @@
+import AviaryTestSupport
 import Foundation
 import Testing
 
 @testable import AviaryChanges
 
-@Suite struct JournalWriterTests {
+@Suite(.ownThreads) struct JournalWriterTests {
     @Test func roundTrip() throws {
         let dir = try JournalTempDir()
         let plan = JournalFixture.mixedPlan()

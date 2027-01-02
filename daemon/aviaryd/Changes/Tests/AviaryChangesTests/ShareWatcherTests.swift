@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import AviaryWorkspace
 import Darwin
 import Foundation
@@ -26,7 +27,7 @@ private final class Collector: @unchecked Sendable {
     func paths() -> [String] { all.map(\.path) }
 }
 
-@Suite(.serialized) struct ShareWatcherTests {
+@Suite(.serialized, .ownThreads) struct ShareWatcherTests {
     private func folder() throws -> URL {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("watch-\(UUID().uuidString)", isDirectory: true)

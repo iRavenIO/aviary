@@ -466,7 +466,7 @@ final class RawClient: @unchecked Sendable {
 
 // MARK: Tests
 
-@Suite struct ServeTests {
+@Suite(.ownThreads) struct ServeTests {
     // MARK: The happy path
 
     @Test func answersHelloStartListAndStop() async throws {
@@ -1429,7 +1429,7 @@ final class RawClient: @unchecked Sendable {
                 _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
             ) async throws(AviaryError) -> RunLaunch {
                 inside.withLock { $0 = true }
-                while !open.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+                while !open.withLock({ $0 }) { await steadyPause(.milliseconds(10)) }
                 throw AviaryError(.internal, message: "refused")
             }
             func stop(_ id: RunID) async throws(AviaryError) {}
@@ -1591,7 +1591,7 @@ final class FakeCredentialListing: CredentialManaging {
     func list() async throws(AviaryError) -> [CredentialSummary] { summaries }
 }
 
-@Suite("signInWays API") struct SignInWaysAPITests {
+@Suite("signInWays API", .ownThreads) struct SignInWaysAPITests {
     static let secretText = "sk-ant-oat01-SECRETVALUE0123456789"
 
     static let credential = RunAgentCredential(

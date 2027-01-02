@@ -10,7 +10,7 @@ import Testing
 
 /// The Changes service: apply, Undo, discard, resume, the reads, start-up
 /// recovery, and the security negative tests for every id and path a client sends.
-@Suite struct ChangeServiceTests {
+@Suite(.ownThreads) struct ChangeServiceTests {
     private func page(_ f: ServiceFixture, _ set: String) async throws -> ChangeSetPage {
         try await f.service.changeSet(ChangeSetRequest(runId: f.run.rawValue, changeSetId: set))
     }

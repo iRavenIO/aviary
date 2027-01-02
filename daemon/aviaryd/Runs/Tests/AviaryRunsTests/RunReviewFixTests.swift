@@ -95,13 +95,13 @@ import Testing
         // Poll, so a daemon that never sees the close fails the test instead of hanging it.
         var extra: [FileHandle] = []
         for _ in 0..<100 {
-            extra.removeAll()
             do {
                 for _ in 0..<TerminalFanOut.terminalLimit {
                     extra.append(try await w.coordinator.attach(runId))
                 }
                 break
             } catch {
+                extra.removeAll()  // before the wait, or the next round counts them too
                 try await Task.sleep(for: .milliseconds(50))
             }
         }

@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -35,7 +36,7 @@ final class FakeStandbyGate: TerminalStandbyGate {
 
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
         state.withLock { $0.wakes += 1 }
-        while state.withLock({ $0.holding }) { try? await Task.sleep(for: .milliseconds(5)) }
+        while state.withLock({ $0.holding }) { await steadyPause(.milliseconds(5)) }
         if let error = state.withLock({ $0.failure }) { throw error }
     }
 

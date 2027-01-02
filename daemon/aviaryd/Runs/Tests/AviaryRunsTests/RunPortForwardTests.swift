@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -29,7 +30,7 @@ extension FakeChannels {
 
 /// Every blocking socket call runs on a Dispatch queue, never on the cooperative pool. A time
 /// limit here only ends a test that hangs.
-@Suite struct RunPortForwardTests {
+@Suite(.ownThreads) struct RunPortForwardTests {
     private static func blocking<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
             DispatchQueue.global().async { continuation.resume(returning: body()) }

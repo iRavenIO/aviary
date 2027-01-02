@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -6,7 +7,7 @@ import Testing
 @testable import aviary
 
 /// What `run --task` says and does when something on the way goes wrong.
-@Suite struct TaskRunEndTests {
+@Suite(.ownThreads) struct TaskRunEndTests {
     private typealias Base = TaskRunTests
 
     /// Records when the command stopped catching signals.
@@ -258,7 +259,7 @@ import Testing
             // The person leaves once the output is there.
             var shown = pollfd(fd: world.stdoutPipe.a, events: Int16(POLLIN), revents: 0)
             while poll(&shown, 1, 0) == 0, !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(5))
+                await steadyPause(.milliseconds(5))
             }
             await source.sendWhenStarted(signal)
         }

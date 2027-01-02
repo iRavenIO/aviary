@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Testing
 
@@ -6,7 +7,7 @@ import Testing
 
 /// The unified diff of `run --task --output patch`, checked with the real
 /// `git apply` on files in a temporary folder.
-@Suite struct PatchWriterTests {
+@Suite(.ownThreads) struct PatchWriterTests {
     static func row(
         _ path: String, _ kind: ChangeKind, old: String? = nil, flags: Set<ChangeFlag> = [],
         mode: Int? = nil, was: Int? = nil

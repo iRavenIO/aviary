@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -8,7 +9,7 @@ import Testing
 @testable import AviaryRuns
 
 /// `attach` on the coordinator and the run's terminals.
-@Suite struct RunAttachTests {
+@Suite(.ownThreads) struct RunAttachTests {
     private func waitUntil(
         _ condition: @Sendable () async -> Bool, tries: Int = 200
     ) async throws -> Bool {

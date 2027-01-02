@@ -313,6 +313,6 @@ extension ChangeService {
 
     /// Runs `work` off the actor; it does not throw.
     static func detachedQuiet<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
-        await Task.detached { work() }.value
+        await Task.detached(executorPreference: DiskWork.executor) { work() }.value
     }
 }

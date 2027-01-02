@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -18,7 +19,7 @@ extension RunWorld {
     }
 }
 
-@Suite(.serialized) struct AttachCommandTests {
+@Suite(.serialized, .ownThreads) struct AttachCommandTests {
     @Test func parsesTheRunId() throws {
         let command = try AviaryCommand.parseAsRoot(["attach", "run-7"])
         #expect((command as? AttachCommand)?.runId == "run-7")

@@ -12,6 +12,7 @@ numbers and how to change them.
 | `CanonicalEvent.swift, CanonicalJSON*.swift` | The exact bytes of an event record, and the strict reader ([record contract](../../../../docs/record-contract.md)) |
 | `Seal.swift, LogVerifier.swift, InstallLogBody.swift, ContentHash.swift, UUIDv7.swift` | Seals, the check of a log, hashes and ids |
 | `ShownText.swift` | A name that a stranger may have written, made safe to print: in quotes, cut, on one line |
+| `DiskWork.swift` | Where a task runs that works on the disk, so that it holds none of Swift's shared threads |
 | `GlobalLimits.swift` | Global limits read from the effective configuration |
 | [`XPC/`](XPC/README.md) | Daemon protocol and its types |
 | [`Guest/`](Guest/README.md) | Host and VM messages |

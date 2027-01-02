@@ -1,3 +1,4 @@
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 /// A host program of `aviary sign-in`: it must run in the terminal's foreground
 /// process group, so a program that puts the terminal in raw mode and reads `/dev/tty` (as
 /// `claude setup-token` does) is not stopped by SIGTTOU or SIGTTIN.
-@Suite(.serialized) struct ForegroundProgramTests {
+@Suite(.serialized, .ownThreads) struct ForegroundProgramTests {
     /// A generous guard against a hang, not a limit on speed.
     static let guardSeconds: Double = 60
 

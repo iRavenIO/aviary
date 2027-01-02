@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Darwin
 import Foundation
 import GRDB
@@ -18,7 +19,7 @@ extension ChangeService {
 /// Run clean-up at the service: history work is kept, a stale
 /// size is not stored, a delete waits for a clean-up, a stop ends the background
 /// clean-ups, and a clean-up that keeps failing is logged once and given up.
-@Suite struct RunCleanupFixTests {
+@Suite(.ownThreads) struct RunCleanupFixTests {
     /// the clean-up leaves `history-tmp`, where a history diff may be working.
     @Test func aCleanupKeepsHistoryWork() async throws {
         let f = try await ServiceFixture()

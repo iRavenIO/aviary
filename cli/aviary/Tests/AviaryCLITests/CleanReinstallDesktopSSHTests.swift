@@ -1,10 +1,11 @@
+import AviaryTestSupport
 import Foundation
 import Testing
 
 /// The part of `scripts/clean-reinstall.sh` that undoes
 /// `aviary desktop enable`. The script as a whole stops apps and removes caches, so the test
 /// runs only the lines between its two anchors, in bash, against a temporary HOME.
-@Suite struct CleanReinstallDesktopSSHTests {
+@Suite(.ownThreads) struct CleanReinstallDesktopSSHTests {
     let marked =
         "# BEGIN Aviary (added by aviary desktop enable)\nInclude ~/.aviary/ssh/config\n"
         + "# END Aviary\n"

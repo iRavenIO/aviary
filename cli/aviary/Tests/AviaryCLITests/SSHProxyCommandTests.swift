@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -54,7 +55,7 @@ private func send(_ descriptor: Int32, _ text: String) {
 }
 
 /// `aviary ssh-proxy`.
-@Suite(.serialized) struct SSHProxyCommandTests {
+@Suite(.serialized, .ownThreads) struct SSHProxyCommandTests {
     private let runId = "run_01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
     /// One run of the command with socket pairs as standard input, standard output and the

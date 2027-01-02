@@ -1,6 +1,7 @@
 import AviaryKit
 import AviaryRuns
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -10,7 +11,7 @@ import Testing
 
 /// The seal keys load off the start path with a time
 /// limit, and `logKeys` gives the key store's keys, never the database's.
-@Suite struct LiveLogSealsTests {
+@Suite(.ownThreads) struct LiveLogSealsTests {
     /// A store that does not answer until it is released, as a Keychain waiting on a prompt.
     private final class HangingStore: SealKeyStore, Sendable {
         let inner = InMemorySealKeyStore()

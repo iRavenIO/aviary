@@ -4,6 +4,7 @@ import AviaryImages
 import AviaryKit
 import AviaryStorage
 import AviaryTelemetry
+import AviaryTestSupport
 import AviaryVM
 import AviaryWorkspace
 import Foundation
@@ -104,7 +105,7 @@ final class FakeRecords: RunRecords, Sendable {
         }
         siftMostInFlight.withLock { $0 = max($0, now) }
         defer { siftInFlight.withLock { $0 -= 1 } }
-        while siftBlock.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        while siftBlock.withLock({ $0 }) { await steadyPause(.milliseconds(5)) }
         if failSift.withLock({ $0 }) { throw AviaryError(.internal, message: "The disk is full.") }
         siftWrites.withLock { $0.append(sums) }
     }
@@ -740,7 +741,7 @@ final class FakeChannels: RunGuestChannels, Sendable {
         if index == script.restoreEarlyAt {
             if let answer = script.restoreAnswer { post(.status(GuestStatus(state: answer))) }
             while state.withLock({ $0.bulk == .toGuest }) {
-                try? await Task.sleep(for: .milliseconds(5))
+                await steadyPause(.milliseconds(5))
             }
             throw closed
         }
@@ -873,7 +874,7 @@ final class FakeVMHost: RunVMHost, Sendable {
         // The start waits for memory until the test lets it go.
         if waitForMemory.withLock({ $0 }) {
             request.waitingForMemory?()
-            while waitForMemory.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+            while waitForMemory.withLock({ $0 }) { await steadyPause(.milliseconds(5)) }
         }
         let id = state.withLock { state -> VMID in
             state.count += 1
@@ -900,7 +901,7 @@ final class FakeVMHost: RunVMHost, Sendable {
 
     func stop(_ id: VMID) async throws(AviaryError) -> VMStopReason {
         log.add("vms.stop")
-        while holdStop.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        while holdStop.withLock({ $0 }) { await steadyPause(.milliseconds(5)) }
         if let error = failStop.withLock({ $0 }) { throw error }
         halt(id)
         return .poweredOff
@@ -948,7 +949,7 @@ final class FakeVMHost: RunVMHost, Sendable {
 
     func pauseStandby(_ id: VMID) async throws(AviaryError) {
         log.add("vms.pauseStandby")
-        while holdPause.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        while holdPause.withLock({ $0 }) { await steadyPause(.milliseconds(5)) }
         if let error = failPause.withLock({ $0 }) { throw error }
         standing.withLock { _ = $0.insert(id) }
         generation.withLock { $0 += 1 }

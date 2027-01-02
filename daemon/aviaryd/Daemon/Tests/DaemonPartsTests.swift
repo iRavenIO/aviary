@@ -39,7 +39,7 @@ func runProcess(
 }
 
 /// The lock.
-@Suite struct DataFolderLockTests {
+@Suite(.ownThreads) struct DataFolderLockTests {
     func temporaryFolder() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(
             "aviary-lock-tests-" + UUID().uuidString.lowercased(), isDirectory: true)
@@ -125,7 +125,7 @@ func runProcess(
 }
 
 /// `logs/aviaryd.log`.
-@Suite struct DaemonLogTests {
+@Suite(.ownThreads) struct DaemonLogTests {
     @Test func theLogRotatesAndKeepsItsFileCount() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
             "aviary-log-tests-" + UUID().uuidString.lowercased(), isDirectory: true)
@@ -152,7 +152,7 @@ func runProcess(
 }
 
 /// The log a foreground build writes to standard output.
-@Suite struct BuildLogTailTests {
+@Suite(.ownThreads) struct BuildLogTailTests {
     struct Store {
         let root: URL
         let folder: DataFolder
@@ -236,7 +236,7 @@ func runProcess(
 }
 
 /// The real services, on paths that end before any VM starts.
-@Suite struct LiveForegroundServicesTests {
+@Suite(.ownThreads) struct LiveForegroundServicesTests {
     static let runningBuild = BuildID(rawValue: "build_01JD8X00000000000000000009")!
 
     @Test func startUpRecoversAndSweepsBeforeABuildThatCannotStart() async throws {

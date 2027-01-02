@@ -26,7 +26,9 @@ extension FinalCheckpoints {
         guard let record = liveRecords.take(run: run) else {
             return report ? ["The changes could not be recorded: no record was kept."] : []
         }
-        let snapshot = await Task.detached { record.finish() }.value
+        let snapshot = await Task.detached(executorPreference: DiskWork.executor) {
+            record.finish()
+        }.value
         guard report else { return [] }
         let row: Run?
         do {
@@ -37,7 +39,7 @@ extension FinalCheckpoints {
         }
         let settings = CheckpointRunSettings(effectiveConfig: row?.effectiveConfig)
         let protected = ProtectedPaths(extra: DirectChangeList.alwaysFlagged + settings.protected)
-        let list = await Task.detached {
+        let list = await Task.detached(executorPreference: DiskWork.executor) {
             DirectLiveList.make(from: snapshot, protected: protected)
         }.value
         do {
