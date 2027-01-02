@@ -295,6 +295,7 @@ import Testing
         run("run.image.version", 3, .run),
         run("run.keepRunning", true),
         run("run.maxMinutes", 60),
+        run("run.maxModelCalls", 50),
         run("run.network.allow", [["id": "npm", "host": "registry.npmjs.org"]]),
         run("run.network.allowPrivate", ["10.1.0.0/16"]),
         run("run.network.blockAddresses", ["203.0.113.0/24"]),
