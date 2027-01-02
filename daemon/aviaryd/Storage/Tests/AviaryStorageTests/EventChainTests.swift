@@ -549,6 +549,9 @@ import Testing
                 continue
             }
             if path.contains("/Schema/") || path.hasSuffix("/Storage/EventChain.swift") { continue }
+            // The copy of a cluster's log, in a database of its own. It takes a record only when that goes on from
+            // the last, and chains nothing itself.
+            if path.hasSuffix("/Storage/PlaceRecords.swift") { continue }
             let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
             if text.range(
                 of: #"(?i)(INSERT|REPLACE)\s+(OR\s+\w+\s+)?INTO\s+["`\[]?(main\.)?["`\[]?events\b"#,
