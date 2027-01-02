@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -86,11 +87,24 @@ func secretOf(t *testing.T, folder string) []string {
 	return []string{lines[1]} // the PKCS 8 head is in it too, so a part of the key is not enough to match
 }
 
+// ports are those below the range from which the system takes a port for an outgoing connection, on Linux and on a Mac. A port
+// of that range can be gone before the program that shall listen there has started.
+var ports atomic.Uint32
+
+// free gives an address of this machine where nobody listens, and gives none twice.
 func free(t *testing.T) string {
 	t.Helper()
-	l := must[net.Listener](t)(net.Listen("tcp", "127.0.0.1:0"))
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
+	const first, many = 20000, 12000
+	begin := uint32(os.Getpid()) * 131 //nolint:gosec // only to part two processes
+	for range many {
+		address := fmt.Sprint("127.0.0.1:", first+(begin+ports.Add(1))%many)
+		if l, err := net.Listen("tcp", address); err == nil {
+			_ = l.Close()
+			return address
+		}
+	}
+	t.Fatal("no port is free")
+	return ""
 }
 
 // place is one run on this machine: the keeper, its three helpers and the machine, each a process.
@@ -309,7 +323,8 @@ func TestAHostOnTheListAndOneThatIsNot(t *testing.T) {
 	if got := asked(p.records()); got[listed+" allowed"] != 1 || got[unlisted+" blocked"] != 1 || len(got) != 2 {
 		t.Errorf("the log says %v", got)
 	}
-	// Only the injector goes out, and it was never asked for the other host.
+	// Only the injector goes out, and it was never asked for the other host. What it said is whole when it has ended.
+	p.helpers[2].ends()
 	injector := p.helpers[2].log.String()
 	if !strings.Contains(injector, listed) || strings.Contains(injector, unlisted) {
 		t.Errorf("the way out was asked for:\n%s", injector)

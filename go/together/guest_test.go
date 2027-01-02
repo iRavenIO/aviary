@@ -155,6 +155,9 @@ func (g *standIn) run(ctx context.Context, m link.Start) {
 			_, _ = fmt.Fprintf(stdout, "%s: %s\n", host, g.fetch(ctx, host))
 			time.Sleep(50 * time.Millisecond) // see "Not finished" in the README: no burst
 		}
+	} else if m.Argv[0] == "download" {
+		g.send(link.Started{ID: m.ID})
+		_, _ = fmt.Fprintln(stdout, g.download(ctx, m.Argv[1]))
 	} else if m.Argv[0] == "send" {
 		g.send(link.Started{ID: m.ID})
 		g.sendKey(ctx, stdout, m.Env)
@@ -244,6 +247,27 @@ func (g *standIn) sendKey(ctx context.Context, out io.Writer, env []string) {
 		_, _ = fmt.Fprintf(out, "%s: %s\n", c.name, said)
 		time.Sleep(50 * time.Millisecond) // as for fetch
 	}
+}
+
+// download gets the big file of a host over the network of the run and gives its bytes and the seconds it took.
+func (g *standIn) download(ctx context.Context, host string) string {
+	client := g.client()
+	client.Timeout = 0
+	from := time.Now()
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/big", nil)
+	if err != nil {
+		return err.Error()
+	}
+	w, err := client.Do(r)
+	if err != nil {
+		return err.Error()
+	}
+	defer func() { _ = w.Body.Close() }()
+	n, err := io.Copy(io.Discard, w.Body)
+	if err != nil {
+		return err.Error()
+	}
+	return fmt.Sprintf("%d %.3f", n, time.Since(from).Seconds())
 }
 
 // fetch asks a host over the network of the run and gives the status of the answer, or "no answer".
