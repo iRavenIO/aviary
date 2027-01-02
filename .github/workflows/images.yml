@@ -97,6 +97,19 @@ jobs:
               try agents /usr/bin/test ! -e "/usr/local/bin/$command"
             fi
           done
+      - name: The chart takes the images of this build
+        run: |
+          scripts/chart-release.sh 0.0.0 out/chart
+          python3 -I images/chart-values.py --chart out/chart --registry ghcr.io/iravenio --agents "$(cat out/prep-agents/agents.label)" \
+            $(for name in system keeper base agents; do echo "$name=$(cat "out/digests/$name")"; done)
+          cat > out/values.yaml <<'VALUES'
+          network: {clusterRanges: [10.42.0.0/16], apiServer: {ranges: [192.0.2.10/32]}}
+          relay: {clientRanges: [192.0.2.0/24]}
+          core: {keysSecret: keys}
+          clusterPolicy: {outsideTarget: "203.0.113.7:443", levels: [{name: container}]}
+          VALUES
+          helm template aviary out/chart --namespace aviary-system --values out/values.yaml > out/objects.yaml
+          for name in system keeper base agents; do grep -qF "aviary-$name@$(cat "out/digests/$name")" out/objects.yaml; done
       - name: Keep the images for the push
         if: inputs.push
         run: tar -C out -cf "$RUNNER_TEMP/images-$ARCH.tar" base agents system keeper digests prep-agents/agents.label
