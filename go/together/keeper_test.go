@@ -147,7 +147,7 @@ func runFile(t *testing.T, at runPlace, settings map[string]any, argv []string, 
 		return keeper.Target{Name: name, Address: address, Confirmed: now}
 	}
 	command := map[string]any{"kind": "command", "argv": argv}
-	request := map[string]any{"program": command, "interaction": "none", "life": "task", "level": "container"}
+	request := map[string]any{"program": command, "interaction": "none", "life": "task", "level": "container", "paused_status": 7}
 	if settings != nil {
 		request["settings"] = settings
 	}
@@ -283,7 +283,7 @@ func TestAProgramRunsAndEnds(t *testing.T) {
 	if code := p.keeper.ends(); code != 0 {
 		t.Errorf("the keeper ended with %d", code)
 	}
-	if m := p.told(); m.State != run.Completed || m.End.ExitStatus == nil || *m.End.ExitStatus != 7 {
+	if m := p.told(); m.State != run.Completed || m.End.Reason != run.EndPaused || m.End.ExitStatus == nil || *m.End.ExitStatus != 7 {
 		t.Errorf("%+v", m)
 	}
 	if o, e := read(t, p.folder+"/log/stdout"), read(t, p.folder+"/log/stderr"); o != "hello\n" || e != "trouble\n" {
@@ -293,7 +293,7 @@ func TestAProgramRunsAndEnds(t *testing.T) {
 		t.Errorf("aviary-run result ended with %d: %s", code, out)
 	}
 	all := p.records()
-	if last := all[len(all)-1]; last.Attrs["marker"] != "end" || last.Attrs["state"] != "completed" {
+	if last := all[len(all)-1]; last.Attrs["marker"] != "end" || last.Attrs["state"] != "completed" || last.Attrs["reason"] != "paused" {
 		t.Errorf("the log ends with %+v", last)
 	}
 	closed := false

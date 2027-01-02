@@ -631,6 +631,11 @@ func (in *RunSpec) DeepCopyInto(out *RunSpec) {
 		*out = new(int32)
 		**out = **in
 	}
+	if in.PausedStatus != nil {
+		in, out := &in.PausedStatus, &out.PausedStatus
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Inputs != nil {
 		in, out := &in.Inputs, &out.Inputs
 		*out = new(Inputs)

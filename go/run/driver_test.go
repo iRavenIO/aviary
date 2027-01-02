@@ -241,7 +241,7 @@ func (r *driven) ends(s State, why EndReason) Run {
 	}
 	// The end marker names the same end, for whoever only reads the log. The contract has a reason for the time alone.
 	said := map[EndReason]string{
-		EndExited: "Run ended", EndStopped: "Run ended: somebody stopped it", EndTimeLimit: "Run ended: its time was over",
+		EndExited: "Run ended", EndPaused: "Run ended: its program waits for a person", EndStopped: "Run ended: somebody stopped it", EndTimeLimit: "Run ended: its time was over",
 		EndModelCalls: "Run ended: it made all the model calls that it may",
 		EndIdle:       "Run ended: nobody used it", EndKeeperLost: "Run ended: a part of its keeper was lost",
 		EndMachineLost: "Run ended: its machine was lost", EndNotStarted: "Run ended: its program did not start",
@@ -335,6 +335,36 @@ func TestACommandRunsToItsEnd(t *testing.T) {
 			t.Errorf("end marker %+v", end)
 		}
 	})
+}
+
+// The program's own word for a pause counts only when it ended by itself with just that status.
+func TestAProgramThatWaitsForAPerson(t *testing.T) {
+	for name, c := range map[string]struct {
+		exit   Exit
+		stop   bool
+		state  State
+		reason EndReason
+	}{
+		"the named status": {Exit{Status: 75}, false, Completed, EndPaused},
+		"another status":   {Exit{Status: 1}, false, Completed, EndExited},
+		"a signal":         {Exit{Signal: "SIGKILL"}, false, Completed, EndExited},
+		"after a stop":     {Exit{Status: 75}, true, Interrupted, EndStopped},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld()
+				r := drive(t, w, with(`"paused_status":75`))
+				r.is(Running)
+				if c.stop {
+					r.d.mu.Lock()
+					r.d.stoppedBy = &asker
+					r.d.mu.Unlock()
+				}
+				w.exits <- c.exit
+				r.ends(c.state, c.reason)
+			})
+		})
+	}
 }
 
 // A Stop ends the run in every state, whatever hangs there.

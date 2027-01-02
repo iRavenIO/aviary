@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -68,6 +69,8 @@ create:
   --output <path>         a file or folder of the machine to collect at the end
   --set <key=json>        a setting, such as run.maxMinutes=30
   --cwd, --image, --level, --title, --label <name=value>
+  --paused-status <n>     the exit status, 1 to 255, with which the program says that it waits for a person. The run then
+                          ends as paused and not as exited
   --key <key>             the idempotency key; the same key never starts a second run
   --follow                stay, show the output, and end with the status of the program
 
@@ -109,6 +112,7 @@ func (l *list) Set(text string) error {
 type options struct {
 	place, to                                                       string
 	json, raw, force, staying                                       bool
+	paused                                                          int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key string
 	env, secrets, outputs, settings, labels                         list
 }
@@ -167,6 +171,12 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels} {
 			flags.Var(at, name, "")
 		}
+		flags.Func("paused-status", "", func(text string) (err error) {
+			if o.paused, err = strconv.Atoi(text); err != nil || o.paused < 1 || o.paused > 255 {
+				return errors.New("it is a number from 1 to 255")
+			}
+			return nil
+		})
 		flags.BoolVar(&o.staying, "follow", false, "")
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = c.create

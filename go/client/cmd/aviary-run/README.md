@@ -78,6 +78,10 @@ starts, so that the output of a quick program arrives too.
 A program that is over when the output is first asked for, as for a `follow` started later, has a keeper that shows
 nothing more, and the core keeps no copy of the output. `follow` then says on the error output "The output of this run is not kept on the cluster; its record and files are.", and
 ends with the program's exit status.
+With `create --paused-status 75` a program that ends with the status 75 says that it waits for a person. The run then is
+`completed` with the reason `paused` in place of `exited`. Nothing goes on by itself: start a new run with the result of
+this one.
+
 A program that a signal ended gives 128 and the number of the signal, as in a shell. A run that failed ends with 70.
 
 ## A key for a run on a cluster

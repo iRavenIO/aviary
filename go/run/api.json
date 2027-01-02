@@ -441,9 +441,10 @@
      "type": "string"
     },
     "EndReason": {
-     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `model_call_limit` | `interrupted` | `run.maxModelCalls` |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
+     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `paused` | `completed` | The program ended by itself with the `paused_status` of the request: it waits for a person |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `model_call_limit` | `interrupted` | `run.maxModelCalls` |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
      "enum": [
       "exited",
+      "paused",
       "stopped",
       "time_limit",
       "model_call_limit",
@@ -1790,6 +1791,24 @@
          "idle_minutes": false
         }
        }
+      },
+      {
+       "description": "Only a task has a status for a pause.",
+       "if": {
+        "properties": {
+         "life": {
+          "const": "session"
+         }
+        },
+        "required": [
+         "life"
+        ]
+       },
+       "then": {
+        "properties": {
+         "paused_status": false
+        }
+       }
       }
      ],
      "properties": {
@@ -1859,6 +1878,12 @@
         "url"
        ],
        "type": "object"
+      },
+      "paused_status": {
+       "description": "Only for a `task`. The exit status with which the program says that it waits for a person. Such an end has the reason `paused`. It changes nothing else: the result is collected, and nothing goes on by itself. A new run goes on with the result of this one.",
+       "maximum": 255,
+       "minimum": 1,
+       "type": "integer"
       },
       "policy": {
        "additionalProperties": false,
@@ -4519,5 +4544,5 @@
    }
   }
  },
- "source_sha384": "e69c980aeb03db716b836cd9a7db4c1fe45674c7569ef3571c52e37839e301851ed20cc093467136cfaa2e3bf62ec4aa"
+ "source_sha384": "60880285dad89f6865089f1bd1373277022945f2da38f4a21425ac0a8a2c375ac36afc797e463adb5cf26bafa2dc6f41"
 }

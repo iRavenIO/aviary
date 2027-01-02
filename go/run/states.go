@@ -25,6 +25,7 @@ type EndReason string
 // The reasons.
 const (
 	EndExited      EndReason = "exited"
+	EndPaused      EndReason = "paused"
 	EndStopped     EndReason = "stopped"
 	EndTimeLimit   EndReason = "time_limit"
 	EndModelCalls  EndReason = "model_call_limit"

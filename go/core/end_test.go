@@ -23,8 +23,9 @@ func TestHowARunEndedIsTold(t *testing.T) {
 		{record.End{State: "interrupted", Reason: "keeper_lost"}, "keeper_lost", "keeper-lost"},
 		{record.End{State: "interrupted", TimeLimit: true}, "time_limit", "time-limit"},
 		{record.End{State: "failed", Reason: "not_supplied"}, "not_supplied", "not-supplied"},
+		{record.End{State: "completed", Reason: "paused"}, "paused", "paused"},
 	} {
-		run := []string{runA, runB, "run_01HZ0000000000000000000002"}[i]
+		run := []string{runA, runB, "run_01HZ0000000000000000000002", "run_01HZ0000000000000000000003"}[i]
 		k := p.keeper(c, run, 1, spool1)
 		k.hello()
 		k.send(start(), intake.Item{Kind: intake.ItemEnd, End: one.end})

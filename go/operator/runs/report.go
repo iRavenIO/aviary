@@ -99,6 +99,7 @@ type failure struct{ Code, Message string }
 // stateOf is the table of `EndReason` in the run API.
 var stateOf = map[v1alpha1.EndReason]v1alpha1.RunState{
 	v1alpha1.EndExited:      v1alpha1.StateCompleted,
+	v1alpha1.EndPaused:      v1alpha1.StateCompleted,
 	v1alpha1.EndStopped:     v1alpha1.StateInterrupted,
 	v1alpha1.EndTimeLimit:   v1alpha1.StateInterrupted,
 	v1alpha1.EndModelCalls:  v1alpha1.StateInterrupted,
