@@ -321,6 +321,34 @@ func TestAtATerminal(t *testing.T) {
 	}
 }
 
+// The value is sealed to the host of the gateway's address, so the request names it, and only for the agent's sign-in.
+func TestTheKeyOfAModelGatewayNamesItsHost(t *testing.T) {
+	t.Setenv("HOLD", given)
+	secrets := list{"name=model,slot=maker,choice=gateway-key,env=HOLD", "name=b,host=b.example.com,header=x-key,variable=B_KEY,env=HOLD"}
+	with := func(address string) (string, error) {
+		o := options{agent: "maker", terminal: true, secrets: secrets}
+		if address != "" {
+			o.settings = list{"run.agent.modelGateway.address=" + address}
+		}
+		j, err := o.job(nil)
+		if err != nil {
+			return "", err
+		}
+		text, err := json.Marshal(j.request.Secrets)
+		return string(text), err
+	}
+	text, err := with(`"https://Models.example.com/huginn"`)
+	if err != nil || !strings.Contains(text, `"slot":"maker","choice":"gateway-key","hosts":["models.example.com"]`) || !strings.Contains(text, `"hosts":["b.example.com"]`) {
+		t.Error(text, err)
+	}
+	if text, err = with(""); err != nil || strings.Contains(text, "models.example.com") {
+		t.Error(text, err)
+	}
+	if _, err = with(`"no address"`); err == nil {
+		t.Error("an address without a host is taken")
+	}
+}
+
 func TestASecretOfTheClusterInARun(t *testing.T) {
 	t.Setenv("HOLD", given)
 	j, err := (&options{secrets: list{"name=model,from=anthropic,host=api.anthropic.com,header=x-api-key,variable=ANTHROPIC_API_KEY"}}).job([]string{"true"})

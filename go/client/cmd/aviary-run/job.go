@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -168,6 +169,9 @@ func (o *options) job(args []string) (_ *job, err error) {
 			return nil, err
 		}
 	}
+	if err := j.toGateway(); err != nil {
+		return nil, err
+	}
 	if j.model != nil {
 		if j.model.Agent = o.agent; o.agent == "" {
 			return nil, wrongf("a sign-in of this machine goes with --agent")
@@ -202,6 +206,29 @@ func (j *job) text(name, member string, value any) (*client.Text, error) {
 	}
 	j.inputs[name] = client.Input{Content: bytes.NewReader(data), Bytes: int64(len(data))}
 	return &client.Text{Bytes: int64(len(data)), Digest: client.Digest(data)}, nil
+}
+
+// toGateway names the host of the model gateway in the secret that signs in there. The value is sealed to it, so it goes to no other
+// host, whatever the cluster says.
+func (j *job) toGateway() error {
+	given, ok := j.request.Settings["run.agent.modelGateway.address"]
+	if !ok {
+		return nil
+	}
+	var address string
+	if json.Unmarshal(given, &address) != nil {
+		return wrongf("the address of the model gateway is a text")
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return wrongf("the address of the model gateway is no address with https")
+	}
+	for i := range j.request.Secrets {
+		if use := &j.request.Secrets[i].Use; use.Slot != "" {
+			use.Hosts = []string{strings.ToLower(u.Hostname())}
+		}
+	}
+	return nil
 }
 
 func (j *job) secret(what string) error {

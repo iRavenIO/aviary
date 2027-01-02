@@ -137,6 +137,12 @@ func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest, set map[
 				return nil, err
 			}
 			a.choices.Gateway, slot.Hosts = address, []string{rules[0].Host}
+			// The injector opens the value only for the host that the client sealed it to, and it does not ask the keeper which.
+			if !slices.Equal(s.Use.Hosts, slot.Hosts) {
+				return nil, refused("secrets", "A key of a model gateway names the host of its address, "+rules[0].Host+", and no other.")
+			}
+		} else if len(s.Use.Hosts) > 0 {
+			return nil, refused("secrets", "The definition of the agent says to which host this way to sign in goes. Name no host.")
 		}
 		if a.file, err = signInFileOf(filepath.Join(filepath.Dir(a.builtIn), "sign-in-files.json"), way); err != nil {
 			return nil, err

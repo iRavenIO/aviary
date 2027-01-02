@@ -441,8 +441,9 @@ spec:
                       - kubernetesSecret
                       type: object
                     use:
-                      description: SecretUse is a slot of an agent's definition, or
-                        a header for named hosts.
+                      description: |-
+                        SecretUse is a slot of an agent's definition, or a header for named hosts. A slot has a host beside it only for a model gateway,
+                        which the definition cannot know.
                       properties:
                         choice:
                           maxLength: 63
@@ -483,9 +484,10 @@ spec:
                       type: object
                       x-kubernetes-validations:
                       - message: either slot and choice, or hosts and header
-                        rule: 'has(self.slot) ? has(self.choice) && !has(self.hosts)
-                          && !has(self.header) && !has(self.format) && !has(self.variable)
-                          : has(self.hosts) && has(self.header) && !has(self.choice)'
+                        rule: 'has(self.slot) ? has(self.choice) && (!has(self.hosts)
+                          || size(self.hosts) == 1) && !has(self.header) && !has(self.format)
+                          && !has(self.variable) : has(self.hosts) && has(self.header)
+                          && !has(self.choice)'
                   required:
                   - name
                   - use

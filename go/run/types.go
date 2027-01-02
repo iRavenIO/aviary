@@ -175,7 +175,7 @@ type SecretRequest struct {
 	OnMac bool `json:"-"`
 }
 
-// SecretUse is a slot of an agent's definition, or hosts and a header.
+// SecretUse is a slot of an agent's definition, or hosts and a header. A slot has a host only for a model gateway.
 type SecretUse struct {
 	Slot     string   `json:"slot,omitempty"`
 	Choice   string   `json:"choice,omitempty"`

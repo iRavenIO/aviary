@@ -2183,12 +2183,23 @@
     },
     "SlotUse": {
      "additionalProperties": false,
-     "description": "A slot of the agent's definition, which fixes hosts and header.",
+     "description": "A slot of the agent's definition, which fixes the host and the header.",
      "properties": {
       "choice": {
        "description": "A way to sign in of the agent's definition. One that reads the sign-in of another program on a Mac needs `line` with the channel `model`: the run waits for no value of it, and the Mac makes the calls to the model itself.",
        "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
        "type": "string"
+      },
+      "hosts": {
+       "description": "The host of `run.agent.modelGateway.address`, for a way to sign in at a model gateway and for no other. The definition does not know it. The client seals the value to it, so the value goes to no host that its owner did not name.",
+       "items": {
+        "maxLength": 253,
+        "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+        "type": "string"
+       },
+       "maxItems": 1,
+       "minItems": 1,
+       "type": "array"
       },
       "slot": {
        "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
@@ -4675,5 +4686,5 @@
    }
   }
  },
- "source_sha384": "9362f2fc11c039d7f930443ecdbc182bb74fb9b753846ffafb16631a4c95e3c6c397f0988aa5e1fdc65fb1323d9803e4"
+ "source_sha384": "524f086dbb237c2187b7fa1d3a389d152025dbcec74aef71ecd0219f6ad6011c335304eb0a24ef946c45faeb45edeeda"
 }

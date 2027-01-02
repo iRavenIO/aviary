@@ -369,9 +369,10 @@ type SecretSource struct {
 	KubernetesSecret SecretKey `json:"kubernetesSecret"`
 }
 
-// SecretUse is a slot of an agent's definition, or a header for named hosts.
+// SecretUse is a slot of an agent's definition, or a header for named hosts. A slot has a host beside it only for a model gateway,
+// which the definition cannot know.
 //
-// +kubebuilder:validation:XValidation:rule="has(self.slot) ? has(self.choice) && !has(self.hosts) && !has(self.header) && !has(self.format) && !has(self.variable) : has(self.hosts) && has(self.header) && !has(self.choice)",message="either slot and choice, or hosts and header"
+// +kubebuilder:validation:XValidation:rule="has(self.slot) ? has(self.choice) && (!has(self.hosts) || size(self.hosts) == 1) && !has(self.header) && !has(self.format) && !has(self.variable) : has(self.hosts) && has(self.header) && !has(self.choice)",message="either slot and choice, or hosts and header"
 type SecretUse struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63

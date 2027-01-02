@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +22,13 @@ func behindGateway(t *testing.T, id, slot, choice, address string, doc *run.Poli
 	if address != "" {
 		set = `{"run.agent.modelGateway.ceiling":500,"run.agent.modelGateway.address":"` + address + `"}`
 	}
-	r, _, err := run.ParseRequest([]byte(strings.TrimSuffix(agentBody(id, "terminal", set, ""), "}") + `,"secrets":[{"name":"k","use":{"slot":"` + slot + `","choice":"` + choice + `"}}]}`))
+	hosts := ""
+	if choice == "gateway-key" && address != "" {
+		if u, err := url.Parse(address); err == nil {
+			hosts = `,"hosts":["` + u.Hostname() + `"]`
+		}
+	}
+	r, _, err := run.ParseRequest([]byte(strings.TrimSuffix(agentBody(id, "terminal", set, ""), "}") + `,"secrets":[{"name":"k","use":{"slot":"` + slot + `","choice":"` + choice + `"` + hosts + `}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +44,34 @@ func behindGateway(t *testing.T, id, slot, choice, address string, doc *run.Poli
 	r.Secrets = secrets
 	terms, err := settings{most: 60, agent: a, cluster: doc}.Fold(context.Background(), r)
 	return a, secrets, terms, err
+}
+
+// The injector opens a key only for the host that its owner sealed it to, so a request names that host, and no other.
+func TestAKeyOfAModelGatewayNamesItsHost(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		choice, hosts string
+		taken         bool
+	}{
+		"its host":            {"gateway-key", `,"hosts":["models.example.com"]`, true},
+		"no host":             {"gateway-key", "", false},
+		"another host":        {"gateway-key", `,"hosts":["evil.example.com"]`, false},
+		"a key of a provider": {"api-key", `,"hosts":["evil.example.com"]`, false},
+	} {
+		set := `{"run.agent.modelGateway.address":"` + gatewayAddress + `"}`
+		r, _, err := run.ParseRequest([]byte(strings.TrimSuffix(agentBody("claude-code", "terminal", set, ""), "}") +
+			`,"secrets":[{"name":"k","use":{"slot":"anthropic","choice":"` + c.choice + `"` + c.hosts + `}}]}`))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		a, err := agentOf(r, agentsHere)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if _, err = a.signIn(r.Secrets, nil, r.Settings); (err == nil) != c.taken {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 func TestAnAgentBehindAModelGateway(t *testing.T) {

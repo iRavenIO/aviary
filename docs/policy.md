@@ -231,6 +231,9 @@ ceiling of the run. When the gateway says that the ceiling of the run is reached
 `model-gateway-ceiling`. Another ceiling, such as the one of a person for a day, ends only a run with nobody there. Aviary speaks the
 form of iRaven Odin: the fields `odin-tag-run` and `odin-run-ceiling`, and the answer 429 with the code `ceiling_reached`.
 
+On a cluster the program that starts the run names the host of the address beside the sign-in, and seals the key to it. So the key
+goes to no other host, whatever the cluster says. `aviary-run` does this by itself.
+
 **The limit on model calls.** The network gateway counts the requests of the run to a model. It refuses the one after the
 limit, and the run then ends as interrupted, with the reason `model-call-limit` and the limit in the record of its end.
 
