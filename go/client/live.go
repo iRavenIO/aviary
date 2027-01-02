@@ -86,6 +86,46 @@ func (c *Client) Signal(ctx context.Context, id, exec, signal string) (json.RawM
 
 // post makes a call that is not tried again, since doing it twice is not the same as once.
 func (c *Client) post(ctx context.Context, id, path string, body any) (json.RawMessage, error) {
+	return c.change(ctx, http.MethodPost, id, path, body)
+}
+
+// ChangeSettings changes the network rules of a run that is going: all that is named, or nothing. It gives the values in force.
+func (c *Client) ChangeSettings(ctx context.Context, id string, settings map[string]json.RawMessage) (json.RawMessage, error) {
+	return c.change(ctx, http.MethodPatch, id, "/settings", map[string]any{"settings": settings})
+}
+
+// Control uses a control of the agent of a run: its permission mode, its model or its effort.
+func (c *Client) Control(ctx context.Context, id, control, value string) (json.RawMessage, error) {
+	return c.post(ctx, id, "/controls", map[string]string{"control": control, "value": value})
+}
+
+// AccessRequests gives what the program of a run asks for and nobody has answered.
+func (c *Client) AccessRequests(ctx context.Context, id string) (raw json.RawMessage, err error) {
+	if !record.IsRunID(id) {
+		return nil, errRun
+	}
+	err = c.again(ctx, func() error {
+		r, err := c.request(ctx, http.MethodGet, "/runs/"+id+"/access-requests", nil, nil, "")
+		if err != nil {
+			return err
+		}
+		raw, err = c.json(r, http.StatusOK, &struct{}{})
+		return err
+	})
+	return raw, err
+}
+
+var requestForm = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// AnswerAccess answers one of them: deny, once or session. The same answer a second time is no error.
+func (c *Client) AnswerAccess(ctx context.Context, id, request, answer string) (json.RawMessage, error) {
+	if !requestForm.MatchString(request) {
+		return nil, errors.New("this is not the id of a question")
+	}
+	return c.post(ctx, id, "/access-requests/"+request+"/answer", map[string]string{"answer": answer})
+}
+
+func (c *Client) change(ctx context.Context, method, id, path string, body any) (json.RawMessage, error) {
 	if !record.IsRunID(id) {
 		return nil, errRun
 	}
@@ -93,7 +133,7 @@ func (c *Client) post(ctx context.Context, id, path string, body any) (json.RawM
 	if err != nil {
 		return nil, err
 	}
-	r, err := c.request(ctx, http.MethodPost, "/runs/"+id+path, nil, text, "application/json")
+	r, err := c.request(ctx, method, "/runs/"+id+path, nil, text, "application/json")
 	if err != nil {
 		return nil, err
 	}

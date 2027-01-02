@@ -54,6 +54,24 @@ func pairs(from list, what string) (map[string]string, error) {
 	return out, nil
 }
 
+// settingsOf reads what --set says.
+func settingsOf(from list) (settings map[string]json.RawMessage, err error) {
+	all, err := pairs(from, "set")
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range all {
+		if !json.Valid([]byte(value)) {
+			return nil, wrongf("the value of --set %s is no JSON; a text stands in quotes", name)
+		}
+		if settings == nil {
+			settings = map[string]json.RawMessage{}
+		}
+		settings[name] = json.RawMessage(value)
+	}
+	return settings, nil
+}
+
 func (o *options) job(args []string) (_ *job, err error) {
 	j := &job{inputs: map[string]client.Input{}, values: map[string][]byte{}}
 	defer func() {
@@ -64,6 +82,12 @@ func (o *options) job(args []string) (_ *job, err error) {
 	r := &j.request
 	r.PausedStatus = o.paused
 	r.Title, r.Level, r.Image, r.Interaction, r.Life = o.title, o.level, o.image, "none", "task"
+	if o.terminal {
+		r.Interaction = "terminal"
+		if o.agent != "" {
+			r.Life = "session" // it ends when the agent does
+		}
+	}
 	if r.Resumes = o.resumes; r.Resumes != "" && (o.agent == "" || o.files != "" || o.clone != "") {
 		return nil, wrongf("--resumes goes with --agent, and without --files and --clone: the files come from the run before")
 	}
@@ -86,18 +110,8 @@ func (o *options) job(args []string) (_ *job, err error) {
 	if r.Labels, err = pairs(o.labels, "label"); err != nil {
 		return nil, err
 	}
-	settings, err := pairs(o.settings, "set")
-	if err != nil {
+	if r.Settings, err = settingsOf(o.settings); err != nil {
 		return nil, err
-	}
-	for name, value := range settings {
-		if !json.Valid([]byte(value)) {
-			return nil, wrongf("the value of --set %s is no JSON; a text stands in quotes", name)
-		}
-		if r.Settings == nil {
-			r.Settings = map[string]json.RawMessage{}
-		}
-		r.Settings[name] = json.RawMessage(value)
 	}
 	if len(o.env) > 0 {
 		variables := map[string]string{}

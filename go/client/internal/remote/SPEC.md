@@ -49,6 +49,10 @@ before anything but `new-key` is sent.
 | `follow` | `run`, `after`: the last record that the daemon has, or 0; `head`: the hash of that record | `record`: the last one of the run. `verified`: see 4.1 |
 | `attach` | `run`, `exec` (`main` is the run's program), `stdout_position`, `stderr_position` | `exit`: `ExecEnd` of the API |
 | `signal` | `run`, `exec`, `signal` | The answer of the API |
+| `change-settings` | `run`, `settings`: each key with its whole new value | The answer of the API |
+| `control` | `run`, `control`, `value` | The answer of the API |
+| `access-requests` | `run` | The answer of the API |
+| `answer-access` | `run`, `request`, `answer` | The answer of the API |
 | `fetch` | `run`, `part`, `file`, and `bytes` and `digest` as `result` named them, at most 2 GiB | `bytes`, `digest`. Anything else than exactly these bytes is an error, and no file is left |
 | `export` | `run`, `file`, `force` | `bytes`, `digest` |
 | `verify` | `run`, and `file` for a log that was exported before | `good`, `deleted`, `records`, `sealed_through`, `faults`, `warnings`, `losses` |
@@ -67,8 +71,9 @@ before anything but `new-key` is sent.
 - **A secret is sealed in the helper**, only to a key that the pinned core signed for this run and this request, and only when
   `created_by` is the name in that signature. The daemon keeps `request_digest`, so that a new helper can go on.
 - **`good`** is the word to show. It is false for a log that was deleted, for one without its end, and for another core's.
-- **`signal` and `remove` are sent once.** After a lost answer the error is `no_connection` and nobody knows whether it was done.
-  `create` with the same key, `input`, `secrets` and `stop` can be sent again.
+- **`signal`, `control`, `change-settings`, `answer-access` and `remove` are sent once.** After a lost answer the error is `no_connection` and nobody knows whether it was done.
+  `create` with the same key, `input`, `secrets` and `stop` can be sent again, and so can `change-settings` and `answer-access` with the
+  same values.
 
 An `error` has `code`, `message`, `passing`, and from the place also `status` and `details`. `passing` says that a later try may go
 better. Codes that are not the API's: `bad_request`, `too_many_requests`, `cancelled`, `no_connection`, `answer_too_large`,
@@ -76,7 +81,8 @@ better. Codes that are not the API's: `bad_request`, `too_many_requests`, `cance
 
 **Text of the place that nobody cleaned.** It can have control characters and can be written to mislead. Show it as text and never
 give it to a terminal, except `output`: `message` and `details` of `error`; `message` of `waiting`; `data` of `event` and `output`;
-all of `attached`; `run` of `create`; `exit` of `attach`; the whole answers of `get`, `stop`, `result`, `list`, `signal` and `remove`;
+all of `attached`; `run` of `create`; `exit` of `attach`; the whole answers of `get`, `stop`, `result`, `list`, `signal`, `change-settings`,
+`control`, `access-requests`, `answer-access` and `remove`;
 `warnings` and the names in `losses` of `verify`.
 
 **What the pin covers.** With `key` the session itself ends at the pinned core, so everything that comes is from it. Prefer the key.

@@ -220,6 +220,10 @@ func TestARun(t *testing.T) {
 		t.Errorf("%+v", f)
 	}
 	d.refused("signal", m{"run": stand.Run, "exec": "../..", "signal": "SIGINT"}, "failed")
+	d.refused("change-settings", m{"run": stand.Run, "settings": m{"run.network.allow": []string{"example.com"}}}, "no_connection")
+	d.refused("control", m{"run": stand.Run, "control": "mode", "value": "plan"}, "no_connection")
+	d.refused("answer-access", m{"run": stand.Run, "request": "req_1", "answer": "once"}, "no_connection")
+	d.refused("answer-access", m{"run": stand.Run, "request": "../x", "answer": "once"}, "failed")
 	d.answer("stop", m{"run": stand.Run}, nil)
 	d.answer("result", m{"run": stand.Run}, nil)
 	var got stored

@@ -12,6 +12,21 @@ var stops = []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.S
 
 // hide turns the echo of a terminal off and gives the way back. terminal is false for a file, a pipe and the like.
 var hide = func(f *os.File) (restore func(), terminal bool, err error) {
+	return set(f, func(t *syscall.Termios) { t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON })
+}
+
+// bare makes every key a byte for the program of a run: no echo, no line, and no key that means a signal here.
+func bare(f *os.File) (restore func(), terminal bool, err error) {
+	return set(f, func(t *syscall.Termios) {
+		t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP | syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON
+		t.Oflag &^= syscall.OPOST
+		t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
+		t.Cflag = t.Cflag&^(syscall.CSIZE|syscall.PARENB) | syscall.CS8
+	})
+}
+
+// set changes the modes of a terminal and gives the way back.
+func set(f *os.File, change func(*syscall.Termios)) (restore func(), terminal bool, err error) {
 	fd := f.Fd()
 	mode := func(request uintptr, t *syscall.Termios) error {
 		if _, _, no := syscall.Syscall(syscall.SYS_IOCTL, fd, request, uintptr(unsafe.Pointer(t))); no != 0 {
@@ -29,7 +44,7 @@ var hide = func(f *os.File) (restore func(), terminal bool, err error) {
 		return nil, false, err
 	}
 	quiet := before
-	quiet.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON
+	change(&quiet)
 	quiet.Cc[syscall.VMIN], quiet.Cc[syscall.VTIME] = 1, 0
 	if err := mode(syscall.TIOCSETA, &quiet); err != nil {
 		return nil, false, err

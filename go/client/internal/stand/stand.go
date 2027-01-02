@@ -186,6 +186,14 @@ func New(t *testing.T, fixtures string) *Place {
 		"POST /v1alpha1/runs/{run}/result/remove": func(w http.ResponseWriter, r *http.Request) {
 			p.say(w, r, `{"id":"`+Run+`","removed_at":"2026-12-01T10:00:00.000Z","by":"creator","files":3}`)
 		},
+		"PATCH /v1alpha1/runs/{run}/settings": func(w http.ResponseWriter, r *http.Request) { p.say(w, r, `{"settings":{}}`) },
+		"POST /v1alpha1/runs/{run}/controls":  func(w http.ResponseWriter, r *http.Request) { p.say(w, r, `{"control":"mode","value":"plan"}`) },
+		"GET /v1alpha1/runs/{run}/access-requests": func(w http.ResponseWriter, r *http.Request) {
+			p.say(w, r, `{"access_requests":[{"id":"req_1","kind":"host","target":"new.example.com:443\u001b[2J","reason":"to look\u001b]0;x","raised_at":"2026-12-01T10:00:00Z","expires_at":"2026-12-01T10:02:00Z","answers":["deny","once"]}]}`)
+		},
+		"POST /v1alpha1/runs/{run}/access-requests/{request}/answer": func(w http.ResponseWriter, r *http.Request) {
+			p.say(w, r, `{"id":"req_1","answer":"once"}`)
+		},
 		"POST /v1alpha1/runs/{run}/execs/{exec}/signal": func(w http.ResponseWriter, r *http.Request) {
 			p.say(w, r, `{"id":"main","kind":"exec","state":"running"}`)
 		},

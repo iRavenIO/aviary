@@ -37,6 +37,11 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run create --agent <name> --prompt-file <path> [options]
   aviary-run status  [--json] <run>
   aviary-run follow  [--json] [--raw] <run>
+  aviary-run attach  [--raw] <run>
+  aviary-run change  --set <key=json>... <run>
+  aviary-run requests [--json] <run>
+  aviary-run answer  <run> <question> deny|once|session
+  aviary-run control <run> mode|model|effort <value>
   aviary-run result  [--json] [--to <folder>] <run>
   aviary-run verify  [--json] [--to <file>] [--force] <run>
   aviary-run stop    [--json] <run>
@@ -74,7 +79,16 @@ create:
   --paused-status <n>     the exit status, 1 to 255, with which the program says that it waits for a person. The run then
                           ends as paused and not as exited
   --key <key>             the idempotency key; the same key never starts a second run
+  --terminal              the program gets a terminal: see attach. Then a person can answer what it asks for
   --follow                stay, show the output, and end with the status of the program
+
+attach shows the terminal of a run that was made with --terminal, and types into it. Ctrl-] leaves, and the run goes on.
+It lets text, colours and the cursor through and nothing that reaches further; --raw gives every byte.
+
+change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
+whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
+hosts that the program was refused and a person may open; answer opens one for ten minutes (once) or for the rest of the
+run (session), or denies it. The first answer holds. control changes the permission mode, the model or the effort of an agent.
 
 remove-results takes the results and the saved states of an ended run of yours away for good. Its records stay, with the
 prompts and answers in them, and so do copies in a backup of the place.
@@ -113,7 +127,7 @@ func (l *list) Set(text string) error {
 
 type options struct {
 	place, to                                                                string
-	json, raw, force, staying                                                bool
+	json, raw, force, staying, terminal                                      bool
 	paused                                                                   int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
 	env, secrets, outputs, settings, labels                                  list
@@ -181,6 +195,7 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 			return nil
 		})
 		flags.BoolVar(&o.staying, "follow", false, "")
+		flags.BoolVar(&o.terminal, "terminal", false, "")
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = c.create
 	case "status":
@@ -192,6 +207,18 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	case "follow":
 		flags.BoolVar(&o.raw, "raw", false, "")
 		do = one(c.follow)
+	case "attach":
+		flags.BoolVar(&o.raw, "raw", false, "")
+		do = one(c.attach)
+	case "requests":
+		do = one(c.requests)
+	case "answer":
+		do = c.answerRequest
+	case "control":
+		do = c.control
+	case "change":
+		flags.Var(&o.settings, "set", "")
+		do = c.change
 	case "result":
 		flags.StringVar(&o.to, "to", "", "")
 		do = one(c.result)
