@@ -3,7 +3,7 @@ name: Pod tests
 # A run in a throwaway cluster, with the images of this commit. Nothing is pushed.
 on:
   push:
-    branches: [gateway-trial-5]
+    branches: [gateway-trial-6]
 
 permissions:
   contents: read
