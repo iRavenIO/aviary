@@ -23,6 +23,8 @@ const (
 	GuestCommand  = "--pod-guest"
 	LaunchCommand = "pod-launch"
 	FilesCommand  = "pod-files"
+	// FilesLive follows FilesCommand while programs of the run can still change the files.
+	FilesLive = "live"
 )
 
 // LinkFolder holds what the guest needs to find its keeper and to prove which run it is. See LoadLink.

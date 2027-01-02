@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -145,7 +146,7 @@ type helper struct {
 func (s *session) helper(m link.Message) (*helper, error) {
 	g := s.guest
 	g.mu.Lock()
-	ctx := g.halt
+	ctx, argv := g.halt, g.cfg.Files
 	if g.stopping {
 		select {
 		case <-g.over:
@@ -158,9 +159,10 @@ func (s *session) helper(m link.Message) (*helper, error) {
 		// A stop waits until this process is there to be ended.
 		g.starts.Add(1)
 		defer g.starts.Done()
+		argv = append(slices.Clone(argv), FilesLive)
 	}
 	g.mu.Unlock()
-	proc, err := g.cfg.Machine.Start(ctx, link.Start{ID: "files", Argv: g.cfg.Files, Dir: "/", Env: []string{}, Input: true})
+	proc, err := g.cfg.Machine.Start(ctx, link.Start{ID: "files", Argv: argv, Dir: "/", Env: []string{}, Input: true})
 	if err != nil {
 		return nil, fmt.Errorf("the process for files: %w", err)
 	}

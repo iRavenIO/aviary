@@ -73,13 +73,13 @@ func reap(guest int) int {
 	}
 }
 
-// RunFiles does one request about files with the rights of the program.
-func RunFiles() int {
+// RunFiles does one request about files with the rights of the program. live is the word of podfiles.Serve.
+func RunFiles(live bool) int {
 	// Not a wall: the program has the same rights. It only keeps it from changing an answer on its way.
 	if err := hide(); err != nil {
 		return 1
 	}
-	return podfiles.Serve(os.Stdin, os.Stdout)
+	return podfiles.Serve(os.Stdin, os.Stdout, live)
 }
 
 // RunGuest is the guest itself, the one child of Init.

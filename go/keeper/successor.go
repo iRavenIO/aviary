@@ -85,23 +85,37 @@ func succeed(ctx context.Context, cfg Config) (intake.Welcome, error) {
 		if len(missing) > 0 {
 			text += ". Not collected: " + strings.Join(missing, ", ")
 		}
+		if slices.Contains(missing, string(run.PartChanges)) && !s.kept.IsZero() {
+			text += ". The changes of " + s.kept.Format(time.RFC3339) + " are kept"
+		}
 		last = intake.Item{Kind: intake.ItemEnd, End: record.End{
 			State: string(run.Interrupted), Reason: string(run.EndKeeperLost), Summary: text,
 			Actor: &record.Actor{Kind: "system", VouchedBy: cfg.Run.CreatedBy.VouchedBy},
 		}}
 	}
-	return none, s.insist(ctx, func(ctx context.Context) error {
-		ctx, cancel := context.WithTimeout(ctx, askWait)
-		defer cancel()
-		_, err := cfg.Core.Send(ctx, intake.Batch{Spool: s.spool, First: 1, Items: []intake.Item{last}})
-		return err
-	})
+	items := []intake.Item{last}
+	if last.Kind == intake.ItemEnd {
+		// What the last keeper had written and not sent is gone with it, and nobody can say whether there was any.
+		items = []intake.Item{{Kind: intake.ItemLoss, Loss: &record.Loss{What: "batch", Count: 1, Reason: "the keeper was lost, with what it had not sent"}}, last}
+	}
+	for i, item := range items { // the core takes each of them alone
+		if err := s.insist(ctx, func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, askWait)
+			defer cancel()
+			_, err := cfg.Core.Send(ctx, intake.Batch{Spool: s.spool, First: int64(i + 1), Items: []intake.Item{item}})
+			return err
+		}); err != nil {
+			return none, err
+		}
+	}
+	return none, nil
 }
 
 type successor struct {
 	cfg   Config
 	spool string
 	first *intake.Welcome // the core's first answer
+	kept  time.Time       // of the last checkpoint; zero: there is none
 }
 
 // insist tries until the core answers for good. Each try begins with a hello: the core may have started anew. It knows
@@ -158,6 +172,11 @@ func (s *successor) collect(ctx context.Context) ([]string, error) {
 		return err
 	}); err != nil {
 		return nil, err
+	}
+	for _, f := range there {
+		if at, is := f.Checkpoint(); is {
+			s.kept = at
+		}
 	}
 	if slices.ContainsFunc(there, func(f intake.File) bool { return f.Kind == "result" && f.Name == ResultFile }) {
 		return nil, nil // the last keeper had finished with the files

@@ -249,7 +249,7 @@ func (d folder) listOne(t *link.Tree, name, path string, st unix.Stat_t, without
 }
 
 // get answers a Get.
-func get(m link.Get, out io.Writer) error {
+func get(m link.Get, out io.Writer, live bool) error {
 	parts := split(m.Path)
 	t := link.NewTree(m.MaxBytes)
 	if len(parts) == 0 {
@@ -285,5 +285,14 @@ func get(m link.Get, out io.Writer) error {
 	default:
 		return fail(link.FailedRefused, "it is no file and no folder")
 	}
-	return link.SendFiles(out, t, func(e link.Entry) (io.ReadCloser, error) { return from.openFile(e.Path) })
+	return link.SendFiles(out, t, func(e link.Entry) (io.ReadCloser, error) {
+		f, err := from.openFile(e.Path)
+		if err != nil || !live {
+			return f, err
+		}
+		return struct {
+			io.Reader
+			io.Closer
+		}{io.LimitReader(f, e.Size), f}, nil
+	})
 }

@@ -3,8 +3,11 @@
 package together
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/x509"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -225,6 +228,36 @@ func TestPodsGiveBackTheChanges(t *testing.T) {
 		if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, string(part)) }) {
 			t.Errorf("the part %s is not there", part)
 		}
+	}
+}
+
+// A machine that dies takes the files with it. What the last checkpoint kept is the result, also when the program wrote a
+// log on and on.
+func TestPodsWhoseMachineIsKilled(t *testing.T) {
+	p := beginPods(t, true, nil, []string{"/bin/sh", "-c", "echo new > /workspace/a; while sleep 0.02; do echo line >> /workspace/log; done"}, "/workspace/none")
+	eventually(t, "a checkpoint", func() bool {
+		log := p.folder + "/until-now"
+		_ = os.Remove(log)
+		_, _ = p.core.ask("verify", "--force", "--to", log, runID)
+		b, _ := os.ReadFile(log)
+		return bytes.Contains(b, []byte("checkpoint/"))
+	})
+	command(t, "podman", "kill", "-s", "KILL", "agent")
+	p.ends("keeper")
+	if m := p.place().told(); m.State != run.Failed || m.End.Reason != run.EndMachineLost {
+		t.Errorf("%s", read(t, p.folder+"/message"))
+	}
+	p.core.stop()
+	p.core.log()
+	kept := ""
+	for name, b := range p.core.results() {
+		if strings.HasPrefix(name, "result/checkpoint/") {
+			z := must[*gzip.Reader](t)(gzip.NewReader(bytes.NewReader(b)))
+			kept += string(must[[]byte](t)(io.ReadAll(z)))
+		}
+	}
+	if !strings.Contains(kept, "files/a") || !strings.Contains(kept, "new\n") || !strings.Contains(kept, "line\n") {
+		t.Errorf("the checkpoint holds %q", kept[:min(len(kept), 2000)])
 	}
 }
 

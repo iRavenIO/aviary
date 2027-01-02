@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -58,7 +59,7 @@ func ask(t testing.TB, m link.Message, files []byte) []byte {
 	var in, out bytes.Buffer
 	message(t, &in, m)
 	in.Write(files)
-	serve(&in, &out, nil)
+	serve(&in, &out, nil, false)
 	return out.Bytes()
 }
 
@@ -655,5 +656,89 @@ func TestWhatAKilledPutLeft(t *testing.T) {
 	}
 	if got := names(t, work); !slices.Equal(got, []string{waiting + "mine", "a"}) {
 		t.Errorf("there is %v", got)
+	}
+}
+
+// onFirst does something once, after the first bytes of an answer: the list of the files is made by then.
+type onFirst struct {
+	bytes.Buffer
+	do func()
+}
+
+func (o *onFirst) Write(p []byte) (int, error) {
+	if o.do != nil {
+		o.do()
+		o.do = nil
+	}
+	return o.Buffer.Write(p)
+}
+
+// A program writes a log on and on. While it lives, the log comes as long as it was in the list.
+func TestAFileThatGrowsWhileItIsRead(t *testing.T) {
+	for live, want := range map[bool]string{true: "", false: link.FailedChanged} {
+		for name, change := range map[string]func(string) error{
+			"grows": func(p string) error { return os.WriteFile(p, []byte("one and two"), 0o600) },
+			"goes":  os.Remove,
+		} {
+			folder := realDir(t)
+			log := filepath.Join(folder, "log")
+			if err := os.WriteFile(log, []byte("one"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := onFirst{do: func() {
+				if err := change(log); err != nil {
+					t.Error(err)
+				}
+			}}
+			err := get(link.Get{Path: folder}, &out, live)
+			if err != nil {
+				_ = link.WriteMessage(&out, Failure(err))
+			}
+			want := want
+			if name == "goes" {
+				want = link.FailedChanged
+			}
+			if got := failure(t, out.Bytes()); got != want {
+				t.Errorf("live %v, %s: %q", live, name, got)
+			}
+			if want == "" && !bytes.Contains(out.Bytes(), []byte("one")) || bytes.Contains(out.Bytes(), []byte("two")) {
+				t.Errorf("live %v, %s: %q", live, name, out.String())
+			}
+		}
+	}
+}
+
+// BenchmarkCheckpoint is what one look at the changes of a big folder costs: 20 000 files with 512 MiB, 10 of them changed.
+func BenchmarkCheckpoint(b *testing.B) {
+	folder, state := realDir(b), b.TempDir()
+	content := bytes.Repeat([]byte("some text of a file\n"), 512<<20/20_000/20)
+	for i := range 20_000 {
+		path := filepath.Join(folder, strconv.Itoa(i/100), strconv.Itoa(i))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	files := func() io.Reader {
+		r, w := io.Pipe()
+		go func() { _ = w.CloseWithError(get(link.Get{Path: folder, WithoutGit: true}, w, true)) }()
+		return r
+	}
+	base, err := NewBase(folder, state, files())
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := range 10 {
+		if err := os.WriteFile(filepath.Join(folder, "0", strconv.Itoa(i)), []byte("changed"), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ResetTimer()
+	for b.Loop() {
+		if err := base.Result(b.Context(), link.Result{Form: link.ChangesForm}, files(), io.Discard); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

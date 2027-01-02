@@ -19,7 +19,7 @@ func Init(errOut io.Writer) int { return notHere(errOut) }
 func RunGuest(_ string, errOut io.Writer) int { return notHere(errOut) }
 
 // RunFiles needs a container too.
-func RunFiles() int { return 1 }
+func RunFiles(bool) int { return 1 }
 
 // Launch gives up rights that only Linux has.
 func Launch() int { return 1 }

@@ -88,6 +88,8 @@ type File struct {
 	PreparedAt time.Time `json:"prepared_at,omitzero"`
 	// ResumeSeconds is how long the program goes on when the way to its keeper is broken. 0 is 20 seconds.
 	ResumeSeconds int `json:"resume_seconds"`
+	// CheckpointSeconds is the time between two checkpoints of the changes. 0 is five minutes.
+	CheckpointSeconds int `json:"checkpoint_seconds"`
 }
 
 const maxFile = 4 << 20
@@ -141,6 +143,10 @@ func (f File) Config(podIP string) (Config, error) {
 	if f.ResumeSeconds < 0 || f.ResumeSeconds > int(link.MaxResume/time.Second) {
 		return c, errors.New("keeper: resume_seconds is out of range")
 	}
+	if f.CheckpointSeconds < 0 || f.CheckpointSeconds > 86400 {
+		return c, errors.New("keeper: checkpoint_seconds is out of range")
+	}
+	c.Checkpoint = time.Duration(f.CheckpointSeconds) * time.Second
 	if f.ResumeSeconds > 0 {
 		c.Resume = time.Duration(f.ResumeSeconds) * time.Second
 	}

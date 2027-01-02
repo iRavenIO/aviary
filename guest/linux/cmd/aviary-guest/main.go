@@ -135,7 +135,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case len(args) == 1 && args[0] == pod.LaunchCommand:
 		return pod.Launch()
 	case len(args) == 1 && args[0] == pod.FilesCommand:
-		return pod.RunFiles()
+		return pod.RunFiles(false)
+	case len(args) == 2 && args[0] == pod.FilesCommand && args[1] == pod.FilesLive:
+		return pod.RunFiles(true)
 	case len(args) == 2 && args[0] == pod.ProbeCommand:
 		return pod.Probe(pod.StateFolder, args[1], stderr)
 	case len(args) == 1 && args[0] == "--version":

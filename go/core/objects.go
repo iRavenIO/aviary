@@ -326,8 +326,10 @@ func (c *Core) replaces(from querier, key crypt.Key, run string, file intake.Fil
 		return nil, err
 	}
 	names := listed(file.Name)
+	_, checkpoint := file.Checkpoint()
+	over := checkpoint || file.Kind == intake.FileResult && file.Name == intake.ChangesName
 	for _, o := range files {
-		if o.Kind == file.Kind && o.Name == file.Name {
+		if _, is := o.Checkpoint(); o.Kind == file.Kind && o.Name == file.Name || is && over {
 			old = append(old, o)
 		} else {
 			names += listed(o.Name)
@@ -431,7 +433,10 @@ func (c *Core) keeperIs(from intake.Keeper) func(runRow) error {
 func (c *Core) put(ctx context.Context, run string, file intake.File, want string, content io.Reader, note func(intake.File) error, still func(runRow) error) (intake.File, error) {
 	made, err := c.store(run, file, want, content, true, note, still)
 	var sender errSender
+	_, checkpoint := file.Checkpoint()
 	switch {
+	case errors.Is(err, errQuota) && checkpoint:
+		return made.File, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for a checkpoint of this size"}
 	case errors.Is(err, errQuota) && file.Kind != intake.FileUpload:
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -439,6 +444,8 @@ func (c *Core) put(ctx context.Context, run string, file intake.File, want strin
 			c.trouble("the record that a run was cut off was not written", err)
 		}
 		return made.File, errQuota
+	case errors.As(err, &sender) && errors.As(sender.error, new(*intake.Fault)):
+		return made.File, sender.error
 	case errors.As(err, &sender):
 		return made.File, &intake.Fault{Code: intake.CodeMalformed, Message: "the content ended too early"}
 	}
@@ -524,10 +531,43 @@ func (c *Core) PutFile(ctx context.Context, from intake.Keeper, kind, name strin
 	if err := intake.CheckName(name); err != nil {
 		return intake.File{}, err
 	}
-	out, err := c.put(ctx, from.Run, intake.File{Kind: kind, Name: name}, "", content, func(file intake.File) error {
+	file := intake.File{Kind: kind, Name: name}
+	if _, is := file.Checkpoint(); is {
+		room, err := c.roomForCheckpoint(from.Run)
+		if err != nil {
+			return intake.File{}, c.told(from, err)
+		}
+		content = &atMost{from: content, left: room}
+	}
+	out, err := c.put(ctx, from.Run, file, "", content, func(file intake.File) error {
 		return c.noteFile(context.WithoutCancel(ctx), from, file)
 	}, c.keeperIs(from))
 	return out, c.told(from, err)
+}
+
+// roomForCheckpoint is how long the next checkpoint may be. Half of the quota stays for the records and for the result.
+func (c *Core) roomForCheckpoint(run string) (int64, error) {
+	c.space.mu.Lock()
+	defer c.space.mu.Unlock()
+	r, err := c.room(run)
+	if err != nil {
+		return 0, err
+	}
+	return min(intake.MaxCheckpoint, max(0, r.quota/2-r.used-r.coming)), nil
+}
+
+// atMost refuses a content that is longer than left.
+type atMost struct {
+	from io.Reader
+	left int64
+}
+
+func (a *atMost) Read(p []byte) (int, error) {
+	n, err := a.from.Read(p)
+	if a.left -= int64(n); a.left < 0 {
+		return 0, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for a checkpoint of this size"}
+	}
+	return n, err
 }
 
 // OpenFile is part of [intake.Backend].

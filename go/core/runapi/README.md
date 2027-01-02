@@ -60,6 +60,8 @@ A stop of a run that is over is answered with the run. `GET /runs`, `POST /runs`
 
 The keeper sends them with `PutFile` and the kind `result`: `result.json` in the form `Result` of the contract, and the parts
 `patch`, `changes` and `outputs`. `result.json` comes last, since it says that there is a result.
+A checkpoint has the name `checkpoint/` and its time. It is the part `changes` of an ended run that has no other one, and
+the answer says so ([ADR 0023](../../../docs/adr/0023-checkpoints-of-a-cluster-run.md)).
 After the days of the place (`aviary-core --result-days`) they go, and the calls answer `content_expired`.
 
 ## Tests

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,20 +25,20 @@ var podMain func()
 
 // TestMain stands in for the process that moves files.
 func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == FilesCommand {
-		os.Exit(podfiles.Serve(os.Stdin, os.Stdout))
+	if len(os.Args) >= 2 && os.Args[1] == FilesCommand {
+		os.Exit(podfiles.Serve(os.Stdin, os.Stdout, slices.Contains(os.Args[2:], FilesLive)))
 	}
-	if len(os.Args) == 2 && os.Args[1] == "stopped" {
+	if len(os.Args) >= 2 && os.Args[1] == "stopped" {
 		_ = syscall.Kill(os.Getpid(), syscall.SIGSTOP) // as a program can do to it
 	}
-	if len(os.Args) == 2 && os.Args[1] == "cloned" {
+	if len(os.Args) >= 2 && os.Args[1] == "cloned" {
 		var asked bytes.Buffer
 		m, _ := link.ReadMessage(io.TeeReader(os.Stdin, &asked), link.FilesChannel, link.KeeperSide)
 		if _, is := m.(link.Clone); is {
 			_ = link.WriteMessage(os.Stdout, link.Cloned{Commit: strings.Repeat("ab", 32)})
 			os.Exit(0)
 		}
-		os.Exit(podfiles.Serve(io.MultiReader(&asked, os.Stdin), os.Stdout))
+		os.Exit(podfiles.Serve(io.MultiReader(&asked, os.Stdin), os.Stdout, false))
 	}
 	if podMain != nil {
 		podMain()

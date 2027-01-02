@@ -147,6 +147,8 @@ type Part struct {
 	Part   string `json:"part"`
 	Bytes  int64  `json:"bytes"`
 	Digest string `json:"digest"`
+	// Checkpoint is not empty when the machine was lost. The part is then what the run kept at this time.
+	Checkpoint string `json:"checkpoint"`
 }
 
 // Error is an answer that is no success.

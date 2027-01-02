@@ -105,7 +105,7 @@ func TestTheNextKeeperEndsTheRun(t *testing.T) {
 
 func TestTheNextKeeperOfARunThatDidNotStart(t *testing.T) {
 	t.Parallel()
-	for state, want := range map[string]string{intake.RunNew: intake.ItemInterrupt, intake.RunLive: intake.ItemEnd, intake.RunEnded: ""} {
+	for state, want := range map[string]string{intake.RunNew: intake.ItemInterrupt, intake.RunLive: intake.ItemLoss + intake.ItemEnd, intake.RunEnded: ""} {
 		c := &standCore{state: state}
 		tries := 0
 		c.batch = func(intake.Batch) error {
@@ -204,10 +204,14 @@ func TestTheNextKeeperTakesTheFiles(t *testing.T) {
 		change      func(*Config)
 		order, says string
 	}{
-		"the machine waits":     {&guest{hello: link.Hello{Ended: true}, files: files(false)}, nil, "patch changes outputs result.json", lost},
-		"a part is missing":     {&guest{hello: link.Hello{Ended: true}, files: files(true)}, nil, "patch outputs result.json", lost + ". Not collected: changes"},
-		"another machine":       {&guest{files: files(false)}, nil, "result.json", lost + ". Not collected: patch, changes, outputs"},
-		"no machine":            {nil, func(c *Config) { c.TakeOver = 100 * time.Millisecond }, "result.json", lost + ". Not collected: patch, changes, outputs"},
+		"the machine waits": {&guest{hello: link.Hello{Ended: true}, files: files(false)}, nil, "patch changes outputs result.json", lost},
+		"a part is missing": {&guest{hello: link.Hello{Ended: true}, files: files(true)}, nil, "patch outputs result.json", lost + ". Not collected: changes"},
+		"another machine":   {&guest{files: files(false)}, nil, "result.json", lost + ". Not collected: patch, changes, outputs"},
+		"no machine":        {nil, func(c *Config) { c.TakeOver = 100 * time.Millisecond }, "result.json", lost + ". Not collected: patch, changes, outputs"},
+		"there is a checkpoint": {nil, func(c *Config) {
+			c.TakeOver = 100 * time.Millisecond
+			c.Core.(*standCore).files = map[string][]byte{"result/checkpoint/2027-01-02T03:04:05.678Z": {}}
+		}, "result.json", lost + ". Not collected: patch, changes, outputs. The changes of 2027-01-02T03:04:05Z are kept"},
 		"it was collected":      {nil, func(c *Config) { c.Core.(*standCore).files = map[string][]byte{"result/result.json": {}} }, "", lost},
 		"nothing was asked for": {nil, func(c *Config) { c.Request.Results = nil }, "", lost},
 		"a part is too large":   {&guest{hello: link.Hello{Ended: true}, files: files(false)}, func(c *Config) { c.Limits.ResultBytes = 7 }, "patch result.json", lost + ". Not collected: changes, outputs"},
@@ -229,7 +233,7 @@ func TestTheNextKeeperTakesTheFiles(t *testing.T) {
 			if got := strings.Join(at.order, " "); got != c.order {
 				t.Errorf("the files %q", got)
 			}
-			if len(at.items) != 1 || at.items[0].End.Summary != c.says || at.items[0].End.State != "interrupted" {
+			if len(at.items) != 2 || at.items[0].Loss == nil || at.items[0].Loss.What != "batch" || at.items[1].End.Summary != c.says || at.items[1].End.State != "interrupted" {
 				t.Errorf("%+v", at.items)
 			}
 			if b := at.files["result/result.json"]; len(b) > 0 {

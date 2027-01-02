@@ -169,7 +169,7 @@ func runFile(t *testing.T, at runPlace, settings map[string]any, argv []string, 
 		},
 		"core":    map[string]string{"address": at.core.address, "fingerprint": at.core.fingerprint},
 		"blocked": []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, "folder": at.log,
-		"log_bytes": 64 << 20, "output_bytes": 1 << 20, "volume_bytes": int64(8) << 30, "most_minutes": 60,
+		"log_bytes": 64 << 20, "output_bytes": 1 << 20, "volume_bytes": int64(8) << 30, "most_minutes": 60, "checkpoint_seconds": 2,
 	})
 }
 
@@ -460,6 +460,9 @@ func TestTheKeeperIsKilled(t *testing.T) {
 		if r.Attrs["marker"] == "end" {
 			ends++
 		}
+	}
+	if lost := all[len(all)-2]; lost.Kind != "loss" || lost.Attrs["what"] != "batch" || lost.Attrs["fromTs"].(float64) < 1e15 {
+		t.Errorf("the log does not say what may be lost: %+v", lost)
 	}
 	if last := all[len(all)-1]; ends != 1 || last.Attrs["state"] != "interrupted" || last.Summary != "Run ended: its keeper was lost" {
 		t.Errorf("%d ends, and the log ends with %+v", ends, last)
