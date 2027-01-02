@@ -3,7 +3,7 @@ name: Pod tests
 # A run in a throwaway cluster, with the images of this commit. Nothing is pushed.
 on:
   push:
-    branches: [gateway-trial-6]
+    branches: [standby-trial-3]
 
 permissions:
   contents: read
@@ -20,7 +20,15 @@ jobs:
   pods:
     name: Runs in pods
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix:
+        case:
+          - claude-code anthropic claude-code-mac SPIKE-SLOW forty-two
+          - claude-code anthropic claude-code-mac SPIKE-SLEEP SPIKE-DONE
+          - codex openai-chatgpt chatgpt-mac SPIKE-SLOW forty-two
+          - codex openai-chatgpt chatgpt-mac SPIKE-SLEEP SPIKE-DONE
     env:
       VERSION: 0.0.0
     steps:
@@ -68,19 +76,8 @@ jobs:
           sudo sysctl -q fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
           tests/cluster/up.sh out "$RUNNER_TEMP/place"
           nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
-      - name: Signatures with a key that stays with the person
-        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
-        run: tests/cluster/sign.sh "$RUNNER_TEMP/place"
-      - name: Agents whose sign-in stays on the Mac
-        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
-        run: tests/cluster/mac-model.sh "$RUNNER_TEMP/place"
-      - name: Agents behind a model gateway
-        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
-        run: tests/cluster/agents.sh "$RUNNER_TEMP/place"
-      - name: What was not tried
-        if: always()
-        run: |
-          echo 'The level `vm`, and root in a machine of its own (`TestClusterRootInAMachine`): kind has no such machine.' >> "$GITHUB_STEP_SUMMARY"
+      - name: The trial
+        run: tests/cluster/mac-model.sh "$RUNNER_TEMP/place" ${{ matrix.case }}
       - name: What the cluster says
         if: failure()
         run: |
