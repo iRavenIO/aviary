@@ -233,6 +233,7 @@ public final class RemoteConnection: Sendable {
 
     private static let streamed: Set<String> = [
         "event", "waiting", "attached", "output", "gap", "accepted", "unsure",
+        "line", "folder", "ask-host", "ask-sign", "ask-agent", "ask-sign-in", "question-over", "model-call",
     ]
 
     private func take(_ message: Data) -> Bool {
