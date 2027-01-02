@@ -1,7 +1,8 @@
 # chart
 
 The Helm chart that installs Aviary on a Kubernetes cluster, for the administrator of that cluster. The cluster edition is a
-preview: it was tried on one test cluster with small programs, and its images are not published.
+preview: it was tried on one test cluster with small programs. The chart of a release, `aviary-chart-N.N.N.tgz`, names its images by
+digest in `ghcr.io/iravenio`. In this folder the names are empty.
 
 ## What it installs
 

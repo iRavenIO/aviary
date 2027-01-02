@@ -1,4 +1,5 @@
 """Tests of prepare.py and of the build files. Nothing is built. Run: python3 -I images/test_build.py"""
+import importlib
 import json
 import os
 import re
@@ -12,6 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import check  # noqa: E402
 import prepare  # noqa: E402
+
+chart_values = importlib.import_module("chart-values")
 
 ROOT = prepare.ROOT
 
@@ -74,15 +77,16 @@ class BaseTests(unittest.TestCase):
                            "node.env": ("sh", "# shellcheck disable=SC2034\n" + files["node.env"]),
                            "download.sh": ("bash", files["download.sh"])})
 
-    def test_amd64_has_no_pins_yet(self):
-        # When pins-amd64.json exists, this becomes a test of the amd64 context.
-        if not os.path.exists(os.path.join(ROOT, prepare.PINS["amd64"])):
-            with self.assertRaisesRegex(prepare.Refused, "does not exist"):
-                prepare.prepare("amd64")
+    def test_both_processors_get_the_same_versions(self):
+        arm, amd = (prepare.prepare(arch) for arch in ("arm64", "amd64"))
+        self.assertEqual(arm.keys(), amd.keys())
+        self.assertEqual(arm["packages.txt"], amd["packages.txt"])
+        self.assertEqual(arm["node.env"].splitlines()[0], amd["node.env"].splitlines()[0])
 
     def test_refuses_a_download_for_the_other_processor(self):
         with tempfile.TemporaryDirectory() as folder:
             copy_of_sources(folder)
+            os.makedirs(os.path.join(folder, "images"))
             shutil.copy(os.path.join(folder, prepare.PINS["arm64"]), os.path.join(folder, prepare.PINS["amd64"]))
             with self.assertRaisesRegex(prepare.Refused, "not a download for amd64"):
                 prepare.prepare("amd64", folder)
@@ -117,6 +121,29 @@ class AgentsTests(unittest.TestCase):
         for row in rows:
             self.assertRegex(row[3], "^[0-9a-f]{64}$")
 
+    def test_an_image_for_everybody_holds_only_what_has_a_licence_here(self):
+        linux = [d for d in definitions() if "linux" in d["guests"]]
+        open_ones = [d for d in linux if prepare.licenses(ROOT, d["id"])]
+        closed = [d for d in linux if d not in open_ones]
+        self.assertTrue(open_ones and closed)
+        for arch in ("arm64", "amd64"):
+            files = prepare.prepare(arch, layer="agents", public=True)
+            commands = {line.split("\t")[0] for line in files["agents.tsv"].splitlines()}
+            self.assertEqual(files["agents.label"].split(","), [d["command"] for d in open_ones])
+            self.assertEqual(commands, {d["command"] for d in open_ones})
+            for definition in closed:
+                self.assertNotIn(definition["install"]["verify"], files["verify.sh"])
+            for definition in open_ones:
+                self.assertTrue(files[f"licenses/{definition['id']}/LICENSE"].strip())
+
+    def test_a_folder_without_a_licence_opens_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            copy_of_sources(folder)
+            for definition in definitions():
+                os.makedirs(os.path.join(folder, prepare.LICENSES, definition["id"]))
+            with self.assertRaisesRegex(prepare.Refused, "no definition"):
+                prepare.prepare("arm64", folder, "agents", public=True)
+
     def test_refuses_another_version_than_the_definition_asks(self):
         with tempfile.TemporaryDirectory() as folder:
             copy_of_sources(folder)
@@ -144,6 +171,27 @@ class AgentsTests(unittest.TestCase):
         files = prepare.prepare("arm64", layer="agents")
         shell_check(self, {"install-agents.sh": ("bash", source("install-agents.sh")),
                            "verify.sh": ("sh", files["verify.sh"])})
+
+
+class ChartValuesTests(unittest.TestCase):
+    DIGESTS = {name: "sha256:" + str(i) * 64 for i, name in enumerate(chart_values.IMAGES)}
+
+    def fill(self, text=None, registry="ghcr.io/example", digests=None, agents="one,two"):
+        text = text or source(os.path.join(ROOT, "chart/values.yaml"))
+        return chart_values.fill(text, registry, self.DIGESTS if digests is None else digests, agents)
+
+    def test_each_image_stands_in_the_values_by_its_digest(self):
+        text = self.fill()
+        for name, digest in self.DIGESTS.items():
+            self.assertEqual(text.count(f"ghcr.io/example/aviary-{name}@{digest}"), 1, name)
+        self.assertRegex(text, r'(?m)^image: "ghcr.io/example/aviary-system@')
+        self.assertRegex(text, r'(?m)^keeperImage: "ghcr.io/example/aviary-keeper@')
+
+    def test_refuses_what_is_no_digest_no_registry_or_set_already(self):
+        for wrong in ({"registry": "ghcr.io"}, {"registry": "ghcr.io/a\nb: c"}, {"agents": "a]"},
+                      {"digests": dict(self.DIGESTS, base="latest")}, {"digests": {}}, {"text": self.fill()}):
+            with self.assertRaises(ValueError):
+                self.fill(**wrong)
 
 
 DOCKERFILES = ("base.Dockerfile", "services.Dockerfile")

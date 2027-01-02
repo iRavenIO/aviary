@@ -63,7 +63,11 @@ The workflow [`release`](../.github/workflows/release.yml) then
 1. refuses a tag that is not on `main`, or that `project.yml` and the changelog do not name;
 2. runs the complete test, unless this commit already passed it on `main`;
 3. builds, signs, notarises and staples the disk image, and checks it;
-4. attests where it was built, and publishes the release.
+4. builds the container images for a cluster, pushes them to `ghcr.io/iravenio`, and packs the chart that names them by digest;
+5. attests where all of it was built, and publishes the release.
+
+**Once, after the first push of an image:** GitHub keeps a new package private. An owner of the organisation opens each of the four
+(`aviary-system`, `aviary-keeper`, `aviary-base`, `aviary-agents`) under Packages, Package settings, Change visibility.
 
 A published release is never changed. A fault in it is repaired with the next version.
 
