@@ -88,6 +88,23 @@ func TestWhatCountsAsACallToAModel(t *testing.T) {
 	}
 }
 
+// The built-in rule checks a count of tokens as well, and it is still no call to a model.
+func TestACheckedCountOfTokensDoesNotCount(t *testing.T) {
+	const path = "/v1/messages/count_tokens"
+	start := allowlist(schemaRule("c", "api.anthropic.com", "anthropic-count-tokens", "POST", path))
+	start.MaxModelCalls = 1
+	h := newHarness(t, start)
+	body := []byte(`{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}]}`)
+	for range 2 {
+		if r, _, _ := h.call("api.anthropic.com", post("api.anthropic.com", path, "", body)); r.StatusCode != 200 {
+			t.Errorf("answered %d", r.StatusCode)
+		}
+	}
+	if got := h.srv.calls.used.Load(); got != 0 {
+		t.Errorf("%d calls counted", got)
+	}
+}
+
 func TestCallsAtTheSameTimeCountOnce(t *testing.T) {
 	var c modelCalls
 	c.limit.Store(50)

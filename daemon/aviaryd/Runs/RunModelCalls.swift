@@ -12,7 +12,7 @@ enum RunModelCalls {
 
     /// The hosts on which the gateway knows a call to a model by its address. They are
     /// `modelPaths` of `av-proxy`.
-    static let hosts = ["api.anthropic.com", "api.openai.com", "chatgpt.com"]
+    static let hosts = ModelSchemas.fixedSlots.flatMap(\.hosts).sorted()
 
     /// The limit under a policy with a highest value, when no file sets one: that value.
     static func policyCalls(_ policy: PolicyDocument?) throws(AviaryError) -> Int? {
