@@ -50,7 +50,7 @@ The file brings its own keys along. So a good answer means nothing until you hav
 with the ones of the sender (` + "`aviary log keys`" + `), or have named them with --key.
 
 The last line has the result. The exit status is 0 when the file passes, 65 when it says that the run
-was deleted and nothing proves that, 70 when it does not pass, and 64 for a wrong command line.
+was deleted, or that its first records are gone, and nothing proves that, 70 when it does not pass, and 64 for a wrong command line.
 `
 
 // print writes text whose lines hold no control characters: everything from the file goes through
@@ -178,6 +178,9 @@ func report(out *printer, export *record.Export, verdict record.Verdict) {
 		word = "record"
 	}
 	out.line("  %d %s, sealed through %s", verdict.Records, word, through)
+	if verdict.From > 1 {
+		out.line("  note: this is not the whole run. It was checked from record %d on, where the file says that it begins", verdict.From)
+	}
 	list(out, verdict.Faults, "fault: ", "kinds", func(f record.Fault) string { return describe(f) })
 	list(out, verdict.Warnings, "warning: ", "kinds", func(f record.Fault) string { return describe(f) })
 	list(out, slices.Sorted(maps.Keys(verdict.Losses)), "loss: ", "kinds", func(what string) string {
@@ -278,6 +281,12 @@ func answer(verdict record.Verdict, keys keyAnswer, allShown bool) (int, string)
 		return status, "deleted, not proven (" + strings.TrimPrefix(words, "ok, ") + ")"
 	case verdict.Deleted:
 		return status, "deleted, its records are gone (" + words + ")"
+	case verdict.From > 1:
+		// Only the file says where it begins, so somebody can have cut a good one there.
+		if status == exitPassed {
+			status = exitUnproven
+		}
+		return status, fmt.Sprintf("only from record %d on (%s)", verdict.From, strings.TrimPrefix(words, "ok, "))
 	}
 	return status, words
 }

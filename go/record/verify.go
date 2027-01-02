@@ -29,6 +29,8 @@ type Log struct {
 	Policy SealPolicy
 	// LiveAt is the time of the check for a run that is live now, or 0. See [Options].
 	LiveAt int64
+	// Begin is for a run whose first records are gone, and nil for a whole one. Without it such a run has faults.
+	Begin *Beginning
 	// verify is nil but in a test.
 	verify verifier
 }
@@ -40,6 +42,9 @@ type Verdict struct {
 	// Warnings are no faults: the tail of a live run, and a deletion that no seal proves.
 	Warnings Faults
 	Records  int
+	// From is the seq from which the records were checked. Above 1 the run is not whole: its first records are gone, and
+	// nobody can say any more what was in them. Show it beside Passed.
+	From int64
 	// SignedBy has the ids of the keys that signed a valid seal. A key that only stands in a file is not
 	// among them.
 	SignedBy map[string]bool
@@ -99,7 +104,7 @@ func (l Log) Verify() Verdict {
 	if verify == nil {
 		verify = PublicKey.verify
 	}
-	v.verdict.SignedBy = map[string]bool{}
+	v.verdict.SignedBy, v.verdict.From = map[string]bool{}, l.Begin.from()
 	seals := make([]checkedSeal, len(l.Seals))
 	for i, signed := range l.Seals {
 		var signers []string
@@ -157,7 +162,7 @@ func (v *verification) fault(kind FaultKind, place Place, detail string) {
 
 func (v *verification) readRecords(seals []checkedSeal) {
 	options := Options{RunID: v.log.RunID, Schema: v.log.Schema, DeviceID: v.log.DeviceID,
-		Database: v.log.Database, LiveAt: v.log.LiveAt}
+		Database: v.log.Database, LiveAt: v.log.LiveAt, Begin: v.log.Begin}
 	for _, seal := range seals {
 		if !seal.failed && !seal.install {
 			options.Heads = append(options.Heads, seal.Seq)
@@ -220,6 +225,8 @@ func (v *verification) runSeal(seal checkedSeal) {
 	case v.foreign(seal.Seal):
 		v.fault(FaultSeal, AtSeq(seal.Seq), "a seal is of another device")
 		return
+	case !v.verdict.Deleted && v.gone(seal.Seq, seal.Head.String()):
+		return
 	case !v.verdict.Deleted && !v.at(seal.Seq, seal.Head.String()):
 		// A deleted run keeps its seals: step 7 holds them against the tombstone.
 		v.fault(FaultSeal, AtSeq(seal.Seq), "the seal's head is not the record at its seq")
@@ -231,6 +238,13 @@ func (v *verification) runSeal(seal checkedSeal) {
 	v.heads = append(v.heads, seal.Seal)
 }
 
+// gone is true for a head before the beginning, whose record is not there to be hashed. Of the last one of them the hash
+// is known, and a head that differs from it is not passed over.
+func (v *verification) gone(seq int64, head string) bool {
+	before := v.verdict.From - 1
+	return seq < before || (before > 0 && seq == before && head == v.log.Begin.PrevHash.String())
+}
+
 // at is true when the record at seq has this hash.
 func (v *verification) at(seq int64, head string) bool {
 	hash, ok := v.chain.Heads[seq]
@@ -239,7 +253,7 @@ func (v *verification) at(seq int64, head string) bool {
 
 // tail is the end of step 4: records after the last valid seal.
 func (v *verification) tail() {
-	through := int64(0)
+	through := v.verdict.From - 1
 	if v.verdict.SealedThrough != nil {
 		through = *v.verdict.SealedThrough
 	}
@@ -277,7 +291,7 @@ func (v *verification) ownHeads() {
 			} else {
 				tombstone = &claim
 			}
-			if v.chain.Records > 0 && !v.at(claim.seq, claim.head) {
+			if v.chain.Records > 0 && !v.gone(claim.seq, claim.head) && !v.at(claim.seq, claim.head) {
 				v.fault(FaultChainHead, AtSeq(claim.seq), "the "+entry.Kind+" entry's head is not the event at its headSeq: the event was changed or removed")
 			}
 		case claimNone, claimHalf:
@@ -305,7 +319,7 @@ func (v *verification) eventCount() {
 		return
 	}
 	for _, i := range v.install.about(v.log.RunID, entryRunHead) {
-		if events := v.install.bodies[i].events; events != nil && int64(v.chain.Records) < *events {
+		if events := v.install.bodies[i].events; events != nil && v.verdict.From-1+int64(v.chain.Records) < *events {
 			v.fault(FaultSeq, AtSeq(v.chain.Last), "fewer records than the run-head counts: records were removed after the end")
 		}
 	}
