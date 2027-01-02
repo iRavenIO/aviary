@@ -31,6 +31,7 @@ func dial(t *testing.T, c *Core, from intake.Keeper) *intake.Client {
 
 func TestTheKeysOfARunAreSignedForItsKeeper(t *testing.T) {
 	p := newPlace(t)
+	p.now.Store(time.Now().UnixMicro()) // the other side of the wire has the clock of the machine
 	origin := Origin{Creator: "alice", Created: time.Unix(1, 0), Request: runkey.DigestOfRequest([]byte(`{"program":{}}`))}
 	p.options.Origin = func(context.Context, string) (Origin, error) { return origin, nil }
 	c := p.open()
