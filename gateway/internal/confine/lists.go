@@ -157,6 +157,8 @@ var proxyRules = []Rule{
 }
 
 var injectorRules = []Rule{
+	streamPair,
+	{Call: "sendmsg", Why: "hands a call to the model to av-line with its descriptor"},
 	{Call: "recvmsg", Why: "takes a stream from av-proxy with its descriptor"},
 	{Call: "socket", Any: []Args{
 		{eq(0, afInet), {Arg: 1, Mask: sockKind, Want: sockStream}},
@@ -176,7 +178,7 @@ var injectorRules = []Rule{
 
 // lineRules let it take a stream and no more: it makes no socket, and opens no file.
 var lineRules = []Rule{
-	{Call: "recvmsg", Why: "takes a stream from the keeper with its descriptor"},
+	{Call: "recvmsg", Why: "takes a stream from the keeper or av-injector with its descriptor"},
 }
 
 // Rules returns the list of h, or nil for a helper that has none.

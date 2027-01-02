@@ -82,6 +82,9 @@ func (o *Options) check(fs *flag.FlagSet, self int) error {
 	seen := map[uint64]string{uint64(self): "this helper"}
 	for _, p := range pairsock.Peers(o.self) {
 		uid := *o.uids[p]
+		if uid == 0 && o.optional(p) {
+			continue
+		}
 		if uid == 0 || uid >= math.MaxUint32 {
 			return fmt.Errorf("--%s must name a user other than root", uidFlag(p))
 		}
@@ -91,6 +94,11 @@ func (o *Options) check(fs *flag.FlagSet, self int) error {
 		seen[uid] = string(p)
 	}
 	return nil
+}
+
+// optional says whether a run can have no such part. Only some runs have a line to a Mac.
+func (o *Options) optional(p pairsock.Party) bool {
+	return o.self == pairsock.Injector && p == pairsock.Line
 }
 
 // Start opens the helper's named sockets and then closes the helper in.
@@ -110,6 +118,9 @@ func (o *Options) start(ctx context.Context, supported func() error, apply func(
 		o.self: uint32(os.Geteuid()),
 	}}
 	for p, uid := range o.uids {
+		if *uid == 0 && o.optional(p) {
+			continue
+		}
 		cfg.UIDs[p] = uint32(*uid)
 	}
 	wait, cancel := context.WithTimeout(ctx, openWait)

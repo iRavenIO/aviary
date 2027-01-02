@@ -531,13 +531,15 @@ func checkSecret(f string, s Secret) error {
 }
 
 // GivenCredential is a slot whose value is not in the frame: av-injector
-// reads it from a file of its own pod. It is a slot of kind header. A Mac
-// never sends one.
+// reads it from a file of its own pod, or nobody here has it: with OnMac the
+// call goes over the line to the Mac of the person, which adds the value (docs/adr/0025).
+// It is a slot of kind header. A Mac never sends one.
 type GivenCredential struct {
 	Slot        string `json:"slot"`
 	Header      string `json:"header"`
 	Prefix      string `json:"prefix,omitempty"`
 	Placeholder string `json:"placeholder"`
+	OnMac       bool   `json:"onMac,omitempty"`
 }
 
 // InjectorConfig is the first control message of av-injector.

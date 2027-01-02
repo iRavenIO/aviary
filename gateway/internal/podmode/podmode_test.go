@@ -72,8 +72,10 @@ func both(t *testing.T) *Options {
 	}
 	o, _ := parsed(t, "--pair-dir="+dir)
 	// One user here; check, which refuses that, is tested above.
-	for _, uid := range o.uids {
-		*uid = uint64(os.Geteuid())
+	for p, uid := range o.uids {
+		if p != pairsock.Line { // most runs have none
+			*uid = uint64(os.Geteuid())
+		}
 	}
 	return o
 }

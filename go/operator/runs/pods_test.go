@@ -225,12 +225,15 @@ func TestTheKeeperOfALine(t *testing.T) {
 	for _, c := range p.Spec.Containers {
 		users[*c.SecurityContext.RunAsUser] = true
 		for _, m := range c.VolumeMounts {
-			if (m.Name == "keeper-line") != (strings.HasSuffix(m.MountPath, "/keeper-line")) || m.Name == "keeper-line" && c.Name != "keeper" && c.Name != "line" {
-				t.Errorf("%s has the folder of the line", c.Name)
+			for _, other := range []string{"keeper", "injector"} {
+				pair := other + "-line"
+				if (m.Name == pair) != strings.HasSuffix(m.MountPath, "/"+pair) || m.Name == pair && c.Name != other && c.Name != "line" {
+					t.Errorf("%s has the folder %s", c.Name, pair)
+				}
 			}
 		}
 	}
-	if len(p.Spec.Containers) != before+1 || len(users) != before+1 || line.Image != keeperI || len(line.VolumeMounts) != 1 || len(line.Env) != 0 ||
+	if len(p.Spec.Containers) != before+1 || len(users) != before+1 || line.Image != keeperI || len(line.VolumeMounts) != 2 || len(line.Env) != 0 ||
 		!*line.SecurityContext.ReadOnlyRootFilesystem || len(line.SecurityContext.Capabilities.Add) != 0 {
 		t.Errorf("%+v", line)
 	}

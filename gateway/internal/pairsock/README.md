@@ -19,6 +19,7 @@ descriptors from each other, so each pair of parts that may talk has a folder of
 | `netstack-proxy` | proxy | netstack | `streams` |
 | `keeper-line` | keeper | line | `control`, `records`, `streams` |
 | `proxy-injector` | injector | proxy | `streams` |
+| `injector-line` | injector | line | `streams`, only in a run with a line |
 
 ## How to use it
 

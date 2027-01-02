@@ -10,6 +10,7 @@
 //	<base>/keeper-injector/sock/{control,records}
 //	<base>/netstack-proxy/sock/streams
 //	<base>/proxy-injector/sock/streams
+//	<base>/injector-line/sock/streams
 //
 // Of a pair, the part further from the program listens. It makes the folder
 // "sock" with its own user as the owner, and opens it to the other part only
@@ -98,6 +99,7 @@ var pairs = []pair{
 	{"keeper-line", Keeper, Line, []socket{{name: Control}, {name: Records}, {name: Streams}}},
 	{"netstack-proxy", Proxy, Netstack, []socket{{name: Streams}}},
 	{"proxy-injector", Injector, Proxy, []socket{{name: Streams}}},
+	{"injector-line", Injector, Line, []socket{{name: Streams}}},
 }
 
 func (p pair) other(self Party) Party {
@@ -133,7 +135,7 @@ func Peers(self Party) []Party {
 type Config struct {
 	Base string
 	Self Party
-	// UIDs holds the user of Self and of every part in Peers(Self). Line may be missing at the keeper.
+	// UIDs holds the user of Self and of every part in Peers(Self). Line may be missing at the keeper and at the injector.
 	UIDs map[Party]uint32
 }
 
@@ -169,7 +171,7 @@ func (s *Set) Close() {
 // nothing from any connection.
 func Open(ctx context.Context, cfg Config) (_ *Set, err error) {
 	var without []Party
-	if _, there := cfg.UIDs[Line]; !there && cfg.Self == Keeper {
+	if _, there := cfg.UIDs[Line]; !there && (cfg.Self == Keeper || cfg.Self == Injector) {
 		without = append(without, Line)
 	}
 	own := pairsOf(cfg.Self, without...)

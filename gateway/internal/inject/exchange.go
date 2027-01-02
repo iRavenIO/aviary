@@ -48,6 +48,8 @@ type exchange struct {
 	carried []realPair
 	// sentBody is a body the browser swap made; it is cleared once sent.
 	sentBody []byte
+	// onMac: the Mac of the person makes this request.
+	onMac bool
 }
 
 // serve handles one stream from av-proxy. The caller closes c.
@@ -135,6 +137,7 @@ func (s *Server) serve(c net.Conn) {
 		return
 	}
 	if v.swap != nil {
+		ex.onMac = v.swap.slot.onMac
 		if len(v.swap.slot.hosts) > 0 {
 			s.keyUsed(v.swap.slot.name, req.Host)
 		}
@@ -144,6 +147,8 @@ func (s *Server) serve(c net.Conn) {
 		hdr := make(httpcanon.Header, 0, len(req.Header)+1)
 		for i, f := range req.Header {
 			switch {
+			case i == v.swap.index && v.swap.slot.onMac:
+				continue // the Mac puts the whole field there
 			case i == v.swap.index:
 				f.Value = v.swap.value
 			case f.Name == "accept-encoding":
@@ -395,6 +400,15 @@ func (ex *exchange) ended(err error) {
 // HandshakeTimeout.
 func (ex *exchange) dial(req *httpcanon.Request) (net.Conn, string, int) {
 	s := ex.s
+	if ex.onMac {
+		// The Mac dials the host. It checks the request again, and waits for no name from here.
+		c, err := s.cfg.Line()
+		if err != nil {
+			s.log.Info("no line for a call to the model", "host", req.Host, "reason", err.Error())
+			return nil, ReasonNoLine, http.StatusBadGateway
+		}
+		return c, "", 0
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.dialTimeout)
 	defer cancel()
 	if policy.IsLoopbackName(req.Host) {
