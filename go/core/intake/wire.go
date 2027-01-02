@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -132,6 +133,31 @@ const (
 	// FileResult is what came out of the run. A keeper writes it.
 	FileResult = "result"
 )
+
+// A checkpoint is a [FileResult] that a keeper sends while the program runs: the changes until then, in the form of the
+// part `changes`. Its name is checkpointPrefix and the time. A run has one at most: the next takes its place, and so does
+// the part `changes` at the end. It never cuts a run off.
+const (
+	checkpointPrefix = "checkpoint/"
+	checkpointForm   = "2006-01-02T15:04:05.000Z"
+	// ChangesName is the name of the part `changes` of the result.
+	ChangesName = "changes"
+	// MaxCheckpoint is the most bytes that a checkpoint has.
+	MaxCheckpoint = 256 << 20
+)
+
+// CheckpointName is the name of the checkpoint of this time.
+func CheckpointName(at time.Time) string { return checkpointPrefix + at.UTC().Format(checkpointForm) }
+
+// Checkpoint gives the time of a checkpoint. ok is false for every other file.
+func (f File) Checkpoint() (at time.Time, ok bool) {
+	said, is := strings.CutPrefix(f.Name, checkpointPrefix)
+	if f.Kind != FileResult || !is {
+		return at, false
+	}
+	at, err := time.Parse(checkpointForm, said)
+	return at, err == nil && f.Name == CheckpointName(at)
+}
 
 // File is one file of a run in the core's store.
 type File struct {

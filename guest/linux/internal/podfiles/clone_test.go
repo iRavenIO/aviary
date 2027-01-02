@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		// Git then takes every folder for one of another user, as the volume of a pod is.
 		gitEnv = append(gitEnv, "GIT_TEST_ASSUME_DIFFERENT_OWNER=1")
-		os.Exit(serve(os.Stdin, os.Stdout, os.Args[2:]))
+		os.Exit(serve(os.Stdin, os.Stdout, os.Args[2:], false))
 	}
 	os.Exit(m.Run())
 }

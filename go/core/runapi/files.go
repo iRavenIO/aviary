@@ -73,10 +73,18 @@ func (c *call) results() (map[string]intake.File, error) {
 		return nil, err
 	}
 	out := map[string]intake.File{}
+	var last intake.File
 	for _, file := range files {
-		if file.Kind == intake.FileResult {
+		if _, is := file.Checkpoint(); is {
+			last = file
+		} else if file.Kind == intake.FileResult {
 			out[file.Name] = file
 		}
+	}
+	// When the changes did not come at the end, those of the last checkpoint are what is left of them.
+	if _, there := out[intake.ChangesName]; !there && last.Name != "" && c.known.Row.State != "" {
+		out[intake.ChangesName] = last
+		return out, nil
 	}
 	if _, there := out[resultFile]; !there {
 		return nil, none
@@ -89,17 +97,20 @@ func (c *call) getResult() error {
 	if err != nil {
 		return err
 	}
-	_, content, err := c.Core.Open(c.r.Context(), c.run, intake.FileResult, resultFile)
-	if err != nil {
-		return err
-	}
-	text, err := io.ReadAll(io.LimitReader(content, maxResult))
-	if err = errors.Join(err, content.Close()); err != nil {
-		return err
-	}
-	out, err := resultOf(text)
-	if err != nil {
-		return err
+	at, checkpoint := files[intake.ChangesName].Checkpoint()
+	out := run.Result{CollectedAt: run.Time{Time: at}}
+	if _, there := files[resultFile]; there {
+		_, content, err := c.Core.Open(c.r.Context(), c.run, intake.FileResult, resultFile)
+		if err != nil {
+			return err
+		}
+		text, err := io.ReadAll(io.LimitReader(content, maxResult))
+		if err = errors.Join(err, content.Close()); err != nil {
+			return err
+		}
+		if out, err = resultOf(text); err != nil {
+			return err
+		}
 	}
 	// The core says itself what it knows: which run, whether it is over, and which bytes it has.
 	out.RunID, out.FromMachine, out.Complete = c.run, true, out.Complete && c.known.Row.State != ""
@@ -111,7 +122,9 @@ func (c *call) getResult() error {
 			continue
 		}
 		part := run.ResultPart{Part: name, Bytes: file.Size, Digest: "sha384:" + file.SHA384}
-		if i := slices.IndexFunc(said, func(p run.ResultPart) bool { return p.Part == name }); i >= 0 {
+		if name == run.PartChanges && checkpoint {
+			part.Checkpoint, out.Complete = &run.Time{Time: at}, false
+		} else if i := slices.IndexFunc(said, func(p run.ResultPart) bool { return p.Part == name }); i >= 0 {
 			part.Changed, part.Deleted = said[i].Changed, said[i].Deleted
 		}
 		out.Parts = append(out.Parts, part)
@@ -148,10 +161,15 @@ func (c *call) getResultPart() error {
 	if !slices.Contains(partNames, run.PartName(name)) {
 		return refuse(run.NotFound, "A result has no such part.", nil)
 	}
-	if _, err := c.results(); err != nil {
+	files, err := c.results()
+	if err != nil {
 		return err
 	}
-	file, content, err := c.Core.Open(c.r.Context(), c.run, intake.FileResult, name)
+	stored := name
+	if file, there := files[name]; there {
+		stored = file.Name
+	}
+	file, content, err := c.Core.Open(c.r.Context(), c.run, intake.FileResult, stored)
 	form := "application/gzip"
 	if name == string(run.PartPatch) {
 		form = "application/octet-stream"

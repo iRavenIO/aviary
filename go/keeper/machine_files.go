@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iRavenIO/aviary/go/core/intake"
 	"github.com/iRavenIO/aviary/go/files/archive"
 	"github.com/iRavenIO/aviary/go/keeper/files"
 	"github.com/iRavenIO/aviary/go/link"
@@ -207,7 +208,7 @@ func (f *machineFiles) Collect(ctx context.Context, want run.ResultRequest, put 
 		part(run.PartPatch, func(ctx context.Context, w io.Writer) error {
 			return files.Patch(ctx, f.link, f.id(), f.limits.ResultBytes, w)
 		})
-		part(run.PartChanges, func(ctx context.Context, w io.Writer) error { return f.changes(ctx, w, unread) })
+		part(run.PartChanges, func(ctx context.Context, w io.Writer) error { return f.changes(ctx, f.limits.ResultBytes, w, unread) })
 	}
 	if len(want.Outputs) > 0 {
 		missing := error(nil)
@@ -218,6 +219,16 @@ func (f *machineFiles) Collect(ctx context.Context, want run.ResultRequest, put 
 		all = errors.Join(all, missing)
 	}
 	return leftOut(left), all
+}
+
+// checkpoint streams the changes until now to put, in the form of the part `changes`. What the machine could not take is
+// told at the end of the run and not here.
+func (f *machineFiles) checkpoint(ctx context.Context, put func(run.PartName, io.Reader) error) error {
+	ctx, cancel := context.WithTimeout(ctx, f.limits.Collect)
+	defer cancel()
+	return f.part(ctx, run.PartChanges, func(ctx context.Context, w io.Writer) error {
+		return f.changes(ctx, min(f.limits.ResultBytes, intake.MaxCheckpoint), w, func(string) {})
+	}, put)
 }
 
 // leftOut is the record of what a result does not hold: how many, and the first names. No name, no record.
@@ -309,10 +320,10 @@ func (p *packer) others(rest *[]link.Entry, as func(link.Entry) string) error {
 }
 
 // changes writes the paths that are gone in deleted.json, and the changed files under files/.
-func (f *machineFiles) changes(ctx context.Context, w io.Writer, unread func(path string)) error {
+func (f *machineFiles) changes(ctx context.Context, most int64, w io.Writer, unread func(path string)) error {
 	a := archive.NewWriter(w)
 	p := packer{to: a}
-	err := files.Changes(ctx, f.link, f.id(), f.limits.ResultBytes, p.take(func(e link.Entry) string { return "files/" + e.Path }, func(t *link.Tree) error {
+	err := files.Changes(ctx, f.link, f.id(), most, p.take(func(e link.Entry) string { return "files/" + e.Path }, func(t *link.Tree) error {
 		for _, n := range t.Notes {
 			unread(n.Path)
 		}

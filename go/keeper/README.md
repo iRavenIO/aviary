@@ -18,6 +18,7 @@ other:
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |
 | `guards.go` | The exceptions of the cluster, what stays closed for all of them, and the rule about a shared node |
 | `guest.go` | The machine: which message and which stream may come in which state |
+| `checkpoint.go` | The changes of a run go to the core while its program works ([ADR 0023](../../docs/adr/0023-checkpoints-of-a-cluster-run.md)) |
 | `machine_files.go` | `machineFiles`: an upload, a clone, the base and the parts of the result, for one machine |
 | `output.go` | The output of the program, kept up to a limit |
 | `helpers.go` | Start and end of the helpers, their records, and the valve that packets pass |
@@ -102,6 +103,7 @@ The pods are in [`deploy/pod`](../../deploy/pod/README.md).
 - **Every request about files has a new id and a limit of time:** `Limits.Start` for the inputs, for a clone at most 30
   minutes, `Limits.Collect` for the result. A machine that says nothing does not hold the run.
 - **A clone brings the commit that was asked for, or the run fails.** Another one ends the link.
+- **A checkpoint stops nothing.** It ends before the result is taken, and one that fails is a line in the log.
 - **A part of the result counts only when all of it was checked.** It is written once, while it comes; a part that breaks
   off is thrown away. A part that fails takes no other with it. An
   output that is not there is named as missing by its reason, not by its path.

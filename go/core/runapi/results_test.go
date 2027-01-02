@@ -2,10 +2,12 @@ package runapi
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/iRavenIO/aviary/go/core/intake"
 	"github.com/iRavenIO/aviary/go/run"
 )
 
@@ -65,5 +67,48 @@ func TestTheRightToDeleteRemovesResultsToo(t *testing.T) {
 	s.client(nobody).wants("forbidden", "POST", "/runs/"+runD+"/result/remove", "{}")
 	if status, text, _ := s.client(remove(runD)).call("POST", "/runs/"+runD+"/result/remove", "{}"); status != 200 || !strings.Contains(string(text), `"by":"deleterecords"`) {
 		t.Errorf("%d %s", status, text)
+	}
+}
+
+// When the machine was lost, the last checkpoint is the result, and says so.
+func TestTheLastCheckpointIsTheResultOfALostMachine(t *testing.T) {
+	result := string(must(json.Marshal(run.Result{CollectedAt: run.Time{Time: time.Now()}, Complete: true, Parts: []run.ResultPart{}})))
+	when := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	for name, files := range map[string]map[string]string{
+		"the keeper lived":    {resultFile: result},
+		"both were lost":      {},
+		"the changes came":    {resultFile: result, "changes": "the end"},
+		"the patch came only": {resultFile: result, "patch": "the patch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStand(t)
+			at := "/runs/" + runA + "/result"
+			k := s.keeper(runA)
+			k.send(start())
+			k.result(intake.CheckpointName(when), "until then")
+			alice := s.client(use(runA))
+			alice.wants("wrong_state", "GET", at, "") // the program still runs
+			for name, content := range files {
+				k.result(name, content)
+			}
+			k.send(end())
+			_, text, _ := alice.call("GET", at, "")
+			var got run.Result
+			must(0, json.Unmarshal(text, &got))
+			i := slices.IndexFunc(got.Parts, func(p run.ResultPart) bool { return p.Part == run.PartChanges })
+			if i < 0 {
+				t.Fatalf("%s", text)
+			}
+			want := "until then"
+			if files["changes"] != "" {
+				want = "the end"
+			}
+			if c := got.Parts[i].Checkpoint; (c != nil) != (want == "until then") || c != nil && !c.Equal(when) || got.Complete != (c == nil) || got.CollectedAt.IsZero() {
+				t.Errorf("%s", text)
+			}
+			if status, part, _ := alice.call("GET", at+"/changes", ""); status != 200 || string(part) != want {
+				t.Errorf("%d %q", status, part)
+			}
+		})
 	}
 }

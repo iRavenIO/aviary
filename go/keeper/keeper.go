@@ -83,6 +83,8 @@ type Config struct {
 	MostMinutes int       // the longest limit of a run here
 
 	Limits run.Limits
+	// Checkpoint is the time between two checkpoints of the changes. 0: five minutes. Below 0: none.
+	Checkpoint time.Duration
 	// Resume is how long a broken link may take to come back.
 	Resume time.Duration
 }
@@ -237,12 +239,20 @@ func New(cfg Config) (_ *Keeper, err error) {
 	go k.sender.run(talk)
 	go k.store.watch(talk)
 	k.calls = newCalls(k)
+	inMachine := newMachineFiles(k.link, cfg.Dir, files, cfg.unpacked())
+	var checking func(context.Context)
+	if *run.Wanted(cfg.Request).Changes && cfg.Checkpoint >= 0 {
+		checking = func(ctx context.Context) {
+			checkpoints{every: cfg.Checkpoint, dir: cfg.Dir, core: cfg.Core, record: k.store.Record}.run(ctx, inMachine)
+		}
+	}
 	k.machine = newMachine(k.link, machineConfig{
-		isolation: cfg.isolationOfRun(),
-		main:      k.calls.main,
-		mac:       cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, endedBy: func() *run.Actor { return k.driver.EndedBy() },
+		checkpoints: checking,
+		isolation:   cfg.isolationOfRun(),
+		main:        k.calls.main,
+		mac:         cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, endedBy: func() *run.Actor { return k.driver.EndedBy() },
 		tunnel: k.gateway.Tunnel, placeholders: k.gateway.placeholders, cloned: k.gateway.cloned, refusal: k.gateway.refusal, record: k.store.Record,
-		files:  newMachineFiles(k.link, cfg.Dir, files, cfg.unpacked()),
+		files:  inMachine,
 		stdout: out, stderr: errOut, outputLost: k.store.outputLost,
 	})
 	var giveRoot func()

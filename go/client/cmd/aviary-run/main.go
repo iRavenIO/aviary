@@ -577,6 +577,9 @@ func (c *command) result(ctx context.Context, id string) (int, error) {
 		}
 		for _, part := range r.Parts {
 			c.screen.answer("  part %s, %d bytes, %s", record.Show(part.Part), part.Bytes, record.Show(part.Digest))
+			if part.Checkpoint != "" {
+				c.screen.answer("    a checkpoint of %s, not the end: the machine was lost, and the work after it is gone", record.Show(part.Checkpoint))
+			}
 		}
 		for _, text := range []struct{ name, text string }{{"last message", r.LastMessage}, {"error output", r.ErrorOutput}} {
 			if text.text != "" {

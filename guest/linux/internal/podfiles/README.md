@@ -49,6 +49,8 @@ cd guest/linux && go doc ./internal/podfiles
 - A clone that fails, or that nobody waits for any more, removes what it made and nothing else.
 - What Git would refuse is left out of a result and named in a note, or one such name would make the whole patch
   useless. In the changed files the same goes for a path that differs from another in case only.
+- While a program runs, a file that grows is sent as long as it was in the list. One that shrinks or goes away ends the
+  answer with `changed`.
 - Two files differ when their bytes do. The hash of Git is only written, never compared: a program can make two files
   with one SHA-1.
 - A result needs no Git. The base is a copy that the program cannot reach, and what is named `.git` is left out of

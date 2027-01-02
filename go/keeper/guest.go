@@ -57,7 +57,11 @@ type machine struct {
 	out, err *output
 	execs    execs
 	files    *machineFiles
-	sender   *run.Actor // who sent the upload of the run, when the core knows it
+	checking struct { // the checkpoints
+		stop func()
+		over chan struct{}
+	}
+	sender *run.Actor // who sent the upload of the run, when the core knows it
 
 	kernel string // as the guest said it, checked
 	root   atomic.Bool
@@ -89,6 +93,8 @@ type machineConfig struct {
 	// output takes what the program writes. It must not wait.
 	stdout, stderr io.Writer
 	outputLost     func(error)
+	// checkpoints are made while the program runs. nil: none.
+	checkpoints func(context.Context)
 	// main is told what the run's own program writes and how it ended. nil: nobody looks.
 	main *live
 }
@@ -625,7 +631,48 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 		return err
 	}
 	answer, err := wait(ctx, m, m.started)
-	return errors.Join(err, answer)
+	if err = errors.Join(err, answer); err == nil && m.cfg.checkpoints != nil {
+		m.check()
+	}
+	return err
+}
+
+// check makes checkpoints until the run ends or the machine is lost.
+func (m *machine) check() {
+	ctx, cancel := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	m.mu.Lock()
+	m.checking.stop, m.checking.over = cancel, over
+	m.mu.Unlock()
+	go func() {
+		select {
+		case <-m.lost:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	go func() {
+		defer close(over)
+		defer cancel()
+		m.cfg.checkpoints(ctx)
+	}()
+}
+
+// checked ends the checkpoints, so that none of them comes after the result.
+func (m *machine) checked(ctx context.Context) error {
+	m.mu.Lock()
+	stop, over := m.checking.stop, m.checking.over
+	m.mu.Unlock()
+	if stop == nil {
+		return nil
+	}
+	stop()
+	select {
+	case <-over:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // Wait implements run.Guest.
@@ -672,6 +719,9 @@ func (m *machine) Stop(ctx context.Context, grace time.Duration) error {
 		by = m.cfg.endedBy() // a program that ended by itself has nobody who ended the run
 	}
 	m.execs.close("over", endRunEnded, by)
+	if err := m.checked(ctx); err != nil {
+		return err
+	}
 	if first {
 		if err := m.send(link.Stop{GraceSeconds: int(grace / time.Second)}); err != nil {
 			return err

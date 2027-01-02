@@ -22,3 +22,4 @@ Numbers 0001 to 0007 have no file.
 | [0020](0020-a-conflict-closes-one-key.md) | A conflict between policies can close one key | accepted |
 | [0021](0021-key-tables-of-other-products.md) | Key tables of other products | accepted |
 | [0022](0022-a-sealed-key-for-one-run.md) | A sealed key for one run | accepted |
+| [0023](0023-checkpoints-of-a-cluster-run.md) | Checkpoints of a run on a cluster | accepted |

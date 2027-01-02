@@ -130,6 +130,28 @@ func (c *Core) inLog(ctx context.Context, run string) (row record.RunRow, seq in
 	return row, seq, err
 }
 
+// newest is the time of the newest record of a run.
+func (c *Core) newest(ctx context.Context, run string) (ts int64, err error) {
+	_, seq, err := c.inLog(ctx, run)
+	if err != nil {
+		return 0, err
+	}
+	err = c.log.View(ctx, func(r record.Reader) error {
+		for one, err := range r.Records(run, seq) {
+			if err != nil {
+				return err
+			}
+			value, err := record.Parse(one.Bytes, record.MaxLine)
+			if err != nil {
+				return errors.Join(errDamaged, err)
+			}
+			ts, _ = value.Get("ts").Whole()
+		}
+		return nil
+	})
+	return ts, err
+}
+
 // endOf reads the reason out of the end marker, which is the newest record of a run that has one.
 func (c *Core) endOf(ctx context.Context, run string, newest int64) (reason string, err error) {
 	if newest == 0 {
@@ -595,7 +617,17 @@ func (c *Core) writing(from intake.Keeper, first, before int64, items []intake.I
 			return err
 		}
 	case intake.ItemLoss:
-		last = func(ctx context.Context, w *record.Writer) error { return w.Lose(ctx, run, *item.Loss) }
+		lost := *item.Loss
+		last = func(ctx context.Context, w *record.Writer) error {
+			if lost.FromTs == 0 { // a keeper that comes later does not know when the one before it was last heard
+				since, err := c.newest(ctx, run)
+				if err != nil {
+					return err
+				}
+				lost.FromTs = since
+			}
+			return w.Lose(ctx, run, lost)
+		}
 	case intake.ItemInterrupt:
 		last = func(ctx context.Context, w *record.Writer) error { return w.Interrupt(ctx, run, item.Loss) }
 	default:

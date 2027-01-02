@@ -2132,6 +2132,11 @@ components:
               digest: { $ref: "#/components/schemas/Digest" }
               changed: { type: integer, minimum: 0 }
               deleted: { type: integer, minimum: 0 }
+              checkpoint:
+                description: |
+                  There when this part was not collected at the end, because the machine was lost. It is what the run kept
+                  at this time, while its program ran. Later work is gone. The run is then not `complete`.
+                allOf: [{ $ref: "#/components/schemas/Time" }]
     RemovedBy:
       description: The right by which results were removed. `creator` is the one who created the run.
       type: string

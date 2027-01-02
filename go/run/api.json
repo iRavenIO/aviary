@@ -1339,6 +1339,14 @@
           "minimum": 0,
           "type": "integer"
          },
+         "checkpoint": {
+          "allOf": [
+           {
+            "$ref": "#/components/schemas/Time"
+           }
+          ],
+          "description": "There when this part was not collected at the end, because the machine was lost. It is what the run kept\nat this time, while its program ran. Later work is gone. The run is then not `complete`.\n"
+         },
          "deleted": {
           "minimum": 0,
           "type": "integer"
@@ -4511,5 +4519,5 @@
    }
   }
  },
- "source_sha384": "e766d83c32c2236516c6629be16127a830f046fa736010efaa77a15761df181293d81eeaf32f8778bba1fd077fef16d0"
+ "source_sha384": "e69c980aeb03db716b836cd9a7db4c1fe45674c7569ef3571c52e37839e301851ed20cc093467136cfaa2e3bf62ec4aa"
 }

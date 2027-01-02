@@ -422,6 +422,8 @@ type ResultPart struct {
 	Digest  string   `json:"digest"`
 	Changed *int64   `json:"changed,omitempty"`
 	Deleted *int64   `json:"deleted,omitempty"`
+	// Checkpoint is when the run kept this part, when it was not collected at the end.
+	Checkpoint *Time `json:"checkpoint,omitempty"`
 }
 
 // Verdict is the answer of a check of a run's log.

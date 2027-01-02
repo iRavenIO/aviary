@@ -147,6 +147,10 @@ The items. Each becomes exactly one record, but for an `interrupt` without a los
 
 - A name is 1 to 1024 bytes of UTF-8 without control characters. It is a name and never a path: the core puts it into
   no path. A run has at most 4096 files, and their names together fit into one answer; one more is `refused`.
+- **A checkpoint** is a `result` with the name `checkpoint/` and a time as `2027-01-02T03:04:05.678Z`. The next one takes its place,
+  whatever its time, and so does a result with the name `changes`. It has at most 256 MiB, and after it half of the quota is
+  free, or it is `refused`. It never cuts a run off.
+- **A loss with `fromTs` 0** reaches back to the newest record of the run.
 - **A result and a state are in the log before they are confirmed.** The core writes a record of the kind `file` itself, with
   `path` (the name), `bytes`, `digest` and `via` = `result` or `state`. The keeper writes no record for them. So they come
   after the start marker, and before it they are `refused`. A file sent again with the same content gets no second
