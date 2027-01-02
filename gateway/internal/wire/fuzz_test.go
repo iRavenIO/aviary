@@ -117,6 +117,9 @@ func FuzzDecodeBlockRanges(f *testing.F)    { fuzzBody(f, TypeBlockRanges) }
 func FuzzDecodeConnection(f *testing.F)     { fuzzBody(f, TypeConnection) }
 func FuzzDecodeExchange(f *testing.F)       { fuzzBody(f, TypeExchange) }
 func FuzzDecodeModelCallLimit(f *testing.F) { fuzzBody(f, TypeModelCallLimit) }
+func FuzzDecodeModelGatewayCeiling(f *testing.F) {
+	fuzzBody(f, TypeModelGatewayCeiling)
+}
 func FuzzDecodeCloneLoginGone(f *testing.F) { fuzzBody(f, TypeCloneLoginGone) }
 func FuzzDecodeSealedSecret(f *testing.F)   { fuzzBody(f, TypeSealedSecret) }
 func FuzzDecodeSealingKey(f *testing.F)     { fuzzBody(f, TypeSealingKey) }

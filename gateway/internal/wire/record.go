@@ -266,6 +266,20 @@ type DropCounter struct {
 	LastTs  int64  `json:"lastTs,omitempty"`
 }
 
+// ModelGatewayCeiling says that the model gateway refused a call because a ceiling of cost is reached.
+type ModelGatewayCeiling struct {
+	// Of is whose ceiling it is, in the words of the gateway, such as run or user. Empty: it did not say.
+	Of string `json:"of,omitempty"`
+}
+
+// Type returns TypeModelGatewayCeiling.
+func (ModelGatewayCeiling) Type() Type { return TypeModelGatewayCeiling }
+
+// Validate checks the message.
+func (m ModelGatewayCeiling) Validate() error { return checkIdentifier("of", m.Of, false) }
+
+func (m ModelGatewayCeiling) wireBody() any { return m }
+
 // ModelCallLimit says that the run asked for one more call to a model than its limit allows.
 type ModelCallLimit struct {
 	// Limit is the number of calls that passed.

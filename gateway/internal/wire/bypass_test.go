@@ -141,3 +141,31 @@ func TestHostPatternsOverlap(t *testing.T) {
 		}
 	}
 }
+
+// A model gateway gets a key, so its rule is for one host and for calls that are checked.
+func TestTheRuleOfAModelGateway(t *testing.T) {
+	good := Rule{ID: "m", Protocol: "http", Host: "models.example.com", Methods: []string{"POST"}, Paths: []string{"/huginn/v1/messages"},
+		Credential: "anthropic", Schema: "anthropic-messages", MaxRequestBytes: 5,
+		ModelGateway: ModelGateway{For: "api.anthropic.com", Base: "/huginn", Run: "run_01", Ceiling: 7}}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(r *Rule){
+		"every host":            func(r *Rule) { r.Host = "*.example.com" },
+		"no schema":             func(r *Rule) { r.Schema = "" },
+		"every path":            func(r *Rule) { r.Paths = nil },
+		"another path":          func(r *Rule) { r.Paths = []string{"/v1/messages"} },
+		"no provider":           func(r *Rule) { r.ModelGateway.For = "" },
+		"a base with dots":      func(r *Rule) { r.ModelGateway.Base = "/huginn/*" },
+		"a base with end":       func(r *Rule) { r.ModelGateway.Base = "/" },
+		"no run":                func(r *Rule) { r.ModelGateway.Run = "" },
+		"a run with a new line": func(r *Rule) { r.ModelGateway.Run = "a\r\nb" },
+		"a negative ceiling":    func(r *Rule) { r.ModelGateway.Ceiling = -1 },
+	} {
+		r := good
+		change(&r)
+		if r.Validate() == nil {
+			t.Errorf("%s is taken", name)
+		}
+	}
+}

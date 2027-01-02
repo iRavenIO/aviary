@@ -416,6 +416,7 @@ func ruleFromWire(r wire.Rule) policy.Rule {
 		ID: r.ID, Name: r.Name, Protocol: r.Protocol, Host: r.Host, Port: r.Port,
 		Methods: append([]string(nil), r.Methods...), Paths: append([]string(nil), r.Paths...),
 		Credential: r.Credential, MaxRequestBytes: &limit, WebSocket: r.WebSocket, Schema: r.Schema,
+		ModelGateway: policy.GatewayOf(policy.ModelGateway(r.ModelGateway)),
 	}
 }
 
