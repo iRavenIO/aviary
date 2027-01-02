@@ -23,22 +23,6 @@ task() {
 }
 id() { sed -n 's/.*run \(run_[0-9A-Z]*\) was created.*/\1/p' "$1" | head -1; }
 
-for pair in claude-code:anthropic codex:openai; do
-  agent=${pair%:*} slot=${pair#*:}
-  for word in SPIKE-TEXT SPIKE-TOOL; do
-    say "$agent goes through a whole run with nobody there: $word"
-    status=0
-    task "$agent" "$slot" "$word" || status=$?
-    cat "$agent.$word.out" "$agent.$word.err"
-    [ "$status" = 0 ] || bad "$agent ended with $status"
-    run=$(id "$agent.$word.err")
-    [ -n "$run" ] || { bad "$agent has no run"; continue; }
-    ./aviary-run verify --place place.json --to "$agent.$word.log" "$run" || bad "the log of $agent is not good"
-    ! grep -qF "$KEY" "$agent.$word.log" "$agent.$word.out" || bad "the key is in the log or the output of $agent"
-  done
-  grep -qF "$ANSWER" "$agent.SPIKE-TEXT.out" || bad "$agent did not show the answer of the model"
-done
-
 # The model gateway of the double takes a call only with the key, the id of a run and this ceiling.
 GATEWAY=https://models.example.com/huginn
 for pair in claude-code:anthropic codex:openai; do

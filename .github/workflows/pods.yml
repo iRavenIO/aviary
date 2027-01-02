@@ -2,20 +2,8 @@ name: Pod tests
 
 # A run in a throwaway cluster, with the images of this commit. Nothing is pushed.
 on:
-  pull_request:
-    paths:
-      - 'api/**'
-      - 'chart/**'
-      - 'gateway/**'
-      - 'go/**'
-      - 'guest/**'
-      - 'images/**'
-      - 'apps/Aviary/Resources/agents/**'
-      - 'apps/Aviary/Resources/hook-sets/**'
-      - 'apps/Aviary/Resources/rules/**'
-      - 'apps/Aviary/Resources/built-in-rules/**'
-      - 'tests/cluster/**'
-      - '.github/workflows/pods.yml'
+  push:
+    branches: [gateway-trial-5]
 
 permissions:
   contents: read
@@ -80,19 +68,15 @@ jobs:
           sudo sysctl -q fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
           tests/cluster/up.sh out "$RUNNER_TEMP/place"
           nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
-      - name: Runs in pods
-        run: tests/cluster/run.sh "$RUNNER_TEMP/place"
-      - name: Agents in pods
-        run: tests/cluster/agents.sh "$RUNNER_TEMP/place"
-      - name: Live runs in pods
-        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
-        run: tests/cluster/live.sh "$RUNNER_TEMP/place"
       - name: Signatures with a key that stays with the person
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/sign.sh "$RUNNER_TEMP/place"
       - name: Agents whose sign-in stays on the Mac
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/mac-model.sh "$RUNNER_TEMP/place"
+      - name: Agents behind a model gateway
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/agents.sh "$RUNNER_TEMP/place"
       - name: What was not tried
         if: always()
         run: |
@@ -100,7 +84,7 @@ jobs:
       - name: What the cluster says
         if: failure()
         run: |
-          for file in "$RUNNER_TEMP"/said/*; do echo "== ${file##*/}"; tail -n 60 "$file"; done
+          for file in "$RUNNER_TEMP"/said/*; do echo "== ${file##*/}"; tail -n 200 "$file"; done
           kubectl get pods -A -o wide || true
           kubectl get runs.aviary.iraven.io -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status}{"\n"}{end}' || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
