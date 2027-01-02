@@ -37,6 +37,10 @@ public struct ClusterRun: Codable, Sendable, Equatable {
     public var folder: LiveFolder?
     /// Which sign-in pays, as words for the person.
     public var signIn: String?
+    /// The settings that the run was asked for, one JSON object, with what was changed since. The place can hold it to less.
+    public var settings = Data("{}".utf8)
+    /// Nil: no copy of the folder is here to compare with. False: the changed files are still to be fetched.
+    public var changesTaken: Bool?
 
     public var isEnded: Bool { ["completed", "failed", "interrupted"].contains(state) }
     public var needsMac: Bool { channels.contains("model") || channels.contains("files") }

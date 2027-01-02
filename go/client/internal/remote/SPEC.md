@@ -62,6 +62,8 @@ before anything but `new-key` is sent.
 | `line` | `kept`, `run`, `request_digest`, and for `model` the folder `resources` of the app | `{}`, only when the line ends. See 4.3 |
 | `choose` | `folder`, `take` (`mac` or `run`), `paths`; without one all that waits | `{}` |
 | `undo-folder` | `folder` | `kept`: what stays since the person changed it later, 200 names at most |
+| `pack` | `dir`, a copy of a project that the daemon made, and `file` to write | `bytes`, `digest`, and `left`: what is not in the archive, and why, 200 names at most |
+| `take-changes` | `dir`, the same copy, and `file` with the part `changes` of a run | `{}`. After an error the copy is good for nothing |
 
 - **`place`** has `server` or `relay`, `fingerprint`, `identity`, and if needed `ca` and `created_by`. `ca` and `identity` are texts
   and not paths. The meaning is that of the file of a place in [`aviary-run`](../../cmd/aviary-run/README.md). `fingerprint` and

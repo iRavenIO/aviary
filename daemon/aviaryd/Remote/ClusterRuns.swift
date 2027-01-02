@@ -34,8 +34,10 @@ public struct ClusterStart: Sendable {
     /// The public half of an SSH key that may sign, as in a file `.pub`.
     public var signWith: String?
     public var live: LiveFolder?
-    /// Writes the files of the project as a tar archive in gzip. Nil for a run without them and for a live copy.
-    public var archive: (@Sendable (_ to: URL) async throws(AviaryError) -> Void)?
+    /// The folder of a copy of the project that is made for this run. Nil for a run without files and for a live copy.
+    public var copy: String?
+    /// Is called as soon as the run has its number, before anything is sent.
+    public var created: @Sendable (_ run: String) async throws -> Void = { _ in }
 
     public init(placeId: String, agentId: String, projectRoot: String, cwd: String) {
         self.placeId = placeId
@@ -68,6 +70,7 @@ public actor ClusterRuns {
     private let parts: any ClusterLineParts
     private let resources: String
     private let pause: Duration
+    private let ended: @Sendable (ClusterRun) async -> Void
     private let log: @Sendable (String) -> Void
 
     private var runs: [String: ClusterRun] = [:]
@@ -81,7 +84,8 @@ public actor ClusterRuns {
     public init(
         places: ClusterPlaces, store: any ClusterRunStore, keys: any PlaceKeyStore,
         launch: RemoteLaunch, parts: any ClusterLineParts, resources: String,
-        pause: Duration = .seconds(1), log: @escaping @Sendable (String) -> Void = { _ in }
+        pause: Duration = .seconds(1), ended: @escaping @Sendable (ClusterRun) async -> Void = { _ in },
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.places = places
         self.store = store
@@ -90,6 +94,7 @@ public actor ClusterRuns {
         self.parts = parts
         self.resources = resources
         self.pause = pause
+        self.ended = ended
         self.log = log
     }
 
@@ -103,7 +108,11 @@ public actor ClusterRuns {
         loaded = true
         for run in kept {
             runs[run.id] = run
-            if !run.logComplete, run.logFault == nil { goOn(run.id) }
+            if !run.logComplete, run.logFault == nil {
+                goOn(run.id)
+            } else if run.changesTaken == false {
+                Task { await ended(run) }
+            }
         }
     }
 
@@ -228,11 +237,9 @@ public actor ClusterRuns {
         let archive = "files-\(UUID().uuidString.lowercased()).tar.gz"
         let archivePath = URL(fileURLWithPath: helper.folder).appendingPathComponent(archive)
         defer { try? FileManager.default.removeItem(at: archivePath) }
-        if let make = want.archive {
+        if let copy = want.copy {
             progress("Packing the project")
-            try await make(archivePath)
-            let (bytes, digest) = try Self.measure(archivePath)
-            inputs.files = .init(bytes: bytes, digest: digest)
+            inputs.files = try await pack(copy, place, to: archivePath, progress)
         }
         let request = Create.Request(
             title: want.title, program: .init(agent: want.agentId),
@@ -261,9 +268,12 @@ public actor ClusterRuns {
         run.channels =
             (want.signWith == nil ? [] : ["sign"]) + (onMac ? ["model"] : [])
             + (want.live == nil ? [] : ["files"])
+        run.settings = want.settings
+        run.changesTaken = want.copy == nil ? nil : false
         do {
             if let line { try keys.write(Self.account(run.id), line.kept) }
             try await keep(run)
+            try await want.created(run.id)
             goOn(run.id)
             if let prompt {
                 _ = try await helper.connection.request(
@@ -290,6 +300,47 @@ public actor ClusterRuns {
             throw error
         }
         return runs[run.id] ?? run
+    }
+
+    private struct InCopy: Encodable, Sendable { var dir, file: String }
+    private struct Packed: Decodable {
+        var bytes: Int
+        var digest: String
+        var left: [String: String]?
+    }
+
+    /// A helper of its own reads the copy. The one that holds the connection never gets a folder of this Mac.
+    private func pack(
+        _ copy: String, _ place: ClusterPlace, to: URL, _ progress: @Sendable (String) -> Void
+    ) async throws -> Create.Request.Files {
+        try await inCopy(copy, place) { helper in
+            let name = "files.tar.gz"
+            let data = try await helper.connection.request(
+                "pack", InCopy(dir: copy, file: name), timeout: .seconds(3600))
+            let packed = try JSONDecoder().decode(Packed.self, from: data)
+            try FileManager.default.moveItem(
+                at: URL(fileURLWithPath: helper.folder).appendingPathComponent(name), to: to)
+            for (path, why) in (packed.left ?? [:]).sorted(by: { $0.key < $1.key }).prefix(20) {
+                progress("Not in the run: \(ShownText.quoted(path)), since \(why)")
+            }
+            return .init(bytes: packed.bytes, digest: packed.digest)
+        }
+    }
+
+    private func inCopy<T: Sendable>(
+        _ copy: String, _ place: ClusterPlace,
+        _ body: @Sendable (RemoteLaunch.Started) async throws -> T
+    ) async throws -> T {
+        let session = PlaceSession(
+            place: place, places: places, launch: launch, folder: .init(project: copy, state: copy))
+        do {
+            let result = try await body(try await session.helper())
+            await session.close()
+            return result
+        } catch {
+            await session.close()
+            throw error
+        }
     }
 
     // MARK: A run that is there
@@ -332,7 +383,16 @@ public actor ClusterRuns {
 
     /// Changes rules of a running run. `settings` is one JSON object, each key with its whole new value.
     public func change(_ id: String, settings: Data) async throws(AviaryError) -> Data {
-        try await change(id, "change-settings", Change(run: id, settings: RawJSON(settings)))
+        let answer = try await change(
+            id, "change-settings", Change(run: id, settings: RawJSON(settings)))
+        if var run = runs[id], case .object(let new)? = try? JSONDecoder().decode(RecordJSON.self, from: settings),
+            case .object(var all)? = try? JSONDecoder().decode(RecordJSON.self, from: run.settings)
+        {
+            all.merge(new) { $1 }
+            run.settings = (try? JSONEncoder().encode(RecordJSON.object(all))) ?? run.settings
+            try await keep(run)
+        }
+        return answer
     }
 
     private struct Control: Encodable, Sendable { var run, control, value: String }
@@ -413,9 +473,9 @@ public actor ClusterRuns {
         var parts: [Part]?
     }
 
-    /// Fetches the changed files of an ended run to `to`, a tar archive in gzip with `files/` and `deleted.json`. False: the run
-    /// changed nothing, or the place has no such part.
-    public func changes(_ id: String, to: URL) async throws(AviaryError) -> Bool {
+    /// Brings the changed files of an ended run into `copy`, the copy of the project that it began with. False: the run changed
+    /// nothing. After an error the copy is good for nothing.
+    public func takeChanges(_ id: String, into copy: String) async throws(AviaryError) -> Bool {
         let run = try found(id)
         do {
             let helper = try await session(of: run).helper()
@@ -429,9 +489,21 @@ public actor ClusterRuns {
                 "fetch",
                 Fetch(run: id, part: part.part, file: name, bytes: part.bytes, digest: part.digest),
                 timeout: .seconds(3600))
-            try FileManager.default.moveItem(at: path, to: to)
+            try await inCopy(copy, try await places.place(run.placeId)) { helper in
+                try FileManager.default.moveItem(
+                    at: path, to: URL(fileURLWithPath: helper.folder).appendingPathComponent(name))
+                _ = try await helper.connection.request(
+                    "take-changes", InCopy(dir: copy, file: name), timeout: .seconds(3600))
+            }
             return true
         } catch { throw Self.shown(error) }
+    }
+
+    /// The changed files are here, or never will be.
+    public func changesAreTaken(_ id: String) async throws(AviaryError) {
+        var run = try found(id)
+        run.changesTaken = true
+        try await keep(run)
     }
 
     public func label(_ id: String, title: String??, pinned: Bool?) async throws(AviaryError) {
@@ -527,6 +599,7 @@ public actor ClusterRuns {
                     try? await keep(run)
                     lines.removeValue(forKey: id)?.cancel()
                     renewals.removeValue(forKey: id)?.cancel()
+                    if run.changesTaken == false { Task { await ended(run) } }
                     return
                 }
             } catch let error as RemoteError where error.code == "log_not_good" {
@@ -708,18 +781,6 @@ public actor ClusterRuns {
 
     static func digest(_ data: Data) -> String {
         "sha384:" + SHA384.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
-
-    private static func measure(_ file: URL) throws -> (bytes: Int, digest: String) {
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        var hash = SHA384()
-        var bytes = 0
-        while let piece = try handle.read(upToCount: 1 << 20), !piece.isEmpty {
-            hash.update(data: piece)
-            bytes += piece.count
-        }
-        return (bytes, "sha384:" + hash.finalize().map { String(format: "%02x", $0) }.joined())
     }
 }
 

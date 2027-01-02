@@ -250,6 +250,10 @@ func (s *Server) request(e envelope) (do work, streams bool, err error) {
 			kept, err := b.Folder.Undo(ctx)
 			return undone{append([]string{}, kept[:min(len(kept), mostNamed)]...)}, err
 		}, false, err
+	case "pack":
+		return s.pack(e.Body)
+	case "take-changes":
+		return s.takeChanges(e.Body)
 	case "open":
 		b := &open{}
 		if err = read(e.Body, b); err != nil {

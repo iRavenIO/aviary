@@ -40,7 +40,8 @@ var bodies = map[string]map[string]any{
 		"result": aRun{}, "list": list{}, "follow": follow{}, "attach": attach{}, "taken": taken{}, "type": typed{}, "type-end": none{}, "resize": resize{},
 		"cancel": none{}, "signal": signal{}, "fetch": fetch{}, "export": export{}, "verify": verify{}, "remove": remove{}, "renew": aRun{},
 		"change-settings": change{}, "control": control{}, "access-requests": aRun{}, "answer-access": answerAccess{},
-		"new-line": newLine{}, "line": holdLine{}, "reply": reply{}, "choose": choose{}, "undo-folder": undo{}},
+		"new-line": newLine{}, "line": holdLine{}, "reply": reply{}, "choose": choose{}, "undo-folder": undo{},
+		"pack": pack{}, "take-changes": pack{}},
 	"helper": {"hello": hello{}, "answer": nil, "error": failure{}, "event": event{}, "waiting": waiting{}, "attached": client.Attached{}, "output": output{},
 		"gap": gap{}, "accepted": accepted{}, "unsure": unsure{},
 		"line": lineUp{}, "ask-host": askHost{}, "ask-sign": askSign{}, "ask-agent": askAgent{}, "ask-sign-in": askSignIn{}, "question-over": closeQuestion{},
@@ -108,6 +109,10 @@ func samples(t *testing.T) (out []vector) {
 	add("daemon", "the version of the run", "choose", 22, choose{Folder: folder, Take: "run", Paths: []string{"a.txt"}})
 	add("daemon", "the folder as it was", "undo-folder", 23, undo{Folder: folder})
 
+	add("daemon", "the files of a project", "pack", 24, pack{"/data/runs/a/workspace", "files.tar.gz"})
+	add("daemon", "the changed files of a run", "take-changes", 25, pack{"/data/runs/a/workspace", "changes.tar.gz"})
+
+	add("helper", "the archive of a project", "answer", 24, packed{stored{10, sum}, map[string]string{"out": "it is a link that leads out of the folder"}})
 	add("helper", "the line stands", "line", 21, lineUp{true})
 	add("helper", "the key of a server", "ask-host", 21, askHost{1, "git.example.com", []byte{1}})
 	add("helper", "a sign-in at a server", "ask-sign", 21, askSign{Question: 2, Key: "SHA256:a", User: "git", Host: "git.example.com", HostKey: "SHA256:b", HostChecked: true})

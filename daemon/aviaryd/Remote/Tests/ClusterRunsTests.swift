@@ -42,7 +42,7 @@ private final class FakePlace: Sendable {
             state.withLock { $0.folders.append(folder) }
             Self.say(fd, "hello", 0, #"{"protocol":1}"#)
             Thread { [self] in
-                while let (type, id, body) = Self.hear(fd) { answer(fd, type, id, body) }
+                while let (type, id, body) = Self.hear(fd) { answer(fd, type, id, body, own) }
                 Darwin.close(fd)
             }.start()
             return .init(connection: connection, folder: own.path) {
@@ -83,7 +83,7 @@ private final class FakePlace: Sendable {
         return (type, id, data)
     }
 
-    private func answer(_ fd: Int32, _ type: String, _ id: Int, _ body: Data) {
+    private func answer(_ fd: Int32, _ type: String, _ id: Int, _ body: Data, _ own: URL) {
         let (run, records, refusal) = state.withLock { state in
             state.asked.append((type, body))
             return (state.run, state.records, state.refusal)
@@ -100,6 +100,16 @@ private final class FakePlace: Sendable {
             Self.say(
                 fd, "answer", id,
                 #"{"line":{"pin":"sha384:00","channels":["sign","model","files"]},"kept":{"sign_with":"AQI=","model":{"agent":"codex","slot":"s","choice":"c"},"own":"AA=="}}"#)
+        case "pack", "fetch":
+            let file = ((try? JSONSerialization.jsonObject(with: body)) as? Body)?["file"] as? String ?? ""
+            try? Data("archive".utf8).write(to: own.appendingPathComponent(file))
+            Self.say(fd, "answer", id, #"{"bytes":7,"digest":"sha384:22","left":{"out\n":"it leads out"}}"#)
+        case "take-changes":
+            let file = ((try? JSONSerialization.jsonObject(with: body)) as? Body)?["file"] as? String ?? ""
+            let there = FileManager.default.fileExists(atPath: own.appendingPathComponent(file).path)
+            Self.say(fd, there ? "answer" : "error", id, there ? "{}" : #"{"code":"failed","message":"x","passing":false}"#)
+        case "result":
+            Self.say(fd, "answer", id, #"{"parts":[{"part":"changes","bytes":7,"digest":"sha384:22"}]}"#)
         case "create":
             Self.say(fd, "answer", id, #"{"run":\#(run),"request_digest":"sha384:11"}"#)
         case "get", "stop": Self.say(fd, "answer", id, run)
@@ -290,8 +300,14 @@ private func writePlace(in folder: URL, _ change: (inout [String: String]) -> Vo
         want.prompt = "do it"
         want.settings = Data(#"{"run.network.allow":["example.com"],"n":5}"#.utf8)
         want.signIn = .init(slot: "s", choice: "key", title: "A key", value: Data("value".utf8))
-        want.archive = { to throws(AviaryError) in try? Data("archive".utf8).write(to: to) }
-        let run = try await bench.runs.start(want)
+        want.copy = "/copy"
+        let made = Held<[String]>([])
+        want.created = { run in made.change { $0.append(run) } }
+        let words = Held<[String]>([])
+        let run = try await bench.runs.start(want) { word in words.change { $0.append(word) } }
+        #expect(made.value == [run.id])
+        #expect(words.value.contains { $0.contains("it leads out") && !$0.contains("\n") })
+        #expect(bench.place.bodies("pack").count == 1)
         #expect(run.level == "container" && run.runState == .queued && run.signIn == "A key")
 
         let request = try #require(bench.place.bodies("create").first?["request"] as? Body)
@@ -309,6 +325,13 @@ private func writePlace(in folder: URL, _ change: (inout [String: String]) -> Vo
         try await bench.until("the end") { await bench.runs.run(run.id)?.logComplete == true }
         let end = try #require(await bench.store.runs[run.id])
         #expect(end.runState == .completed && end.exitStatus == 3 && end.endReason == "exited")
+        #expect(end.changesTaken == false)
+        #expect(try await bench.runs.takeChanges(run.id, into: "/copy"))
+        #expect(bench.place.bodies("take-changes").first?["dir"] as? String == "/copy")
+        try await bench.runs.changesAreTaken(run.id)
+        #expect(await bench.store.runs[run.id]?.changesTaken == true)
+        // Only the helpers for the copy have a folder of this Mac.
+        #expect(bench.place.state.withLock { $0.folders.compactMap(\.?.project) } == ["/copy", "/copy"])
         #expect(end.endedAt != nil && (end.endedAt ?? 0) - (end.startedAt ?? 0) == 60_000_000)
         await bench.runs.close()
     }
@@ -464,4 +487,11 @@ private func writePlace(in folder: URL, _ change: (inout [String: String]) -> Vo
         #expect(await bench.runs.now(run.id).terminal?.contains("does not clean") == true)
         await bench.runs.close()
     }
+}
+
+private final class Held<T: Sendable>: Sendable {
+    private let state: Mutex<T>
+    init(_ value: T) { state = Mutex(value) }
+    var value: T { state.withLock { $0 } }
+    func change(_ body: @Sendable (inout T) -> Void) { state.withLock { body(&$0) } }
 }

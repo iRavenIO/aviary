@@ -146,6 +146,7 @@ func TestAQuestionIsTakenBack(t *testing.T) {
 	defer near.Close()
 	c := &call{s: &Server{out: &writer{w: far}}, id: 7, kind: "line"}
 	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
 	got := make(chan string, 1)
 	go func() { got <- c.person(ctx, client.SignQuestion{Git: true}) }()
 	for _, kind := range []string{"ask-sign", "question-over"} {

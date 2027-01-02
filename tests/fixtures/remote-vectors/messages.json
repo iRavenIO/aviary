@@ -252,6 +252,24 @@
     "hex": "000000707b2276657273696f6e223a312c2274797065223a22756e646f2d666f6c646572222c226964223a32332c22626f6479223a7b22666f6c646572223a7b22646972223a222f55736572732f612f70726f6a656374222c227374617465223a222f55736572732f612f7374617465227d7d7d"
   },
   {
+    "name": "the files of a project",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"pack\",\"id\":24,\"body\":{\"dir\":\"/data/runs/a/workspace\",\"file\":\"files.tar.gz\"}}",
+    "hex": "000000617b2276657273696f6e223a312c2274797065223a227061636b222c226964223a32342c22626f6479223a7b22646972223a222f646174612f72756e732f612f776f726b7370616365222c2266696c65223a2266696c65732e7461722e677a227d7d"
+  },
+  {
+    "name": "the changed files of a run",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"take-changes\",\"id\":25,\"body\":{\"dir\":\"/data/runs/a/workspace\",\"file\":\"changes.tar.gz\"}}",
+    "hex": "0000006b7b2276657273696f6e223a312c2274797065223a2274616b652d6368616e676573222c226964223a32352c22626f6479223a7b22646972223a222f646174612f72756e732f612f776f726b7370616365222c2266696c65223a226368616e6765732e7461722e677a227d7d"
+  },
+  {
+    "name": "the archive of a project",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"answer\",\"id\":24,\"body\":{\"bytes\":10,\"digest\":\"sha384:54a59b9f22b0b80880d8427e548b7c23abd873486e1f035dce9cd697e85175033caa88e6d57bc35efae0b5afd3145f31\",\"left\":{\"out\":\"it is a link that leads out of the folder\"}}}",
+    "hex": "000000e77b2276657273696f6e223a312c2274797065223a22616e73776572222c226964223a32342c22626f6479223a7b226279746573223a31302c22646967657374223a227368613338343a353461353962396632326230623830383830643834323765353438623763323361626438373334383665316630333564636539636436393765383531373530333363616138386536643537626333356566616530623561666433313435663331222c226c656674223a7b226f7574223a2269742069732061206c696e6b2074686174206c65616473206f7574206f662074686520666f6c646572227d7d7d"
+  },
+  {
     "name": "the line stands",
     "from": "helper",
     "message": "{\"version\":1,\"type\":\"line\",\"id\":21,\"body\":{\"up\":true}}",
@@ -493,6 +511,12 @@
     "refused": true
   },
   {
+    "name": "no byte",
+    "from": "daemon",
+    "hex": "00000000",
+    "refused": true
+  },
+  {
     "name": "larger than a frame may be",
     "from": "daemon",
     "hex": "00100001",
@@ -502,12 +526,6 @@
     "name": "cut off",
     "from": "daemon",
     "hex": "000000057b",
-    "refused": true
-  },
-  {
-    "name": "no byte",
-    "from": "daemon",
-    "hex": "00000000",
     "refused": true
   }
 ]
