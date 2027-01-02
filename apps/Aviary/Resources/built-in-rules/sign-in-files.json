@@ -1,0 +1,20 @@
+{
+  "openai-chatgpt-auth": {
+    "accountHeader": "chatgpt-account-id",
+    "claims": {
+      "exp": 4102444800,
+      "https://api.openai.com/auth": { "chatgpt_account_id": "aviary-placeholder-account" }
+    },
+    "file": {
+      "auth_mode": "chatgpt",
+      "OPENAI_API_KEY": null,
+      "last_refresh": "{now}",
+      "tokens": {
+        "access_token": "{token}",
+        "account_id": "aviary-placeholder-account",
+        "id_token": "{identity}",
+        "refresh_token": "aviary-placeholder-no-refresh-token"
+      }
+    }
+  }
+}

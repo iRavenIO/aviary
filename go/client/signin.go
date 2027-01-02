@@ -33,7 +33,9 @@ type SignInWay struct {
 	Title          string
 	Host           string
 	Header, Format string
-	Calls          []modelCalls
+	// AccountHeader is the field of a call that carries SignIn.Account.
+	AccountHeader string
+	Calls         []modelCalls
 
 	prefix, keychain, file          string
 	tokenPath, endPath, accountPath string
@@ -72,6 +74,15 @@ func ReadSignInWay(app, agent, slot, choice string) (SignInWay, error) {
 		Title: way.Title, Host: in.Hosts[0], Header: way.Header, Format: way.Format, prefix: way.Setup.TokenPrefix,
 		keychain: way.Setup.HostKeychain, file: way.Setup.HostFile,
 		tokenPath: way.Setup.TokenPath, endPath: way.Setup.ExpiresAtPath, accountPath: way.Setup.AccountPath,
+	}
+	if way.SignInFile != nil {
+		form, err := agentdef.ReadSignInFile(filepath.Join(app, "built-in-rules", "sign-in-files.json"), string(way.SignInFile.Form))
+		if err != nil {
+			return SignInWay{}, err
+		}
+		out.AccountHeader = form.AccountHeader
+	} else if out.accountPath != "" {
+		return SignInWay{}, errors.New("the definition of the agent does not say where the account goes")
 	}
 	if data, err = os.ReadFile(filepath.Join(app, "built-in-rules", "rules.json")); err != nil {
 		return SignInWay{}, err

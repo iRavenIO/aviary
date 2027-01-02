@@ -127,7 +127,7 @@ func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest) ([]run.S
 		if err != nil {
 			return nil, err
 		}
-		if a.file, err = signInFileOf(way); err != nil {
+		if a.file, err = signInFileOf(filepath.Join(filepath.Dir(a.builtIn), "sign-in-files.json"), way); err != nil {
 			return nil, err
 		}
 		a.choices.SignIn, a.rules = way.ID, rules

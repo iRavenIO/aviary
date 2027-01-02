@@ -63,7 +63,7 @@ COPY --chmod=0444 apps/Aviary/Resources/rules/*.json /usr/local/share/aviary/rul
 # The definitions of the agents, which say how each one starts.
 COPY --chmod=0444 apps/Aviary/Resources/agents/*.json /usr/local/share/aviary/agents/
 # The rules of the network that an agent gets with its sign-in.
-COPY --chmod=0444 apps/Aviary/Resources/built-in-rules/rules.json /usr/local/share/aviary/built-in-rules/
+COPY --chmod=0444 apps/Aviary/Resources/built-in-rules/*.json /usr/local/share/aviary/built-in-rules/
 COPY --from=build --chown=0:0 /hook-sets/ /usr/local/share/aviary/hook-sets/
 # The country table (NOTICE names its source and licence), for run.network.blockCountries.
 COPY --chmod=0444 apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin /usr/local/share/aviary/geoip.bin
