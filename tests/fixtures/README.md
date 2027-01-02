@@ -26,6 +26,7 @@ Test data shared by the Swift and Go tests and by the integration runner.
 | [`record-vectors-go/`](record-vectors-go/README.md) | The same for logs that only the Go code writes: of a service, and with a runtime | `make vectors-write` |
 | [`record-vectors/`](record-vectors/README.md) | Logs, seals and export files with the answer a verifier must give | `make vectors-write` |
 | [`remote-vectors/`](remote-vectors/README.md) | Frames between the daemon and `av-remote` | `go test -write`, see its README |
+| [`terminal-filter/`](terminal-filter/README.md) | What of a program's output may reach a terminal, for the filter of the Mac and the one of `go/client` | By hand |
 | `vsock/` | Frames between host and guest: `.hex` bytes and `.json` cases | By hand and by the scripts in `vsock/tools/` |
 
 The scripts in `vsock/tools/` each ran once and are kept as the record of how the files were made.

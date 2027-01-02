@@ -52,141 +52,23 @@ import Testing
         var testDescription: String { name }
     }
 
+    /// The cases that the filter of the client of a cluster has too.
     static let table: [Row] = {
-        func row(_ name: String, _ input: [UInt8], _ expected: [UInt8]) -> Row {
-            Row(name: name, input: input, expected: expected)
-        }
-        let esc = Self.esc
-        let st = Self.st
-        let bel: [UInt8] = [0x07]
-        let url = b("https://example.com/a?b=1;c")
-        return [
-            row("plain text", b("hello\r\n\t"), b("hello\r\n\t")),
-            row(
-                "utf-8 text", b("caf\u{E9} \u{201C}x\u{201D} \u{1F600}"),
-                b("caf\u{E9} \u{201C}x\u{201D} \u{1F600}")),
-            row(
-                "colour", esc + b("[1;31mred") + esc + b("[0m"),
-                esc + b("[1;31mred") + esc + b("[0m")),
-            row("cursor", esc + b("[2;5H"), esc + b("[2;5H")),
-            row(
-                "private mode (paste, focus)", esc + b("[?2004h") + esc + b("[?1004l"),
-                esc + b("[?2004h") + esc + b("[?1004l")),
-            row("CSI with colon parameters", esc + b("[38:2::1:2:3m"), esc + b("[38:2::1:2:3m")),
-            row("CSI intermediate", esc + b("[0 q"), esc + b("[0 q")),
-            row("CSI 8-bit introducer is written 7-bit", [0x9B] + b("1m"), esc + b("[1m")),
-            row("ESC c and ESC ( B", esc + b("c") + esc + b("(B"), esc + b("c") + esc + b("(B")),
-            row("CSI 20 t dropped", b("a") + esc + b("[20t") + b("b"), b("ab")),
-            row("CSI 21 t dropped", b("a") + esc + b("[21t") + b("b"), b("ab")),
-            row("CSI 21 t with zeros and more", esc + b("[0021;1t"), []),
-            row("CSI 20 t with prefix", esc + b("[?20t"), []),
-            row("CSI 8-bit 21 t dropped", [0x9B] + b("21t"), []),
-            row("CSI 22 t passes", esc + b("[22t"), esc + b("[22t")),
-            row("CSI 2 0 t is not 20", esc + b("[2;0t"), esc + b("[2;0t")),
-            row("OSC 0 BEL", esc + b("]0;title") + bel, esc + b("]0;title") + bel),
-            row("OSC 2 ST", esc + b("]2;title") + st, esc + b("]2;title") + st),
-            row(
-                "OSC 1 8-bit introducer and ST", [0x9D] + b("1;icon") + [0x9C],
-                esc + b("]1;icon") + st),
-            row("OSC 52 dropped (BEL)", b("a") + esc + b("]52;c;ZWNobw==") + bel + b("b"), b("ab")),
-            row("OSC 52 dropped (ST)", b("a") + esc + b("]52;c;?") + st + b("b"), b("ab")),
-            row("OSC 1337 dropped", esc + b("]1337;File=inline=1:AAAA") + bel, []),
-            row("OSC 7 dropped", esc + b("]7;file:///tmp") + bel, []),
-            row("OSC 133 dropped", esc + b("]133;A") + st, []),
-            row("OSC 633 dropped", esc + b("]633;A") + bel, []),
-            row("OSC 10 dropped", esc + b("]10;?") + bel, []),
-            row("OSC 00 dropped", esc + b("]00;t") + bel, []),
-            row("OSC without a parameter dropped", esc + b("]0") + bel, []),
-            row("DCS dropped", b("a") + esc + b("P1$qm") + st + b("b"), b("ab")),
-            row("DCS 8-bit dropped", [0x90] + b("1$qm") + [0x9C] + b("b"), b("b")),
-            row(
-                "DCS is not ended by BEL", esc + b("Pxx") + bel + b("hidden") + st + b("shown"),
-                b("shown")),
-            row("APC dropped", esc + b("_Gi=1;AAAA") + st + b("b"), b("b")),
-            row("PM dropped", esc + b("^secret") + st + b("b"), b("b")),
-            row("SOS dropped", esc + b("Xsecret") + st + b("b"), b("b")),
-            row(
-                "OSC 8 https", esc + b("]8;;") + url + bel + b("x") + esc + b("]8;;") + bel,
-                esc + b("]8;;") + url + bel + b("x") + esc + b("]8;;") + bel),
-            row(
-                "OSC 8 HTTP upper case", esc + b("]8;;HTTP://a.b") + st,
-                esc + b("]8;;HTTP://a.b") + st),
-            row(
-                "OSC 8 id parameter", esc + b("]8;id=a-1;http://a.b") + bel,
-                esc + b("]8;id=a-1;http://a.b") + bel),
-            row("OSC 8 javascript dropped", esc + b("]8;;javascript:alert(1)") + bel, []),
-            row("OSC 8 file dropped", esc + b("]8;;file:///etc/passwd") + bel, []),
-            row(
-                "OSC 8 other scheme dropped",
-                esc + b("]8;;ssh://h") + bel + esc + b("]8;;ftp://h") + bel, []),
-            row(
-                "OSC 8 scheme prefix trick dropped",
-                esc + b("]8;;httpx://a") + bel + esc + b("]8;;http:/a") + bel, []),
-            row("OSC 8 empty host dropped", esc + b("]8;;https://") + bel, []),
-            row("OSC 8 parameters dropped", esc + b("]8;foo=bar;https://a.b") + bel, []),
-            row("OSC 8 id with odd characters dropped", esc + b("]8;id=a b;https://a.b") + bel, []),
-            row("OSC 8 target with a control dropped", esc + b("]8;;https://a.b/\u{1}x") + bel, []),
-            row("OSC 8 target with a space dropped", esc + b("]8;;https://a.b/ x") + bel, []),
-            row("OSC 8 target with non-ASCII dropped", esc + b("]8;;https://a.b/\u{E9}") + bel, []),
-            row("OSC 8 without a target field dropped", esc + b("]8;id=a") + bel, []),
-            row(
-                "title control characters removed",
-                esc + b("]0;a\u{1}b\u{7F}c\n\u{85}d\u{202E}e") + bel, esc + b("]0;abcde") + bel),
-            row(
-                "title keeps UTF-8", esc + b("]2;caf\u{E9} \u{1F600}") + bel,
-                esc + b("]2;caf\u{E9} \u{1F600}") + bel),
-            row(
-                "title with invalid UTF-8 is still valid",
-                esc + b("]2;a") + [0xFF, 0xA0] + b("b") + bel,
-                esc + b("]2;a\u{FFFD}\u{FFFD}b") + bel),
-            row("CAN aborts a CSI", esc + b("[2") + [0x18] + b("0t"), b("0t")),
-            row("SUB aborts a CSI", esc + b("[2") + [0x1A] + b("0t"), b("0t")),
-            row("CAN aborts an OSC", esc + b("]52;c;x") + [0x18] + b("text"), b("text")),
-            row("SUB aborts a DCS", esc + b("Pabc") + [0x1A] + b("text"), b("text")),
-            row(
-                "ESC inside an OSC starts a new sequence", esc + b("]52;c;x") + esc + b("[1mtext"),
-                esc + b("[1mtext")),
-            row(
-                "ESC inside a DCS starts a new sequence", esc + b("Pabc") + esc + b("[1mtext"),
-                esc + b("[1mtext")),
-            row("OSC inside OSC", esc + b("]0;a") + esc + b("]52;c;x") + bel + b("z"), b("z")),
-            row("introducer inside CSI", esc + b("[1") + esc + b("]52;x") + bel + b("z"), b("z")),
-            row(
-                "C1 introducer inside OSC abandons it",
-                esc + b("]0;a") + [0x9D] + b("52;x") + bel + b("z"), b("z")),
-            row("newline inside CSI aborts it", esc + b("[2\n0t"), b("\n0t")),
-            row("lone ST is dropped", esc + b("\\") + b("x"), b("x")),
-            row("stray C1 bytes dropped", [0x84, 0x85, 0x8E, 0x8F, 0x9C] + b("x"), b("x")),
-            row("C1 scalar dropped", [0xC2, 0x9B] + b("1m"), b("1m")),
-            row(
-                "C1 scalar OSC introducer dropped", [0xC2, 0x9D] + b("52;c;x") + [0x07],
-                b("52;c;x") + [0x07]),
-            row("UTF-8 with 0x9B inside passes", b("\u{201B}\u{2E5B}"), b("\u{201B}\u{2E5B}")),
-            row(
-                "UTF-8 with 0x9C 0x90 0x9D inside passes",
-                [0xE2, 0x80, 0x9C, 0xE2, 0x80, 0x90, 0xE2, 0x80, 0x9D],
-                [0xE2, 0x80, 0x9C, 0xE2, 0x80, 0x90, 0xE2, 0x80, 0x9D]),
-            row(
-                "truncated UTF-8 then C1 introducer", [0xE2, 0x82, 0x9B] + b("1m"),
-                [0xE2, 0x82, 0x9B] + b("1m")),
-            row("lead byte then 0x9B introducer", [0xE0, 0x9B] + b("1m"), esc + b("[1m")),
-            row(
-                "overlong and surrogate bytes dropped",
-                [0xC0, 0x80, 0xED, 0xA0, 0x80, 0xFF] + b("x"), b("x")),
-            row("unfinished UTF-8 at ESC", [0xE2, 0x82, 0x1B] + b("[1m"), esc + b("[1m")),
-            row("ESC then 8-bit CSI", esc + [0x9B] + b("20t") + b("x"), b("x")),
-            row(
-                "ESC is not written alone to join later text", esc + [0x9B] + b("20t") + b("[20t"),
-                b("[20t")),
-            row("ESC then control drops the ESC", esc + b("\n[20t"), b("\n[20t")),
-            row(
-                "ESC intermediate then dropped CSI then final",
-                esc + b("(") + [0x9B] + b("20t") + b("B"), b("B")),
-            row(
-                "ESC intermediate completes", esc + b("#8") + esc + b("(0"),
-                esc + b("#8") + esc + b("(0")),
-        ]
+        struct Case: Decodable { let name, input, expected: String }
+        let url = GeneratedTypesTests.repositoryRoot.appending(
+            path: "tests/fixtures/terminal-filter/cases.json")
+        guard let data = try? Data(contentsOf: url),
+            let cases = try? JSONDecoder().decode([Case].self, from: data)
+        else { return [] }
+        return cases.map { Row(name: $0.name, input: bytes($0.input), expected: bytes($0.expected)) }
     }()
+
+    static func bytes(_ hex: String) -> [UInt8] {
+        let digits = Array(hex.utf8).map { $0 > 0x39 ? $0 - 0x57 : $0 - 0x30 }
+        return stride(from: 0, to: digits.count, by: 2).map { digits[$0] << 4 | digits[$0 + 1] }
+    }
+
+    @Test func theCasesAreThere() { #expect(Self.table.count > 60) }
 
     @Test("table", arguments: table)
     func tableRow(_ row: Row) {
