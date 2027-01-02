@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/iRavenIO/aviary/go/client"
@@ -110,6 +113,19 @@ func (k *keeping) save(run client.Run, first bool) error {
 	return err
 }
 
+// stayAwake keeps a Mac that is on power from going to sleep by itself, until ctx or this program ends.
+func stayAwake(ctx context.Context) error {
+	if runtime.GOOS != "darwin" {
+		return errors.New("--awake is for a Mac only")
+	}
+	keep := exec.CommandContext(ctx, "/usr/bin/caffeinate", "-s", "-w", strconv.Itoa(os.Getpid()))
+	if err := keep.Start(); err != nil {
+		return fmt.Errorf("this Mac cannot be kept awake: %w", err)
+	}
+	go func() { _ = keep.Wait() }()
+	return nil
+}
+
 // holdLine answers the questions of a run on this machine until it is stopped.
 func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 	if len(args) != 1 {
@@ -147,6 +163,11 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	if c.awake {
+		if err := stayAwake(ctx); err != nil {
+			return exitUnavailable, err
+		}
+	}
 	over := make(chan string, 1)
 	go func() {
 		state, err := c.States(ctx, kept.Run, func(state string) bool { return client.Run{State: state}.Ended() })

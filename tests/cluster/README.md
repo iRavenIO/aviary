@@ -12,7 +12,7 @@ Runs in real pods: a throwaway cluster (kind), the chart, and the images built f
 | `term.py` | A terminal for `live.sh` and `sign.sh`: it types, waits for a text and changes the size of its window |
 | `sign.sh`, `git.Dockerfile` | A commit and a connection to a Git server are signed with a key that stays outside the cluster |
 | `logs.sh` | Keeps what the pods of the runs say. The job shows it when a case fails |
-| `mac-model.sh` | Claude Code and Codex with a made-up sign-in that stays on this machine: a cut line, a renewed sign-in, and a search for it in the cluster |
+| `mac-model.sh` | Claude Code and Codex with a made-up sign-in that stays on this machine: a line that is away until the run stands still, a renewed sign-in, and a search for it in the cluster |
 | `keeper.Dockerfile` | The keeper image with an injector that answers as a model. No release builds it |
 
 ## How to use it

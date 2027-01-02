@@ -52,6 +52,30 @@ box() { # the namespace and the name of the pod of a run
   kubectl get runs.aviary.iraven.io -A -o json | jq -r --arg run "$1" '.items[] | select(.status.id == $run) | .status.namespace' | head -1
 }
 
+# shellcheck disable=SC2329 # soon calls them
+still() { av status "$1" 2> /dev/null | grep -q 'stands still since'; }
+# shellcheck disable=SC2329
+goes() { ! still "$1"; }
+states() { # the states of the processes of the program of a run
+  local home pod
+  home=$(box "$1")
+  pod=$(kubectl -n "$home" get pods -o json | jq -r '[.items[] | select(any(.spec.containers[]; .name == "agent")) | .metadata.name][0]')
+  # shellcheck disable=SC2016 # the shell in the pod reads it
+  timeout 20 kubectl -n "$home" exec "$pod" -- /bin/sh -c 'for p in /proc/[0-9]*; do
+    [ "$(stat -c %u "$p" 2> /dev/null)" != 1000 ] || sed "s/.*) \(.\) .*/\1/" "$p/stat" 2> /dev/null; done'
+}
+# away <name> <run> <the process of the line>: the line is gone until the run stands still, and for a while longer
+away() {
+  kill "$3"; wait "$3" || true
+  echo "the line of $1 is cut"
+  soon 90 still "$2" || { bad "$1 does not stand still without its line"; return; }
+  sleep 15
+  local all; all=$(states "$2" | sort | uniq -c | tr -s '\n ' ' ')
+  echo "the processes of $1:$all"
+  case $all in *' T '*) ;; *) bad "$1: no process stands still" ;; esac
+  case $all in *' S '* | *' R '* | *' D '*) bad "$1: a process goes on" ;; esac
+}
+
 # one <agent> <slot> <choice> <word> <what it shows at the end>
 one() {
   local agent=$1 word=$4 want=$5 name=$1.$4 run home pod first status=0
@@ -68,10 +92,6 @@ one() {
     soon 240 has "$name.said" 'the line stands' || bad "$name has no line"
     soon 240 asked "$agent" slow || bad "$name: no slow call came"
     sleep 5
-    echo "the line of $name is cut"
-    kill "$first"; wait "$first" || true
-    sleep 10
-    line "$name"; first=$!
   else
     soon 240 asked "$agent" '[a-z_]*_\(use\|call\)' || bad "$name: the command did not begin"
     home=$(box "$run")
@@ -81,6 +101,9 @@ one() {
     echo "the sign-ins are renewed"
     renewed "$agent"
   fi
+  away "$name" "$run" "$first"
+  line "$name"; first=$!
+  soon 60 goes "$run" || bad "$name does not go on with its line"
   wait "$follows" || status=$?
   cat "$name.out" "$name.err" "$name.said"
   [ "$status" = 0 ] || bad "$name ended with $status"
@@ -92,7 +115,7 @@ one() {
 asked() { grep -qa "\"host\":\"$(hostOf "$1")\",\"path\":\"[^\"]*\",\"answer\":\"$2\"" provider.log; }
 hostOf() { case $1 in codex) echo chatgpt.com ;; *) echo api.anthropic.com ;; esac; }
 
-say "two agents, each with a line that is cut in an answer, and with a sign-in that is renewed in a run"
+say "two agents, each with a line that is cut until the run stands still, and with a sign-in that is renewed in a run"
 for what in "claude-code anthropic claude-code-mac" "codex openai-chatgpt chatgpt-mac"; do
   read -r agent slot choice <<< "$what"
   one "$agent" "$slot" "$choice" SPIKE-SLOW forty-two > "$agent.slow.txt" 2>&1 || echo "::error::$agent.slow stopped" >> "$agent.slow.txt" &

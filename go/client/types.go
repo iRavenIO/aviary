@@ -123,6 +123,11 @@ type Run struct {
 			State string `json:"state"`
 		} `json:"secrets"`
 	} `json:"waiting_for"`
+	// Standby is nil while the program does not stand still.
+	Standby *struct {
+		Reason string `json:"reason"`
+		Since  string `json:"since"`
+	} `json:"standby"`
 	End *struct {
 		Reason     string `json:"reason"`
 		ExitStatus *int   `json:"exit_status"`

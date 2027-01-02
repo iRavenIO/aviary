@@ -141,3 +141,38 @@ func TestAStopBetweenTheKeepersAndTheEnd(t *testing.T) {
 		t.Errorf("%+v", v.Faults)
 	}
 }
+
+// Since when a run stands still is read out of its log, and only while it goes on.
+func TestARunThatStandsStill(t *testing.T) {
+	p := newPlace(t)
+	c := p.open()
+	k := p.keeper(c, runA, 1, spool1)
+	k.hello()
+	said := func(step, since string) intake.Item {
+		attrs := []record.Member{record.Field("note", record.TextValue("standby")), record.Field("step", record.TextValue(step))}
+		if since != "" {
+			attrs = append(attrs, record.Field("since", record.TextValue(since)))
+		}
+		return intake.Item{Kind: intake.ItemEvent, Event: record.Event{Kind: "system", Origin: "host.vm", Trust: "host", Outcome: "ok",
+			Summary: "The program " + step, Ts: 1_798_859_045_000_000, Attrs: record.ObjectValue(attrs...)}}
+	}
+	is := func(want string) {
+		t.Helper()
+		known, there, err := c.Look(context.Background(), runA)
+		if err != nil || !there {
+			t.Fatal(there, err)
+		}
+		if got := known.Standby; want == "" && !got.IsZero() || want != "" && got.Format(time.RFC3339) != want {
+			t.Errorf("%v and not %q", got, want)
+		}
+	}
+	const since = "2027-01-02T10:00:00Z"
+	k.send(start(), beat())
+	is("")
+	k.send(said("begun", since), beat(), beat())
+	is(since)
+	k.send(said("over", ""))
+	is("")
+	k.send(said("begun", since), end("interrupted"))
+	is("")
+}
