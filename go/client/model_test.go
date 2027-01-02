@@ -108,6 +108,45 @@ func TestACallToTheModel(t *testing.T) {
 }
 
 // An answer that breaks off is not given as a whole one.
+// The agent looks for its own account in the list, and makes no call when it is not there.
+func TestTheAccountThatTheBoxKnows(t *testing.T) {
+	way, err := ReadSignInWay(resources, "codex", "openai-chatgpt", "chatgpt-mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const list = `{"accounts":[{"id":"acc-1","name":"acc-1 of mine"},{"id":"acc-2"}]}`
+	kind, asked := "", ""
+	m := &ModelCaller{Way: way, SignIn: func(context.Context) (SignIn, error) { return SignIn{Token: "a", Account: "acc-1"}, nil }}
+	answer := list
+	m.Transport = provider(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("Chatgpt-Account-Id") != "acc-1" {
+			t.Errorf("%v", r.Header)
+		}
+		asked = r.Header.Get("Accept-Encoding")
+		got := said(http.StatusOK, answer)
+		got.Header.Set("Content-Type", kind)
+		return got, nil
+	})
+	const get = "GET /backend-api/wham/accounts/check HTTP/1.1\r\nhost: chatgpt.com\r\naccept-encoding: gzip\r\n"
+	const post = "POST /backend-api/codex/responses HTTP/1.1\r\nhost: chatgpt.com\r\nchatgpt-account-id: in-the-box\r\ncontent-length: 2\r\n\r\n{}"
+	long := `"acc-1"` + strings.Repeat(" ", mostAccounts)
+	for name, c := range map[string]struct{ call, kind, answer, want string }{
+		"the list":            {get + "chatgpt-account-id: in-the-box\r\n\r\n", "application/json; charset=utf-8", list, strings.Replace(list, `"acc-1"`, `"in-the-box"`, 1)},
+		"a name that is none": {get + "chatgpt-account-id: in\"the\r\n\r\n", "application/json", list, list},
+		"no JSON":             {get + "chatgpt-account-id: in-the-box\r\n\r\n", "text/plain", list, list},
+		"too long":            {get + "chatgpt-account-id: in-the-box\r\n\r\n", "application/json", long, long},
+		"a call of the model": {post, "application/json", list, list},
+	} {
+		kind, answer = c.kind, c.answer
+		if status, body, err := askModel(t, m, c.call); err != nil || status != http.StatusOK || body != c.want {
+			t.Errorf("%s: %d %.200q %v", name, status, body, err)
+		}
+		if name == "the list" && asked != "identity" {
+			t.Errorf("a list that is packed as %q cannot be read", asked)
+		}
+	}
+}
+
 func TestAnAnswerThatBreaksOff(t *testing.T) {
 	way, err := ReadSignInWay(resources, "claude-code", "anthropic", "claude-code-mac")
 	if err != nil {

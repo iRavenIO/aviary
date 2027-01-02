@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -52,6 +53,7 @@ type ModelCall struct {
 const (
 	mostCallHead = 64 << 10
 	mostCallBody = 32 << 20
+	mostAccounts = 1 << 20
 	// signInWait is how long a call waits for a person who signs in again.
 	signInWait  = 5 * time.Minute
 	signInPause = 5 * time.Second
@@ -187,7 +189,37 @@ func (m *ModelCaller) send(ctx context.Context, from *http.Request, body []byte,
 	if transport == nil {
 		transport = modelTransport
 	}
-	return transport.RoundTrip(to) // it follows no redirect
+	box := from.Header.Get(m.Way.AccountHeader)
+	ask := from.Method == http.MethodGet && in.Account != "" && accountID.MatchString(box)
+	if ask {
+		to.Header.Set("Accept-Encoding", "identity")
+	}
+	got, err := transport.RoundTrip(to) // it follows no redirect
+	if err != nil || !ask {
+		return got, err
+	}
+	return got, nameAccount(got, in.Account, box)
+}
+
+// nameAccount puts the account that the box knows in the place of the real one in an answer that lists the accounts. The agent looks
+// for its own there, and makes no call when it is missing.
+func nameAccount(got *http.Response, is, box string) error {
+	if kind, _, _ := mime.ParseMediaType(got.Header.Get("Content-Type")); kind != "application/json" || got.Header.Get("Content-Encoding") != "" {
+		return nil
+	}
+	rest := got.Body
+	start, err := io.ReadAll(io.LimitReader(rest, mostAccounts+1))
+	if err != nil {
+		return errors.Join(err, rest.Close())
+	}
+	if len(start) <= mostAccounts {
+		start = bytes.ReplaceAll(start, []byte(`"`+is+`"`), []byte(`"`+box+`"`))
+	}
+	got.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(start), rest), rest}
+	return nil
 }
 
 // modelTransport asks for nothing of its own: what the agent did not say about a compressed answer is not said here.
