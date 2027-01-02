@@ -10,7 +10,7 @@ import (
 
 func TestOpenNeedsUsersOfTheirOwn(t *testing.T) {
 	base := t.TempDir()
-	for _, u := range []Users{{}, {1, 2, 3, 0}, {1, 2, 2, 3}, {1, 2, 3, 1}} {
+	for _, u := range []Users{{}, {1, 2, 3, 0, 0}, {1, 2, 2, 3, 0}, {1, 2, 3, 1, 0}, {1, 2, 3, 4, 4}} {
 		if c, err := Open(context.Background(), base, u); err == nil {
 			c.Close()
 			t.Errorf("%+v was taken", u)

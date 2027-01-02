@@ -1,7 +1,7 @@
 # pod
 
 The gateway as the keeper of a run on a cluster sees it: the keeper's ends of the named sockets to the
-three helpers, and the messages on them.
+three helpers, and to `av-line` in a run with a line to a Mac, and the messages on them.
 
 ## What is here
 

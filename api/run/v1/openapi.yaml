@@ -469,6 +469,9 @@ paths:
         5. The key it seals to is the one with `use` = `secret` in `keys` of the statement. There is no
            other copy in the answer.
 
+        A run whose request has `line` gives a key with `use` = `line` too, also after it has started. It is the key of the
+        program `av-line`, and the Mac pins it after the same checks.
+
         A client without a pinned key does not seal. It uses a credential the place holds.
       x-aviary-served-by: keeper
       x-aviary-role: control
@@ -902,6 +905,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Control" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/line:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: openLine
+      tags: [live]
+      summary: Carry one connection of the Mac line to the gateway of the run.
+      description: >-
+        For a run whose request has `line`. After `101` the connection carries bytes that the keeper cannot read: a TLS 1.3
+        session between the Mac and the program `av-line`, with the key that the caller named in `line.pin` at one end and the key
+        with `use` = `line` of `getSealingKey` at the other. `link` is a random name that the Mac gives to one link. The
+        connections of one link have the same. Another one is taken only while the line does not stand. This call is a WebSocket:
+        [streams.md](streams.md), section 2, says how it carries the bytes.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, invalid_request, invalid_access, limit_reached, unavailable]
+      x-aviary-records: ["`system` with `note` = `line` and `step` = `up` or `down` when the line begins to stand and when it breaks. Not for each connection."]
+      x-aviary-limits: ["Only the one who made the run. 4 connections at a time."]
+      parameters:
+        - name: link
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[A-Z2-7]{26}$" }
+      responses:
+        "101":
+          description: The WebSocket is open.
         "4XX": { $ref: "#/components/responses/Error" }
         "5XX": { $ref: "#/components/responses/Error" }
 
@@ -1503,6 +1535,7 @@ components:
             keeper asks for the state when the run starts: a run that is not there, one of somebody else and
             one without a state end the new run with the same `not_offered`.
           $ref: "#/components/schemas/RunId"
+        line: { $ref: "#/components/schemas/LineRequest" }
         network_rules:
           description: Not offered in this version. Rules for this run beyond the keys of the policy.
           type: array
@@ -2063,6 +2096,23 @@ components:
       properties:
         control: { type: string, enum: [mode, model, effort] }
         value: { type: string, minLength: 1, maxLength: 256 }
+
+    LineRequest:
+      description: >-
+        The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine`
+        ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the
+        public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.
+      type: object
+      required: [pin, channels]
+      additionalProperties: false
+      properties:
+        pin: { $ref: "#/components/schemas/Digest" }
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: { type: string, enum: [sign, model, files] }
 
     AccessAnswer:
       description: >-

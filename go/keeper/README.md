@@ -1,6 +1,6 @@
 # keeper
 
-The program that drives one run on a cluster. It stands in the keeper pod, beside the three helpers of the
+The program that drives one run on a cluster. It stands in the keeper pod, beside the helpers of the
 gateway, and the machine of the run connects to it. The module joins three parts that know nothing of each
 other:
 
@@ -8,7 +8,7 @@ other:
 |---|---|---|
 | The states of a run and the order of its steps | [`go/run`](../run/README.md) | `keeper.go` gives it the interfaces it asks for |
 | The connection to the guest program | [`go/link`](../link/README.md) | `guest.go`, `output.go` |
-| The helpers `av-netstack`, `av-proxy`, `av-injector` | [`gateway/pod`](../../gateway/pod/README.md) | `helpers.go` |
+| The helpers `av-netstack`, `av-proxy`, `av-injector`, and `av-line` in a run with a line | [`gateway/pod`](../../gateway/pod/README.md) | `helpers.go` |
 
 | File | What |
 |---|---|
@@ -18,6 +18,7 @@ other:
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `rules.go` | The network rules of a live run: a person changes them in one step, or not at all |
 | `questions.go` | What the program asks for and a person allows or denies |
+| `line.go` | The line to the Mac of the person: the key of `av-line`, its connections, and the records about it |
 | `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |

@@ -109,7 +109,7 @@ func refuse(code run.Code, message string, details map[string]any) error {
 }
 
 // toKeeper are the calls that go on to the keeper of the run.
-var toKeeper = []string{"GET sealing-key", "PUT secrets/*", "GET terminal", "POST execs", "GET execs", "GET execs/*", "GET execs/*/stream",
+var toKeeper = []string{"GET sealing-key", "GET line", "PUT secrets/*", "GET terminal", "POST execs", "GET execs", "GET execs/*", "GET execs/*/stream",
 	"POST execs/*/signal", "PUT files", "GET files", "PATCH settings", "POST controls", "GET access-requests", "POST access-requests/*/answer", "POST extend"}
 
 func init() {

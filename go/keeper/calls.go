@@ -112,6 +112,13 @@ func (c *calls) joinMain(ctx context.Context, r run.Record) error {
 	return nil
 }
 
+// began says whether the run's own program was started.
+func (c *calls) began() bool {
+	c.joins.Lock()
+	defer c.joins.Unlock()
+	return c.launched
+}
+
 // launch is called right before the run's own program starts, after its opening is in the log. What cannot be recorded does
 // not happen: without the records of who joined, it does not start.
 func (c *calls) launch(ctx context.Context) error {
@@ -230,6 +237,8 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 	case key == "GET sealing-key" && len(rest) == 0:
 		answer, err := c.k.sealingKey(r.Context())
 		return http.StatusOK, answer, err
+	case key == "GET line" && len(rest) == 0:
+		return 0, nil, c.line(w, r, by)
 	case key == "PUT secrets" && len(rest) == 1:
 		var in run.SealedSecret
 		if err := body(w, r, &in); err != nil {

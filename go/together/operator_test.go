@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	aviary "github.com/iRavenIO/aviary/go/client"
 	"github.com/iRavenIO/aviary/go/core/session"
 	"github.com/iRavenIO/aviary/go/keeper"
 	"github.com/iRavenIO/aviary/go/kinds/v1alpha1"
@@ -74,6 +75,15 @@ func byTheOperator(t *testing.T, core *theCore, keeperIP, other, node string, se
 		settings = maps.Clone(settings)
 		delete(settings, withAPerson)
 		r.Spec.Interaction = "terminal"
+	}
+	if asked, is := settings[withALine].(*aviary.Line); is {
+		settings = maps.Clone(settings)
+		delete(settings, withALine)
+		r.Spec.Line = &v1alpha1.Line{Pin: v1alpha1.Digest(asked.Pin)}
+		for _, c := range asked.Channels {
+			r.Spec.Line.Channels = append(r.Spec.Line.Channels, v1alpha1.LineChannel(c))
+		}
+		r.Spec.RequestDigest = v1alpha1.Digest(run.DigestOf([]byte("the body that this client sent")))
 	}
 	var rule *v1alpha1.PolicyDocument
 	if document, is := settings[policyOfTheServer].(string); is { // here it is that of the ClusterPolicy
@@ -231,6 +241,19 @@ func (p *place) stand(m *made) {
 	helper("av-netstack", []*os.File{framesOfHelper, netstackProxy}, "--vm-fd", "3", "--proxy-fd", "4", "--control-fd", "5", "--record-fd", "6", "--mac", flagOf(t, m.keeper, "netstack", "--mac"))
 	helper("av-proxy", []*os.File{proxyNetstack, proxyInjector}, "--netstack-fd", "3", "--injector-fd", "4", "--control-fd", "5", "--record-fd", "6", "--rules", rules, "--run-id", flagOf(t, m.keeper, "proxy", "--run-id"))
 	helper("av-injector", []*os.File{injectorProxy}, "--proxy-fd", "3", "--control-fd", "4", "--record-fd", "5", "--run-id", flagOf(t, m.keeper, "injector", "--run-id"))
+
+	if slices.ContainsFunc(m.keeper.Spec.Containers, func(c corev1.Container) bool { return c.Name == "line" }) {
+		keeperLine, lineKeeper := sockets(t, syscall.SOCK_STREAM)
+		ours, theirs := ends, []*os.File{lineKeeper}
+		for range 2 { // control, then records
+			a, b := sockets(t, syscall.SOCK_STREAM)
+			ours, theirs = append(ours, a), append(theirs, b)
+		}
+		c := exec.Command(lineProgram(t))
+		c.Env, c.ExtraFiles = append(os.Environ(), "AVIARY_TEST_LINE=yes"), theirs
+		p.helpers = append(p.helpers, start(t, "av-line", c))
+		ends = append(ours, keeperLine)
+	}
 
 	self := must[string](t)(os.Executable())
 	c := exec.Command(self, p.folder+"/run.json", p.folder+"/message")

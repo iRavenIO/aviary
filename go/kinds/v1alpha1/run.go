@@ -52,11 +52,30 @@ type Run struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// +required
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus) && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus) && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes) && has(self.line) == has(oldSelf.line) && (!has(self.line) || self.line == oldSelf.line))",message="the request of a run cannot be changed; create another run"
 	Spec RunSpec `json:"spec"`
 	// +optional
 	Status RunStatus `json:"status,omitempty"`
 }
+
+// Line names the key of a Mac for one run, and what the run may ask that Mac for.
+type Line struct {
+	// Pin is the SHA-384 of the public key that the client made for this run.
+	//
+	// +required
+	Pin Digest `json:"pin"`
+
+	// +required
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=3
+	Channels []LineChannel `json:"channels"`
+}
+
+// LineChannel is what one request to the Mac is about.
+//
+// +kubebuilder:validation:Enum=sign;model;files
+type LineChannel string
 
 // RunList is a list of runs.
 //
@@ -167,6 +186,11 @@ type RunSpec struct {
 	//
 	// +optional
 	Resumes RunID `json:"resumes,omitempty"`
+
+	// Line lets the run ask the Mac of whoever made it, over a connection that the Mac opens.
+	//
+	// +optional
+	Line *Line `json:"line,omitempty"`
 
 	// StartBefore is a time after which the run must not start, at most 30 days after the creation. Who made the Run can
 	// then tell from its end whether its work may have run: see the failures start_expired and start_unknown. Without it a

@@ -288,6 +288,9 @@ func (e *end) serve() {
 		if wipes {
 			_ = pod.Send(e.records, pod.CloneLoginGone{})
 		}
+		if m.Type == "line-config" {
+			_ = pod.Send(e.records, pod.LineKey{Public: linePublic})
+		}
 		if m.Type == "make-sealing-key" {
 			_ = pod.Send(e.records, pod.SealingKey{Public: standKey})
 		}

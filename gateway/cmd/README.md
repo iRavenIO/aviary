@@ -10,11 +10,12 @@ inherited and calls a package in [internal](../internal/README.md).
 | `av-netstack/` | [The network stack of one VM](av-netstack/README.md) |
 | `av-proxy/` | [The HTTP and TLS proxy of one run](av-proxy/README.md) |
 | `av-injector/` | [The credential injector of one run](av-injector/README.md) |
+| `av-line/` | [The end of the Mac line in a keeper pod](av-line/README.md) |
 | `av-registry/` | [The container image cache](av-registry/README.md) |
 
 ## How to use it
 
-Build all four, from the repository root:
+Build all five, from the repository root:
 
 ```sh
 make build-go

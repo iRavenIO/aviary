@@ -40,5 +40,5 @@ They have a relay that keeps, changes, repeats and cuts what passes, a gateway t
 
 ## Not finished
 
-Nothing uses it yet: the program `av-line`, the call of the run API and the channels come with
-[issue 94](https://github.com/iRavenIO/aviary/issues/94) and those after it.
+[`av-line`](../../gateway/cmd/av-line/README.md) is the end in a run and `Client.Line` of [go/client](../client/README.md) the one on a
+Mac. What asks and what answers on the channels is not built.

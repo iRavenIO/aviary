@@ -26,6 +26,14 @@ type Request struct {
 	Policy       *Policy                    `json:"policy,omitempty"`
 	// Resumes is an ended run of the same person, whose conversation and files this one goes on with.
 	Resumes string `json:"resumes,omitempty"`
+	// Line lets the run ask this Mac, over a connection that the Mac opens with Client.Line.
+	Line *Line `json:"line,omitempty"`
+}
+
+// Line names the key of the Mac for one run, and all that the run may ask for.
+type Line struct {
+	Pin      string   `json:"pin"`
+	Channels []string `json:"channels"`
 }
 
 // Policy is the policy of the client. It can only tighten.

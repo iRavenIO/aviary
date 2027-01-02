@@ -17,6 +17,7 @@ descriptors from each other, so each pair of parts that may talk has a folder of
 | `keeper-proxy` | keeper | proxy | `control`, `records` |
 | `keeper-injector` | keeper | injector | `control`, `records` |
 | `netstack-proxy` | proxy | netstack | `streams` |
+| `keeper-line` | keeper | line | `control`, `records`, `streams` |
 | `proxy-injector` | injector | proxy | `streams` |
 
 ## How to use it

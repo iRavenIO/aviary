@@ -119,6 +119,7 @@ replace (
 	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
+	github.com/iRavenIO/aviary/go/line => ../line
 	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/record => ../record
 	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite

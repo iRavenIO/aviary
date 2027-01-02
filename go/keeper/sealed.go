@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -62,8 +63,12 @@ func boundTo(s run.SecretRequest) (string, error) {
 	return string(canonical), err
 }
 
-// toInjector sends one message before the start and waits for its answer. The caller who goes away does not end it.
-func toInjector[T pod.Message](ctx context.Context, g *gateway, m pod.Message, answers <-chan T) (none T, err error) {
+func toInjector[T pod.Message](ctx context.Context, g *gateway, m pod.Message, answers <-chan T) (T, error) {
+	return ask(ctx, g, "injector", func(c *pod.Conns) net.Conn { return c.Injector.Control }, m, answers)
+}
+
+// ask sends one message to a helper and waits for its answer. The caller who goes away does not end it.
+func ask[T pod.Message](ctx context.Context, g *gateway, name string, to func(*pod.Conns) net.Conn, m pod.Message, answers <-chan T) (none T, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sealWait)
 	defer cancel()
 	g.mu.Lock()
@@ -72,7 +77,7 @@ func toInjector[T pod.Message](ctx context.Context, g *gateway, m pod.Message, a
 	if conns == nil || closing {
 		return none, errors.New("keeper: the gateway is not open")
 	}
-	if err := send(ctx, conns.Injector.Control, m); err != nil {
+	if err := send(ctx, to(conns), m); err != nil {
 		g.fail(err)
 		return none, err
 	}
@@ -82,7 +87,7 @@ func toInjector[T pod.Message](ctx context.Context, g *gateway, m pod.Message, a
 	case <-g.down:
 		return none, g.why
 	case <-ctx.Done():
-		err := fmt.Errorf("%w: injector does not answer about a sealed secret", ErrHelper)
+		err := fmt.Errorf("%w: %s does not answer about a key", ErrHelper, name)
 		g.fail(err)
 		return none, err
 	}
@@ -150,17 +155,33 @@ func (g *gateway) Secret(ctx context.Context, name string, s run.SealedSecret) e
 	return nil
 }
 
-// sealingKey is what a client gets: the key of the injector in a statement that the core signed.
+// sealingKey is what a client gets: the key of the injector while the run waits for secrets, and the one of av-line when the run
+// has a line, in a statement that the core signed.
 func (k *Keeper) sealingKey(ctx context.Context) (run.SealingKey, error) {
-	if r, _ := k.driver.Run(); r.State != run.Waiting {
+	r, _ := k.driver.Run()
+	line := k.gateway.line.asked != nil && !r.State.Ended() && r.State != run.Preparing
+	if r.State != run.Waiting && !line {
 		return run.SealingKey{}, wrongState(string(r.State), "The run does not wait for secrets.")
 	}
-	public, err := k.gateway.sealingKey(ctx)
-	if err != nil {
-		return run.SealingKey{}, err
+	var keys []runkey.Key
+	if r.State == run.Waiting {
+		public, err := k.gateway.sealingKey(ctx)
+		if err != nil && (!line || !errors.Is(err, errNotWaiting)) {
+			return run.SealingKey{}, err
+		}
+		if err == nil {
+			keys = append(keys, runkey.Key{Use: runkey.UseSecret, Alg: runkey.AlgSecret, Public: public})
+		}
+	}
+	if line {
+		public, err := k.gateway.lineKey(ctx)
+		if err != nil {
+			return run.SealingKey{}, err
+		}
+		keys = append(keys, runkey.Key{Use: runkey.UseLine, Alg: runkey.AlgSession, Public: public})
 	}
 	signed, err := k.cfg.Core.SignKeys(ctx, intake.KeyRequest{Seconds: int64((k.cfg.Limits.Supply + statementMargin) / time.Second),
-		Keys: []runkey.Key{{Use: runkey.UseSecret, Alg: runkey.AlgSecret, Public: public}}})
+		Keys: keys})
 	if err != nil {
 		return run.SealingKey{}, err
 	}

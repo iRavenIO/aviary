@@ -5,12 +5,16 @@ go 1.27.0
 
 require (
 	github.com/iRavenIO/aviary/go/core v0.0.0
+	github.com/iRavenIO/aviary/go/line v0.0.0
+	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0
 	github.com/iRavenIO/aviary/go/run v0.0.0
 )
 
 replace (
 	github.com/iRavenIO/aviary/go/core => ../core
+	github.com/iRavenIO/aviary/go/line => ../line
+	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/record => ../record
 	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite
 )

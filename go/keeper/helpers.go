@@ -54,6 +54,13 @@ var may = map[string]func(pod.Message) bool{
 		}
 		return false
 	},
+	"line": func(m pod.Message) bool {
+		switch m.(type) {
+		case pod.LineKey, pod.LineState:
+			return true
+		}
+		return false
+	},
 }
 
 const (
@@ -64,7 +71,7 @@ const (
 	quietWait = 5 * time.Second
 )
 
-// gateway is run.Gateway over the three helpers. A helper that goes away before the end closes Down.
+// gateway is run.Gateway over the helpers. A helper that goes away before the end closes Down.
 type gateway struct {
 	connect func(context.Context) (*pod.Conns, error)
 	// secrets are those of the request, and variables the placeholders that the last start made for them.
@@ -110,6 +117,8 @@ type gateway struct {
 		opened chan pod.SecretOpened
 	}
 
+	line *macLine
+
 	numbered uint64       // the last set-rules, for the one who holds talk
 	inForce  chan inForce // what the helpers answer to one
 
@@ -124,7 +133,7 @@ type gateway struct {
 
 func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []netip.Prefix, w *Walls, record func(string, pod.Message), fallen func(Fall)) *gateway {
 	g := &gateway{
-		inForce: make(chan inForce),
+		inForce: make(chan inForce), line: newMacLine(nil),
 		connect: connect, blocked: blocked, walls: w, record: record, fallen: fallen,
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
 		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
@@ -208,6 +217,9 @@ func (g *gateway) Open(ctx context.Context) error {
 		{name: "proxy", conn: c.Proxy, done: make(chan struct{})},
 		{name: "injector", conn: c.Injector, done: make(chan struct{})},
 	}
+	if g.line.asked != nil {
+		g.all = append(g.all, &helper{name: "line", conn: c.Line, done: make(chan struct{})})
+	}
 	for _, h := range g.all {
 		go g.listen(h)
 	}
@@ -289,7 +301,7 @@ func (g *gateway) listen(h *helper) {
 	}
 }
 
-// answers takes what the injector says about sealed secrets. Only who asked waits for it, so an answer that nobody asked
+// answers takes what a helper says about keys and rules. Only who asked waits for it, so an answer that nobody asked
 // for is a fault.
 func (g *gateway) answers(h *helper, m pod.Message) bool {
 	late := time.NewTimer(sealWait)
@@ -298,6 +310,17 @@ func (g *gateway) answers(h *helper, m pod.Message) bool {
 	case pod.SealingKey:
 		select {
 		case g.sealed.keys <- v:
+			return true
+		case <-late.C:
+		case <-g.down:
+			return true
+		}
+	case pod.LineState:
+		g.line.up.Store(v.Up)
+		return true
+	case pod.LineKey:
+		select {
+		case g.line.keys <- v:
 			return true
 		case <-late.C:
 		case <-g.down:

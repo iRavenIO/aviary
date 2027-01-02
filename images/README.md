@@ -12,7 +12,7 @@ services. They are built for arm64 and amd64.
 | `test_check.py` | Tests of the check, with small and hostile layouts made by the test |
 | `prepare.py` | Writes the generated half of a build context from the pins and definitions of the repository |
 | `base.Dockerfile` | The base image of a run |
-| `services.Dockerfile` | Two images for the chart: `system` (operator, relay, core, check of the network) and `keeper` (keeper and the three helpers of the gateway) |
+| `services.Dockerfile` | Two images for the chart: `system` (operator, relay, core, check of the network) and `keeper` (keeper and the four helpers of the gateway) |
 | `install-base.sh` | What the base image build runs as root |
 | `agents.Dockerfile` | The agents layer over a base that is named by digest |
 | `install-agents.sh` | What the agents layer build runs as root |

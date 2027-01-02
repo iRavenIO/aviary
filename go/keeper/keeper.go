@@ -240,6 +240,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
+	k.gateway.line = newMacLine(cfg.Request.Line)
 	if cfg.Resolve != nil {
 		k.gateway.resolve = cfg.Resolve
 	}
@@ -303,12 +304,13 @@ func New(cfg Config) (_ *Keeper, err error) {
 		Given:    true, // av-injector reads the values of secrets of the cluster itself
 		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: k.policy,
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
-			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), program.notes())
+			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), k.gateway.line.notes(cfg.Run.CreatedBy), program.notes())
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
+	go k.gateway.line.tell(talk, k.calls.began, k.store.Record)
 	if files := uploaded(cfg.Request); files != nil {
 		go k.fetchFiles(talk, *files)
 	}

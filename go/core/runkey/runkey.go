@@ -25,6 +25,8 @@ import (
 const (
 	// UseSecret opens secrets that a client sealed to the run.
 	UseSecret = "secret"
+	// UseLine is the key of av-line, which the Mac of the person checks before it speaks (docs/adr/0025-the-mac-line.md).
+	UseLine = "line"
 	// UseSession is the key with which the keeper proves itself to a client.
 	UseSession = "session"
 )
@@ -67,9 +69,9 @@ func (k Key) check() error {
 			return errors.New("runkey: the key for secrets is not one of MLKEM1024-P384")
 		}
 		return nil
-	case k.Use == UseSession && k.Alg == AlgSession:
+	case (k.Use == UseSession || k.Use == UseLine) && k.Alg == AlgSession:
 		if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P384(), append([]byte{uncompressedKey}, k.Public...)); err != nil {
-			return errors.New("runkey: the key of the session is not one of P-384")
+			return errors.New("runkey: the key of a session is not one of P-384")
 		}
 		return nil
 	}
@@ -245,7 +247,7 @@ func Open(signed []byte, want Want) (Statement, error) {
 	case want.Creator != "" && s.Creator != want.Creator:
 		return Statement{}, errors.New("runkey: the statement is about a run that somebody else created")
 	case want.Request == "" || want.Creator == "":
-		s.Keys = slices.DeleteFunc(s.Keys, func(k Key) bool { return k.Use == UseSecret })
+		s.Keys = slices.DeleteFunc(s.Keys, func(k Key) bool { return k.Use == UseSecret || k.Use == UseLine })
 	}
 	return s, nil
 }

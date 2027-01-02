@@ -39,7 +39,7 @@ RUN --network=none cd go/core && GOARCH="$TARGETARCH" go build -trimpath -ldflag
 RUN --network=none cd go/keeper && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
     -o /out/keeper/ ./cmd/aviary-keeper
 RUN --network=none cd gateway && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
-    -o /out/keeper/ ./cmd/av-netstack ./cmd/av-proxy ./cmd/av-injector
+    -o /out/keeper/ ./cmd/av-netstack ./cmd/av-proxy ./cmd/av-injector ./cmd/av-line
 
 FROM scratch AS system
 ARG VERSION

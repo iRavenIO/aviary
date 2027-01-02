@@ -269,6 +269,32 @@ spec:
                 - task
                 - session
                 type: string
+              line:
+                description: Line lets the run ask the Mac of whoever made it, over
+                  a connection that the Mac opens.
+                properties:
+                  channels:
+                    items:
+                      description: LineChannel is what one request to the Mac is about.
+                      enum:
+                      - sign
+                      - model
+                      - files
+                      type: string
+                    maxItems: 3
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  pin:
+                    description: Pin is the SHA-384 of the public key that the client
+                      made for this run.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                required:
+                - channels
+                - pin
+                type: object
               pausedStatus:
                 description: |-
                   PausedStatus is the exit status with which the program of a task says that it waits for a person. The run then
@@ -516,7 +542,8 @@ spec:
                 && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level
                 == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image)
                 || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes)
-                && (!has(self.resumes) || self.resumes == oldSelf.resumes))
+                && (!has(self.resumes) || self.resumes == oldSelf.resumes) && has(self.line)
+                == has(oldSelf.line) && (!has(self.line) || self.line == oldSelf.line))
             - message: an agent with nobody there needs a prompt and is a task
               rule: '!(self.program.kind == ''agent'' && self.interaction == ''none'')
                 || (self.life == ''task'' && has(self.inputs) && has(self.inputs.prompt))'

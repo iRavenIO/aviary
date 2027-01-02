@@ -63,6 +63,7 @@ type runFile struct {
 			Netstack int64 `json:"netstack"`
 			Proxy    int64 `json:"proxy"`
 			Injector int64 `json:"injector"`
+			Line     int64 `json:"line,omitempty"`
 		} `json:"users"`
 	} `json:"helpers"`
 	MAC     string         `json:"mac"`
@@ -140,6 +141,9 @@ func newRunFile(cfg Config, r *v1alpha1.Run, facts Facts) (runFile, error) {
 	out.Session.Listen = hostPort(podIP, SessionPort)
 	out.Helpers.Folder = pairFolder
 	out.Helpers.Users.Netstack, out.Helpers.Users.Proxy, out.Helpers.Users.Injector = netstackUser, proxyUser, injectorUser
+	if request.Line != nil {
+		out.Helpers.Users.Line = lineUser
+	}
 	walls.Listen, walls.Reports, walls.Every = []string{hostPort(podIP, WallPort)}, hostPort(podIP, ReportsPort), reportSeconds
 	walls.Canary = hostPort(podIP, CanaryPort)
 	open, err := needed(r.Spec, allowedExceptions(cfg.System, facts.Exceptions))
@@ -210,6 +214,9 @@ func requestOf(s v1alpha1.RunSpec) (run.Request, []byte, error) {
 	r := run.Request{
 		Title: s.Title, Interaction: s.Interaction, Life: s.Life, Level: string(s.Level), Image: s.Image, Resumes: string(s.Resumes),
 		Program: run.Program{Kind: s.Program.Kind, Argv: words(s.Program.Argv), Cwd: string(s.Program.CWD), Agent: s.Program.Agent},
+	}
+	if s.Line != nil {
+		r.Line = &run.LineRequest{Pin: string(s.Line.Pin), Channels: words(s.Line.Channels)}
 	}
 	if s.IdleMinutes != nil {
 		r.IdleMinutes = int(*s.IdleMinutes)
@@ -345,6 +352,9 @@ func NewStart(cfg Config, ns string, r *v1alpha1.Run, facts Facts, sharedNode bo
 	}
 	out.Key = digestPrefix + v1alpha1.Digest(pins[3])
 	out.Keeper = keeperPod(cfg, ns, r.Status.ID, out.Secrets[0].Name, out.Secrets[3].Name, firstKeeper, sharedNode)
+	if r.Spec.Line != nil {
+		withLine(cfg, &out.Keeper.Spec)
+	}
 	if len(facts.Given) > 0 {
 		given := &corev1.Secret{ObjectMeta: meta(ns, givenSecret), Immutable: to(true), Data: facts.Given}
 		out.Secrets = append(out.Secrets, given)

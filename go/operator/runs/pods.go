@@ -28,6 +28,7 @@ const (
 	proxyUser
 	injectorUser
 	probeUser // in a pod of its own
+	lineUser  // only in a run with a line to a Mac
 )
 
 // linkFolder is where the guest program looks (guest/linux/internal/pod, LinkFolder).
@@ -211,6 +212,23 @@ func withGiven(s *corev1.PodSpec, secret string) {
 			c.VolumeMounts = append(c.VolumeMounts, read("given", givenFolder))
 		}
 	}
+}
+
+// withLine puts av-line beside a keeper, with the one folder that they share (docs/adr/0025).
+func withLine(cfg Config, s *corev1.PodSpec) {
+	const pair = "keeper-line"
+	for i := range s.Containers {
+		if c := &s.Containers[i]; c.Name == PartKeeper {
+			c.VolumeMounts = append(c.VolumeMounts, write(pair, pairFolder+"/"+pair))
+		}
+	}
+	s.Volumes = append(s.Volumes, empty(pair, "1Mi", corev1.StorageMediumMemory))
+	s.Containers = append(s.Containers, corev1.Container{
+		Name: "line", Image: cfg.KeeperImage, Command: []string{"/usr/local/bin/av-line"},
+		Args:            []string{"--pair-dir", pairFolder, "--keeper-uid", strconv.FormatInt(keeperUser, 10)},
+		SecurityContext: closedIn(lineUser), Resources: size("10m", "500m", "32Mi", "256Mi", "16Mi", "64Mi"),
+		VolumeMounts: []corev1.VolumeMount{write(pair, pairFolder+"/"+pair)},
+	})
 }
 
 // pullSecretOf is the copy of the registry's login in a namespace of a run. No pod mounts it.

@@ -58,6 +58,11 @@ const (
 	// are sealed to, and TypeSealingKey is the answer (ADR 0022).
 	TypeMakeSealingKey Type = "make-sealing-key"
 	TypeSealingKey     Type = "sealing-key"
+	// TypeLineConfig tells av-line whose Mac it may speak with. It answers with TypeLineKey, and then tells in
+	// TypeLineState whether the line stands (ADR 0025).
+	TypeLineConfig Type = "line-config"
+	TypeLineKey    Type = "line-key"
+	TypeLineState  Type = "line-state"
 	// TypeSealedSecret hands av-injector a sealed value, and TypeSecretOpened
 	// says whether it opened.
 	TypeSealedSecret Type = "sealed-secret"
@@ -136,6 +141,9 @@ var registry = map[Type]entry{
 	TypeMakeSealingKey: {ControlChannel, decodePlain[MakeSealingKey]},
 	TypeSealedSecret:   {ControlChannel, decodePlain[SealedSecret]},
 	TypeSealingKey:     {RecordChannel, decodePlain[SealingKey]},
+	TypeLineConfig:     {ControlChannel, decodePlain[LineConfig]},
+	TypeLineKey:        {RecordChannel, decodePlain[LineKey]},
+	TypeLineState:      {RecordChannel, decodePlain[LineState]},
 	TypeSecretOpened:   {RecordChannel, decodePlain[SecretOpened]},
 	TypeKeyQuestion:    {RecordChannel, decodePlain[KeyQuestion]},
 	TypeKeyUse:         {RecordChannel, decodePlain[KeyUse]},
