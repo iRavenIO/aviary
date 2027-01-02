@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -69,6 +70,17 @@ func byTheOperator(t *testing.T, core *theCore, keeperIP, other, node string, se
 	for _, a := range argv {
 		r.Spec.Program.Argv = append(r.Spec.Program.Argv, v1alpha1.Argument(a))
 	}
+	if settings[withAPerson] != nil {
+		settings = maps.Clone(settings)
+		delete(settings, withAPerson)
+		r.Spec.Interaction = "terminal"
+	}
+	var rule *v1alpha1.PolicyDocument
+	if document, is := settings[policyOfTheServer].(string); is { // here it is that of the ClusterPolicy
+		settings = maps.Clone(settings)
+		delete(settings, policyOfTheServer)
+		rule = &v1alpha1.PolicyDocument{Document: document, SHA384: v1alpha1.Digest(run.DigestOf([]byte(document)))}
+	}
 	r.Spec.Settings = settingsOf(t, settings)
 	r.Status = v1alpha1.RunStatus{ID: runID, Level: v1alpha1.LevelContainer, Image: &v1alpha1.OfferedImage{Name: "base", Digest: podImage[strings.Index(podImage, "@")+1:], Reference: podImage}}
 
@@ -77,6 +89,7 @@ func byTheOperator(t *testing.T, core *theCore, keeperIP, other, node string, se
 		return []netcheck.Confirmed{{Target: netcheck.Target{Name: name, Address: address}, ConfirmedAt: now}}
 	}
 	start := must[runs.Start](t)(runs.NewStart(cfg, ns, r, runs.Facts{
+		Policy:  rule,
 		Address: keeperIP, Core: v1alpha1.Digest(core.fingerprint), Blocked: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
 		Walls: runs.Walls{Others: target("elsewhere", other), Nodes: target("node", node)},
 	}, false))
