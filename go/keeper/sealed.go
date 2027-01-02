@@ -118,7 +118,7 @@ func (g *gateway) Secret(ctx context.Context, name string, s run.SealedSecret) e
 	if at < 0 || g.secrets[at].Source != nil {
 		return &run.Error{Code: run.NotFound, Message: "The run waits for no value of this name."}
 	}
-	about, err := boundTo(g.secrets[at])
+	about, err := boundTo(g.asked[at])
 	if err != nil {
 		return err
 	}

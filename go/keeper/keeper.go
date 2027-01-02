@@ -186,14 +186,18 @@ func (c Config) isolationOfRun() *Isolation {
 
 // New makes a keeper and begins to listen for the machine. Close ends what Drive did not.
 func New(cfg Config) (_ *Keeper, err error) {
+	program, err := agentOf(cfg.Request, cfg.Agents)
+	if err != nil {
+		return nil, err
+	}
+	asked := cfg.Request.Secrets
+	if cfg.Request.Secrets, err = program.signIn(asked); err != nil {
+		return nil, err
+	}
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}
 	if cfg.Limits, err = cfg.fit(); err != nil {
-		return nil, err
-	}
-	program, err := agentOf(cfg.Request, cfg.Agents)
-	if err != nil {
 		return nil, err
 	}
 	k := &Keeper{cfg: cfg}
@@ -223,7 +227,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		return nil, err
 	}
 	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, k.store.helper, k.store.fallen)
-	k.gateway.secrets, k.gateway.countries = cfg.Request.Secrets, cfg.Countries
+	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
 	if cfg.Resolve != nil {
 		k.gateway.resolve = cfg.Resolve

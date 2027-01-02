@@ -127,3 +127,47 @@ func TestAnAgentThatCannotStart(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSignInOfAnAgent(t *testing.T) {
+	t.Parallel()
+	of := func(id, secrets string) (*agent, []run.SecretRequest, error) {
+		r, _, err := run.ParseRequest([]byte(strings.TrimSuffix(agentBody(id, "terminal", "", ""), "}") + `,"secrets":[` + secrets + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := agentOf(r, agentsHere)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := a.signIn(r.Secrets)
+		if err == nil && r.Secrets[0].Use.Slot == "" {
+			t.Error("the request was changed")
+		}
+		return a, out, err
+	}
+	a, got, err := of("codex", `{"name":"a","use":{"slot":"openai","choice":"api-key"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := got[0].Use; !slices.Equal(u.Hosts, []string{"api.openai.com"}) || u.Header != "authorization" || u.Format != "Bearer {secret}" || u.Variable != "OPENAI_API_KEY" || u.Slot != "" {
+		t.Errorf("%+v", u)
+	}
+	if err := a.take(map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := a.start("", nil, false); err != nil || !slices.Contains(s.Argv, `model_provider="aviary"`) {
+		t.Errorf("without the arguments of the sign-in: %q %v", s.Argv, err)
+	}
+	if err := a.take(map[string]any{keyAgentSignIn: "chatgpt-mac"}); err == nil {
+		t.Error("two ways to sign in were taken")
+	}
+	for name, one := range map[string][2]string{
+		"a slot it does not have": {"codex", `{"name":"a","use":{"slot":"anthropic","choice":"api-key"}}`},
+		"the sign-in of a Mac":    {"claude-code", `{"name":"a","use":{"slot":"anthropic","choice":"claude-code-mac"}}`},
+		"two sign-ins":            {"claude-code", `{"name":"a","use":{"slot":"anthropic","choice":"api-key"}},{"name":"b","use":{"slot":"anthropic","choice":"subscription"}}`},
+	} {
+		if _, _, err := of(one[0], one[1]); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
