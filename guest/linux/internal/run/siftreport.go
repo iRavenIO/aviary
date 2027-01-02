@@ -130,7 +130,7 @@ func (r *Runner) openSiftReports(uid, gid int) {
 	if path == "" {
 		return
 	}
-	conn, err := listenModeSocket(path, uid, gid)
+	conn, err := listenModeSocket(path, uid, gid, 0o600)
 	if err == nil {
 		err = siftCredentials(conn)
 		if err != nil {

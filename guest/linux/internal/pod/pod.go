@@ -47,6 +47,8 @@ type Machine interface {
 	Build(ctx context.Context, c link.Configure) (Device, error)
 	// Start starts a program as the ordinary user, without any right. When ctx ends first, it starts none.
 	Start(ctx context.Context, s link.Start) (Process, error)
+	// Modes gives each permission mode that the hook of an agent reports, until stop is called.
+	Modes(said func(mode string)) (stop func(), err error)
 	// SignalAll sends a signal to every process of the program. It gives syscall.ESRCH when there is none.
 	SignalAll(sig syscall.Signal) error
 	// Drops says how many packets the filter threw away.

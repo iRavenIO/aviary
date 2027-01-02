@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -182,6 +183,7 @@ const (
 	kindExited     kind = 0x45
 	kindStopped    kind = 0x46
 	kindDrops      kind = 0x61 // on ReportsChannel only
+	kindMode       kind = 0x62 // on ReportsChannel only
 
 	// These and those from 0x80 on, which both ends send, are on FilesChannel only.
 	kindPut     kind = 0x21
@@ -283,10 +285,23 @@ type Start struct {
 	// Form says what the guest must know of an agent, as JSON text: the files of its home. The guest writes them before the
 	// program starts, with no other rights than the program has. Empty for a command and for an exec.
 	Form string `json:"form,omitempty"`
+	// Files belong to root and lie below /etc. The guest writes them before the program starts, and the program can read
+	// and not change them. Only with a Form.
+	Files []RootFile `json:"files,omitempty"`
 }
 
-// MaxForm is the most bytes of a Form.
-const MaxForm = 4 << 10
+// RootFile is one file of root that everybody can read.
+type RootFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// MaxForm is the most bytes of a Form. MaxRootFiles and MaxRootBytes are the most files of a Start and their bytes.
+const (
+	MaxForm      = 4 << 10
+	MaxRootFiles = 16
+	MaxRootBytes = 32 << 10
+)
 
 // Started says that the program of a Start runs. Its streams are open.
 type Started struct {
@@ -333,6 +348,14 @@ type Stop struct {
 // Stopped answers Stop when no process of the program is left. Files can still be moved.
 type Stopped struct{}
 
+// Mode is on ReportsChannel: the permission mode that the agent is in, as its own hook said. It is a claim of the program.
+type Mode struct {
+	Mode string `json:"mode"`
+}
+
+// Modes are the values of a Mode.
+var Modes = []string{"default", "acceptEdits", "plan", "bypassPermissions"}
+
 // Drops is on ReportsChannel: how many packets tried to leave past the tunnel since the start.
 type Drops struct {
 	Packets uint64 `json:"packets"`
@@ -350,6 +373,7 @@ func (Exited) kind() kind     { return kindExited }
 func (Stop) kind() kind       { return kindStop }
 func (Stopped) kind() kind    { return kindStopped }
 func (Drops) kind() kind      { return kindDrops }
+func (Mode) kind() kind       { return kindMode }
 
 func must(ok bool, what string) error {
 	if !ok {
@@ -421,6 +445,17 @@ func (m Start) check() error {
 		return refused("the terminal")
 	case m.Form != "" && (m.ID != MainExec || m.Root || len(m.Form) > MaxForm || bad(m.Form)):
 		return refused("the form of an agent")
+	case len(m.Files) > MaxRootFiles || len(m.Files) > 0 && m.Form == "":
+		return refused("the files of root")
+	}
+	paths, bytes := map[string]struct{}{}, 0
+	for _, f := range m.Files {
+		_, twice := paths[f.Path]
+		bytes += len(f.Text)
+		if twice || bad(f.Path) || bad(f.Text) || !strings.HasPrefix(f.Path, "/etc/") || path.Clean(f.Path) != f.Path || len(f.Path) > 256 || bytes > MaxRootBytes {
+			return refused("the files of root")
+		}
+		paths[f.Path] = struct{}{}
 	}
 	names := make(map[string]struct{}, len(m.Env))
 	for _, e := range m.Env {
@@ -455,6 +490,7 @@ func (m Stop) check() error {
 }
 func (Stopped) check() error { return nil }
 func (Drops) check() error   { return nil }
+func (m Mode) check() error  { return must(slices.Contains(Modes, m.Mode), "the permission mode") }
 
 // sender says which end sends messages of a kind, zero for both, and on which channel.
 func (k kind) sender() (Side, string) {
@@ -465,7 +501,7 @@ func (k kind) sender() (Side, string) {
 		return GuestSide, FilesChannel.Name
 	case k >= 0x20 && k < 0x40:
 		return KeeperSide, FilesChannel.Name
-	case k == kindDrops:
+	case k == kindDrops || k == kindMode:
 		return GuestSide, ReportsChannel.Name
 	case k >= 0x40:
 		return GuestSide, ControlChannel.Name
@@ -574,6 +610,8 @@ func decodeMessage(k kind, b []byte) (Message, error) {
 		return strictly[Stopped](b)
 	case kindDrops:
 		return strictly[Drops](b)
+	case kindMode:
+		return strictly[Mode](b)
 	case kindPut:
 		return strictly[Put](b)
 	case kindGet:

@@ -21,6 +21,8 @@ over the link is in section 8 of [its specification](../../../../go/link/SPEC.md
 | `network.go` | The device's addresses, the routes, the packet filter, the resolver |
 | `machine_linux.go` | The real machine: tap device, terminals, signals |
 | `launch_linux.go` | Gives up every right and becomes the program |
+| `folders.go` | Takes the folders of root out of everybody's hands |
+| `agentfiles.go` | What belongs to root and comes with an agent, and the reports of its hook |
 | `walls.go` | The system call filter of the program, as a table |
 | `init_linux.go` | Process 1, and the start of the guest |
 | `pod_other.go` | Says that Linux is needed |
@@ -47,6 +49,8 @@ The container starts `aviary-guest --pod`. What it needs:
 | The workspace | A folder that user 1000 can write to. The guest makes no folder as root in it |
 | `update-ca-certificates` | In the image, if the run has a certificate authority |
 | `/usr/local/share/ca-certificates`, `/etc/ssl/certs` | Root can write to them, if the run has a certificate authority. With a read-only root file system they are empty volumes, which `update-ca-certificates` fills |
+| `/run`, and every folder below `/etc` | Nobody but root can write there once the guest has begun. It takes the right away from a volume that everybody can write to |
+| `/etc/claude-code`, for Claude Code | With a read-only root file system a volume, for the files of root that come with the agent |
 | `/etc/resolv.conf` | Can be written, or names only 192.168.127.1 already |
 | User and group 1000 | The program's. They need no entry in `/etc/passwd` |
 
