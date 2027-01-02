@@ -54,6 +54,8 @@ struct RunTracePage: View {
     @State private var settings: SessionSettingsModel?
     /// The "Keep running" card of the panel; nil with no daemon.
     @State private var keepRunning: KeepRunningModel?
+    /// The live folder of a run on a cluster.
+    @State private var folder: RunFolderModel
     private let initialDetailStates: [BlobSlot: BlobState]
     /// The groups of the session settings that are open at first; none but in a test.
     private let openGroups: Set<String>
@@ -96,6 +98,8 @@ struct RunTracePage: View {
         onOpenRun: (@MainActor (String) -> Void)? = nil
     ) {
         let active = Formatting.isActive(run.state)
+        // What only a run on this Mac has. A cluster run gets no button for it.
+        let here = run.place == nil ? changesClient : nil
         let feed = client.map { EventFeed(client: $0, runId: run.id) }
         let timeline = feed.map { RunTimelineModel(sharing: $0, runActive: active) }
         let network = client.flatMap { client in
@@ -119,42 +123,43 @@ struct RunTracePage: View {
                 runId: run.id, client: changesClient, didChange: onChangesDecision),
             memoryTab: MemoryTabModel(
                 runId: run.id, loader: loader,
-                files: (changesClient as? any RunMemoryClient).map {
+                files: (here as? any RunMemoryClient).map {
                     RunMemoryModel(runId: run.id, client: $0)
                 }),
             history: changesClient as? any FileHistoryClient,
-            terminalClient: changesClient as? any TerminalClient, onResume: onResume,
+            terminalClient: changesClient as? any TerminalClient,
+            onResume: run.place == nil ? onResume : nil,
             onDelete: onDelete,
-            fileDrop: (changesClient as? any FileImportClient).map {
+            fileDrop: (here as? any FileImportClient).map {
                 RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
-            }, shells: shells,
-            settingsTab: (changesClient as? any RunSettingsClient).map {
+            }, shells: run.place == nil ? shells : nil,
+            settingsTab: (here as? any RunSettingsClient).map {
                 RunSettingsModel(
                     runId: run.id, projectPath: run.cwd, client: $0, agentId: run.agentId,
                     golden: changesClient as? any GoldenImagesClient)
             },
-            contextFiles: (changesClient as? any ContextFilesClient).map {
+            contextFiles: (here as? any ContextFilesClient).map {
                 ContextFilesModel(runId: run.id, client: $0)
             },
-            contextTools: (changesClient as? any RunToolsClient).map {
+            contextTools: (here as? any RunToolsClient).map {
                 let tools = RunToolsModel(
                     runId: run.id, projectRoot: run.cwd, runActive: active, client: $0)
                 tools.onRestarted = onOpenRun
                 return tools
             },
-            contextSift: (changesClient as? any ContextSiftClient).map {
+            contextSift: (here as? any ContextSiftClient).map {
                 ContextSiftModel(runId: run.id, client: $0)
             },
-            macSync: changesClient as? any MacSyncClient,
-            containers: (changesClient as? any RunContainersClient).map {
+            macSync: here as? any MacSyncClient,
+            containers: (here as? any RunContainersClient).map {
                 RunContainersModel(client: $0, runId: run.id, runActive: active)
             },
-            browser: (changesClient as? any RunBrowserClient).map {
+            browser: (here as? any RunBrowserClient).map {
                 RunBrowserModel(client: $0, runId: run.id, runActive: active)
             },
-            keepRunning: (policyClient as? any KeepRunningClient).map {
+            keepRunning: (run.place == nil ? policyClient as? any KeepRunningClient : nil).map {
                 KeepRunningModel(client: $0, run: run)
-            })
+            }, places: changesClient as? any PlacesClient)
     }
 
     /// For tests: models that are already loaded.
@@ -172,9 +177,10 @@ struct RunTracePage: View {
         contextTools: RunToolsModel? = nil, contextSift: ContextSiftModel? = nil,
         macSync: (any MacSyncClient)? = nil, containers: RunContainersModel? = nil,
         browser: RunBrowserModel? = nil, keepRunning: KeepRunningModel? = nil,
-        openGroups: Set<String> = []
+        places: (any PlacesClient)? = nil, openGroups: Set<String> = []
     ) {
         self.openGroups = openGroups
+        self._folder = State(initialValue: RunFolderModel(runId: run.id, client: places))
         self._keepRunning = State(initialValue: keepRunning)
         self.macSync = macSync
         self._containers = State(initialValue: containers)
@@ -395,6 +401,9 @@ struct RunTracePage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             // The bar fits itself to the width: icons for the last tabs, then a menu.
             tabBar
+                // The page opens on the tab of the run before it, which this one may not have.
+                .onAppear { if hiddenTabs.contains(tab) { tab = .terminal } }
+            RunPlaceNotices(run: run, folder: folder)
             fileDropLine
             macCopyNoticeLine
             stuckNoticeLine
@@ -412,9 +421,14 @@ struct RunTracePage: View {
         .padding(.trailing, showsPanel ? Tokens.Spacing.l : 0)
     }
 
+    /// The tabs that a cluster run has nothing for.
+    private var hiddenTabs: Set<TraceTab> {
+        run.place == nil ? [] : [.browser, .containers, .settings]
+    }
+
     private var tabBar: some View {
         PillTabBar(
-            tabs: TraceTab.allCases.map {
+            tabs: TraceTab.allCases.filter { !hiddenTabs.contains($0) }.map {
                 PillTab(
                     id: $0, title: $0.rawValue, symbol: symbol(for: $0),
                     count: $0 == .changes ? toReview : nil)

@@ -125,7 +125,9 @@ struct RunsPage: View {
                 sshNotice: { folder in
                     await SSHKeyModel.notice(
                         folder: folder, client: model.changesClient as? any SSHKeyClient)
-                })
+                },
+                places: model.places,
+                signInNote: { await model.signInNote(agentId: $0) })
         }
         .task(id: model.newRunShown) { if model.newRunShown { await model.refreshAgentLists() } }
         .alert(

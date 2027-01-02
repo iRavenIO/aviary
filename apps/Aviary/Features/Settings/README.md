@@ -9,6 +9,7 @@ The Settings page: sign-in, credentials, data, and every configuration key.
 | `SettingsPage.swift` | The page and its tabs |
 | `AccountSection.swift` | The optional account: server, sign-in forms, policy in force, when it was last asked for, "Check now" |
 | `AllSettingsSection.swift` | Every policy or preference key |
+| `PlacesSection.swift` | The clusters that runs can go to: add one with its place file, or remove one |
 | `SSHKeySection.swift` | The one SSH key that runs may use |
 | `KeysSection.swift` | The keys of the person: add, list, replace, remove |
 | `CredentialsSection.swift` | Stored credentials, grouped |

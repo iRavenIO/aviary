@@ -4,7 +4,8 @@ A run on a cluster normally works on a copy, and you review its changes at the e
 real one: the changes of the run come to it while the run works, and yours go to the run. It is for an agent that you trust, as
 `--fs direct` is for a run on the Mac.
 
-It is a preview, with the command [`aviary-run`](../go/client/cmd/aviary-run/README.md). The app does not show it yet.
+It is a preview. Use it with the command [`aviary-run`](../go/client/cmd/aviary-run/README.md), or in the app: in New Run choose a
+cluster under "Runs on", then "The folder itself, live" under "Files". The page of the run says when files wait for your choice.
 
 ## Use it
 

@@ -26,3 +26,4 @@ Numbers 0001 to 0007 have no file.
 | [0024](0024-warm-boxes.md) | Warm boxes | proposed |
 | [0025](0025-the-mac-line.md) | The Mac line: a closed connection from a run to the person's Mac | accepted |
 | [0026](0026-a-live-copy-of-the-project-folder.md) | A live copy of the project folder between the Mac and a run on a cluster | accepted |
+| [0027](0027-cluster-runs-in-the-app.md) | Runs on a cluster in the app of the Mac | accepted |

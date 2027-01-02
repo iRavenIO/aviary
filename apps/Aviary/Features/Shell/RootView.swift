@@ -306,7 +306,8 @@ struct RootView: View {
         guard let run = model.runs.first(where: { $0.id == request.runId }) else {
             return "Run \(request.runId)"
         }
-        return RunNaming.name(run, agent: RunsRowMapper.agentName(run.agentId))
+        let name = RunNaming.name(run, agent: RunsRowMapper.agentName(run.agentId))
+        return run.place.map { "\(name), on \(RunPlaceText.name($0))" } ?? name
     }
 
     private func appliedNotice(_ notice: AppliedNotice) -> some View {

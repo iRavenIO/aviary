@@ -47,7 +47,7 @@ public final class PlacesModel {
         }
     }
 
-    static func name(ofFile path: String) -> String {
+    nonisolated static func name(ofFile path: String) -> String {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         return name.isEmpty ? "Cluster" : name
     }

@@ -22,6 +22,10 @@ struct NewRunSheet: View {
     let onOpenAccount: () -> Void
     /// What to say about the SSH key of a folder before the run starts.
     let sshNotice: (String) async -> String?
+    /// The clusters of the person. Nil: the sheet is for this Mac only.
+    let places: PlacesModel?
+    /// Which sign-in of an agent pays for a run on a cluster, in one sentence.
+    let signInNote: (String) async -> String?
 
     @Environment(\.closedKeys) private var closed
     @AppStorage(AppPresence.openAtLoginKey) private var openAtLogin = false
@@ -31,6 +35,7 @@ struct NewRunSheet: View {
     @State private var memoryText = ""
     @State private var modelText = ""
     @State private var sshText: String?
+    @State private var signInText: String?
     /// The folder whose Direct mount waits for the person's confirmation.
     @State private var confirmingFolder: String?
     @FocusState private var taskFocused: Bool
@@ -52,7 +57,9 @@ struct NewRunSheet: View {
         busy: Bool = false, moreShown: Bool = false, defaults: UserDefaults = .standard,
         onStart: @escaping (NewRunChoice) -> Void, onCancel: @escaping () -> Void,
         signInNeeded: Bool = false, onOpenAccount: @escaping () -> Void = {},
-        sshNotice: @escaping (String) async -> String? = { _ in nil }
+        sshNotice: @escaping (String) async -> String? = { _ in nil },
+        places: PlacesModel? = nil,
+        signInNote: @escaping (String) async -> String? = { _ in nil }
     ) {
         self.agents = agents
         self.errorText = errorText
@@ -63,6 +70,8 @@ struct NewRunSheet: View {
         self.signInNeeded = signInNeeded
         self.onOpenAccount = onOpenAccount
         self.sshNotice = sshNotice
+        self.places = places
+        self.signInNote = signInNote
         var first = choice
         if first.agentId == nil { first.agentId = agents.first?.id }
         _choice = State(initialValue: first)
@@ -139,6 +148,7 @@ struct NewRunSheet: View {
     {
         let choice = remembered.standing(under: closed)
         return (choice.opensNetwork ? [NewRunChoice.openNetworkWarning] : [])
+            + (choice.placeId != nil && choice.liveFolder == true ? [RunPlaceText.liveWarning] : [])
             + (DirectShareConfirmation.impliesDirect(choice)
                 ? [DirectShareConfirmation.caption] : [])
             + (choice.runsAsRoot ? [NewRunChoice.rootWarning] : [])
@@ -217,7 +227,8 @@ struct NewRunSheet: View {
                 sshText = nil
                 if let folder = choice.folder { sshText = await sshNotice(folder) }
             }
-        if let sshText { NoteLine(text: sshText, kind: .warning) }
+        if let sshText, !onCluster { NoteLine(text: sshText, kind: .warning) }
+        if let places { placeRows(places) }
         row("Agent") {
             menu(
                 "Agent", agents.map { ($0.id, $0.title) }, selection: choice.agentId ?? "",
@@ -238,6 +249,12 @@ struct NewRunSheet: View {
             wide { note(Self.networkNote) }
         }
         if choice.hostsStandWithNetwork { hostsRow }
+        if onCluster { clusterFilesRows } else { filesRows }
+    }
+
+    private var onCluster: Bool { choice.placeId != nil }
+
+    @ViewBuilder private var filesRows: some View {
         row("Files") {
             closable(NewRunChoice.Key.files) {
                 optionMenu(
@@ -282,6 +299,87 @@ struct NewRunSheet: View {
             confirmingFolder = choice.folder
         } else {
             onStart(choice.without(closed))
+        }
+    }
+
+    // MARK: A cluster
+
+    private static let addPlace = "+"
+
+    @ViewBuilder private func placeRows(_ places: PlacesModel) -> some View {
+        row("Runs on") {
+            menu(
+                "Runs on",
+                [("", RunPlaceText.thisMac)] + places.places.map { ($0.id, Self.title($0)) }
+                    + [(Self.addPlace, RunPlaceText.add)],
+                selection: choice.placeId ?? ""
+            ) { id in
+                if id == Self.addPlace {
+                    addCluster(places)
+                } else {
+                    choice.placeId = id.isEmpty ? nil : id
+                }
+            }
+        }
+        .task {
+            await places.load()
+            dropGonePlace(places)
+        }
+        .onChange(of: choice.placeId) { dropGonePlace(places) }
+        if let text = places.errorText { NoteLine(text: text, kind: .warning) }
+        if onCluster {
+            wide {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    note(RunPlaceText.preview)
+                    if let signInText { note(signInText) }
+                }
+            }
+            .task(id: choice.agentId) {
+                signInText = nil
+                if let agent = choice.agentId { signInText = await signInNote(agent) }
+            }
+            row("Level") {
+                menu(
+                    "Level",
+                    RunLevel.allCases.reversed().map { ($0.rawValue, RunPlaceText.levelTitle($0)) },
+                    selection: (choice.level ?? .vm).rawValue
+                ) { choice.level = RunLevel(rawValue: $0) }
+            }
+            wide { note(RunPlaceText.levelNote(choice.level ?? .vm)) }
+        }
+    }
+
+    /// A kept choice can name a cluster that the person removed.
+    private func dropGonePlace(_ places: PlacesModel) {
+        if places.isLoaded, !places.places.contains(where: { $0.id == choice.placeId }) {
+            choice.placeId = nil
+        }
+    }
+
+    static func title(_ place: RunPlace) -> String { EventRows.safe(place.name, limit: 64) }
+
+    @ViewBuilder private var clusterFilesRows: some View {
+        row("Files") {
+            closable(NewRunChoice.Key.files) {
+                menu(
+                    "Files", [("", RunPlaceText.copyTitle), ("live", RunPlaceText.liveTitle)],
+                    selection: choice.liveFolder == true ? "live" : ""
+                ) { choice.liveFolder = $0 == "live" ? true : nil }
+            }
+        }
+        row("SSH key") {
+            menu(
+                "SSH key", [("", "Not for this run"), ("key", "The run may ask for it")],
+                selection: choice.placeSSHKey == true ? "key" : ""
+            ) { choice.placeSSHKey = $0 == "key" ? true : nil }
+        }
+        if choice.placeSSHKey == true { wide { note(RunPlaceText.sshNote) } }
+    }
+
+    private func addCluster(_ places: PlacesModel) {
+        guard let path = PlacesSection.choosePlaceFile() else { return }
+        Task {
+            if let new = await places.add(path: path, name: "") { choice.placeId = new.id }
         }
     }
 
@@ -363,6 +461,11 @@ struct NewRunSheet: View {
             }
         }
         if !choice.hostsStandWithNetwork { hostsRow }
+        if !onCluster { localRows }
+    }
+
+    /// What only a run on this Mac has.
+    @ViewBuilder private var localRows: some View {
         row("User in the VM") {
             closable(NewRunChoice.Key.guestUser) {
                 optionMenu(

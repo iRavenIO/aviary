@@ -118,7 +118,10 @@ extension NewRunChoice {
         var out = self
         if closed[Key.network] != nil { out.networkMode = nil }
         if closed[Key.allow] != nil { out.allowText = "" }
-        if closed[Key.files] != nil { out.filesystemMode = nil }
+        if closed[Key.files] != nil {
+            out.filesystemMode = nil
+            out.liveFolder = nil
+        }
         if closed[Key.model] != nil { out.model = nil }
         if closed[Key.effort] != nil { out.effort = nil }
         if closed[Key.guestUser] != nil { out.guestUser = nil }

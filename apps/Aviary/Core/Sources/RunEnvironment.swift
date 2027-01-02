@@ -105,12 +105,22 @@ public enum RunEnvironmentText {
         let mac = machine.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
         let folder = run.cwd
         let name = folder.split(separator: "/").last.map(String.init) ?? folder
-        var lines = [
-            EnvironmentLine(
+        let machineLine =
+            run.place.map {
+                EnvironmentLine(
+                    key: "Machine", value: RunPlaceText.name($0), detail: RunPlaceText.level($0),
+                    help: nil)
+            }
+            ?? EnvironmentLine(
                 key: "Machine", value: "This Mac",
-                detail: run.profile.isEmpty ? "VM" : "VM, \(run.profile)", help: mac),
+                detail: run.profile.isEmpty ? "VM" : "VM, \(run.profile)", help: mac)
+        let live = run.place?.folder
+        var lines = [
+            machineLine,
             EnvironmentLine(key: "Folder", value: name, detail: folder, help: folder),
-            EnvironmentLine(key: "Files", value: copyWithReview, detail: nil, help: nil),
+            EnvironmentLine(
+                key: "Files", value: live == nil ? copyWithReview : RunPlaceText.liveTitle,
+                detail: live.map(RunPlaceText.folderState), help: nil),
             EnvironmentLine(
                 key: "Branch", value: branchWord(head), detail: detachedNote(head),
                 help: branchHelp),
@@ -118,6 +128,12 @@ public enum RunEnvironmentText {
                 key: "Network", value: network.map(SessionSettingsText.networkMode) ?? notYetKnown,
                 detail: nil, help: nil, isLoading: network == nil && networkLoading),
         ]
+        if let signIn = run.place?.signIn {
+            lines.append(
+                EnvironmentLine(
+                    key: "Sign-in", value: EventRows.safe(signIn, limit: 64), detail: nil, help: nil
+                ))
+        }
         if let model {
             lines.append(
                 EnvironmentLine(

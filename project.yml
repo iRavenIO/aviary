@@ -186,6 +186,8 @@ targets:
         product: AviaryWorkspace
       - package: Aviary
         product: AviaryRuns
+      - package: Aviary
+        product: AviaryRemote
 
   aviary-cli:
     type: tool

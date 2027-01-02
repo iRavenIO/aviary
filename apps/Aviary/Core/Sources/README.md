@@ -10,6 +10,9 @@ no window is needed.
 |---|---|
 | `AppModel.swift` | The one model of the app |
 | `ActionLockModel.swift` | The lock, and the one place that asks for the password |
+| `PlacesModel.swift`, `DaemonClient+Places.swift` | The clusters of the person, and the calls for them |
+| `RunPlaceText.swift` | The words for a run on a cluster: level, notices, live folder, sign-in |
+| `RunFolderModel.swift` | What the person decides about a live folder: one side of a file, or the undo |
 | `SSHKeyModel.swift` | The SSH key chosen once for the runs |
 | `KeysModel.swift` | The keys a person gives the runs, and the form that stores one |
 | `KeepRunning.swift` | "Keep running": words, model and daemon calls |

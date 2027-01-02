@@ -369,6 +369,10 @@ struct RunCompactRow: View {
         var text = RunRowText.subtitle(
             state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
         if chainCount > 1 { text += " · \(chainCount) runs" }
+        if let place = run.place {
+            if place.standbySince != nil { text += " · waits for your Mac" }
+            text += " · \(RunPlaceText.caption(place))"
+        }
         guard let size = DiskUseText.caption(run) else { return text }
         return "\(text) · \(size)"
     }

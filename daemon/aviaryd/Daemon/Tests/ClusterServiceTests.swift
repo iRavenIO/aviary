@@ -99,7 +99,8 @@ private final class Bench: Sendable {
         let place = place
         service = ClusterService(
             parts: .init(
-                projects: OneProject(path: project.path), config: OneConfig(direct: direct), agents: OneAgent(),
+                projects: OneProject(path: project.path), config: OneConfig(direct: direct),
+                agents: OneAgent(),
                 data: data, database: database, forbidden: forbidden,
                 checkpoints: helper.map {
                     FinalCheckpoints(

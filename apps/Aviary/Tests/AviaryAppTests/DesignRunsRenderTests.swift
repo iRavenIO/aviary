@@ -12,7 +12,7 @@ import Testing
     private static let widths: [CGFloat] = [900, 1024, 1280, 1600]
     private static let longTitle =
         "Move the checkout and the receipt printer to the new price rules and repair the tests"
-    private static let output = """
+    static let output = """
         \u{25CF} Edit src/pay.py
           -     return sum(round(i.price, 2) for i in items)
           +     exact = sum(i.price for i in items)
@@ -24,7 +24,7 @@ import Testing
           Fixed. The total is now rounded once.
         """
 
-    private static func picture(_ window: NSWindow, _ name: String, _ scheme: ColorScheme) throws {
+    static func picture(_ window: NSWindow, _ name: String, _ scheme: ColorScheme) throws {
         let view = try #require(window.contentView)
         let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: rep)

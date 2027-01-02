@@ -919,6 +919,19 @@ public final class AppModel {
 
     public func clearNewRunError() { newRunError = nil }
 
+    /// The clusters of the person. Nil without a daemon that knows them.
+    @ObservationIgnored public private(set) lazy var places: PlacesModel? =
+        (client as? any PlacesClient).map { PlacesModel(client: $0) }
+
+    /// Which sign-in of an agent pays for a run on a cluster. Nil when it is not known.
+    public func signInNote(agentId: String) async -> String? {
+        guard let reply = try? await client.signInWays(SignInWaysRequest(agentId: agentId)) else {
+            return nil
+        }
+        return RunPlaceText.signIn(reply)
+            ?? "This agent has no sign-in yet. Set one up under Settings, Credentials."
+    }
+
     /// What the policy and the enabled switches leave to the New Run sheet (finding
     /// 4); nil until read, or when the daemon cannot say.
     public private(set) var agentLists: ConfigKeysReply?

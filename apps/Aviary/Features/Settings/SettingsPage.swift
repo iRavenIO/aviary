@@ -163,7 +163,9 @@ struct SettingsPage: View {
         case .keys:
             SSHKeySection(model: sshKey)
             KeysSection(model: keys, projects: Array(Set(model.runs.map(\.projectId))))
-        case .network: networkCard
+        case .network:
+            networkCard
+            if let places = model.places { PlacesSection(model: places) }
         case .desktop:
             ClaudeDesktopSection(
                 model: desktop, runs: model.runs,

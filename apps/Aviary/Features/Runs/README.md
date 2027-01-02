@@ -21,6 +21,7 @@ The Runs page: the list of runs and, for the open run, its tabs, panels and dial
 | `PixelTerminalView.swift` | A terminal whose letters and lines stand in the same columns on every screen |
 | `RunSettingsTab.swift, RunSettingListEditor.swift` | Settings of one run |
 | `RunSessionPanel.swift, SessionSettingsView.swift, TokenUseBar.swift` | Session panel |
+| `RunPlaceViews.swift` | A run on a cluster: the notices above the tabs and the choice for files that wait |
 | `KeepRunningGroup.swift` | "Keep running" switch, restart rule, waiting run and list mark |
 | `BackgroundTasksSection.swift, BackgroundTaskDetail.swift` | Background tasks |
 | `AccessRequestSheet.swift` | The dialog of one access request: a host, a port, a folder, root or the SSH key |
