@@ -168,8 +168,6 @@ A line the last run wrote down.
 A line the last run wrote down.
 A line the last run wrote down.
 A line the last run wrote down.
-A line the last run wrote down.
-A line the last run wrote down.
 
 
 (The shared memory is cut here; the rest is left out.)

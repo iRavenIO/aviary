@@ -73,7 +73,7 @@ import Testing
         let object = try Self.file(pins)
         #expect(object["model"] as? String == "sonnet")
         #expect(object["availableModels"] as? [String] == ["sonnet", "haiku"])
-        #expect(object["permissions"] == nil)
+        #expect(object["permissions"] as? [String: String] == ["disableAutoMode": "disable"])
     }
 
     /// Security negative test: a forced model is the only available one.
@@ -102,7 +102,9 @@ import Testing
             }
         }
         let empty = try ManagedRunSettings.render(path: Self.path, allow: nil, hookSet: nil)
-        #expect(empty.map { String(decoding: $0.data, as: UTF8.self) } == "{}\n")
+        #expect(
+            empty.map { String(decoding: $0.data, as: UTF8.self) }
+                == #"{"permissions":{"disableAutoMode":"disable"}}"# + "\n")
     }
 
     /// An agent with no managed settings file (Codex) gets no file, pins or not.
@@ -130,7 +132,8 @@ import Testing
         for file in [start, report] {
             #expect(
                 String(decoding: file.data, as: UTF8.self).contains(
-                    #""permissions":{"disableBypassPermissionsMode":"disable"}"#))
+                    #""permissions":{"disableAutoMode":"disable","disableBypassPermissionsMode":"disable"}"#
+                ))
         }
     }
 

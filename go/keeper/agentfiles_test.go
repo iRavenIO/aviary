@@ -113,7 +113,7 @@ func TestWhatAPolicySaysStandsAboveTheProject(t *testing.T) {
 		return out
 	}
 	bypass := func(m map[string]any) bool {
-		return fmt.Sprint(m["permissions"]) == "map[disableBypassPermissionsMode:disable]"
+		return fmt.Sprint(m["permissions"]) == "map[disableAutoMode:disable disableBypassPermissionsMode:disable]"
 	}
 	if m := managed("", nil); m["permissions"] != nil || m["model"] != nil || m["availableModels"] != nil {
 		t.Errorf("without a policy: %v", m)
