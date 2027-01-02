@@ -492,7 +492,7 @@ private func cleanupFailures(_ log: EventLog) -> [VMID: [String]] {
 
         s.factory?.gate.open()
         #expect(await eventually { await s.h.manager.pausedVMs.isEmpty })
-        #expect(s.h.log.events.contains(.resumed(id)))
+        #expect(await eventually { s.h.log.events.contains(.resumed(id)) })
         #expect(s.h.driver(0).resumeCalls == 1)
         try await s.stopAll()
     }
