@@ -441,7 +441,7 @@ func TestEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.ends(run.Completed, run.EndExited)
-	if got := strings.Join(b.g.start.Env, ","); got != "A=1 2,HOME=/home/agent,LANG=C.UTF-8,LOGNAME=agent,PATH=/x,SHELL=/bin/bash,USER=agent" {
+	if got := strings.Join(b.g.start.Env, ","); got != "A=1 2,GIT_CONFIG_COUNT=1,GIT_CONFIG_KEY_0=safe.directory,GIT_CONFIG_VALUE_0=/workspace,HOME=/home/agent,LANG=C.UTF-8,LOGNAME=agent,PATH=/x,SHELL=/bin/bash,USER=agent" {
 		t.Error(got)
 	}
 	if strings.Contains(b.core.text(), "1 2") {

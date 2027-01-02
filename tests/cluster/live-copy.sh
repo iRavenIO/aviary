@@ -86,5 +86,5 @@ gone project/new && gone project/last || bad "what the run made is still here"
 av verify --to copy.log "$run" > /dev/null || bad "the log is not good"
 has copy.log '"note":"live-folder"' || bad "the log does not know the copy"
 ! has copy.log made-up || bad "a secret is in the log"
-if [ "$fault" != 0 ]; then ls -la project copy.line.files; cat copy.line.files/status.json || true; fi
+if [ "$fault" != 0 ]; then ls -la project copy.line.files; cat copy.line.files/status.json copy.err || true; fi
 exit "$fault"

@@ -637,6 +637,8 @@ var baseEnv = map[string]string{
 	"HOME": "/home/agent", "USER": "agent", "LOGNAME": "agent", "SHELL": "/bin/bash",
 	"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	"LANG": "C.UTF-8",
+	// The folder of the run is a volume, which belongs to root, and git refuses a repository in a folder of somebody else.
+	"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": DefaultDir,
 }
 
 // environment is what a program of the run starts with. The placeholder of a secret stands over a variable of the
