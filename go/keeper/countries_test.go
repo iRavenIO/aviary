@@ -51,19 +51,24 @@ func TestACountryReachesTheGateway(t *testing.T) {
 	})
 	b.until(run.Running)
 	e := b.h.ends["injector"]
-	e.mu.Lock()
 	said, total, parts := map[string]int{}, 0, 0
-	for _, m := range e.got {
-		if m.Type == "block-ranges" {
-			parts++
-			total = int(m.Body["total"].(float64))
-			for _, r := range m.Body["ranges"].([]any) {
-				code, _ := r.(map[string]any)["country"].(string)
-				said[code]++
+	read := func() bool { // the helper reads the frames after the keeper has written them
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		said, parts = map[string]int{}, 0
+		for _, m := range e.got {
+			if m.Type == "block-ranges" {
+				parts++
+				total = int(m.Body["total"].(float64))
+				for _, r := range m.Body["ranges"].([]any) {
+					code, _ := r.(map[string]any)["country"].(string)
+					said[code]++
+				}
 			}
 		}
+		return total > 0 && said["RU"]+said["KP"]+said[""] >= total
 	}
-	e.mu.Unlock()
+	eventually(t, "the injector has every range", read)
 	if said["RU"] == 0 || said["KP"] == 0 || said[""] == 0 || said["RU"]+said["KP"]+said[""] != total || parts != (total+pod.MaxBlockRangesPerFrame-1)/pod.MaxBlockRangesPerFrame {
 		t.Errorf("the injector is told %v of %d in %d parts", said, total, parts)
 	}
