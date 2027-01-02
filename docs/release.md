@@ -69,6 +69,15 @@ The workflow [`release`](../.github/workflows/release.yml) then
 **Once, after the first push of an image:** GitHub keeps a new package private. An owner of the organisation opens each of the four
 (`aviary-system`, `aviary-keeper`, `aviary-base`, `aviary-agents`) under Packages, Package settings, Change visibility.
 
+**Check the images of a version** from outside, for each of the four names:
+
+```sh
+docker buildx imagetools inspect ghcr.io/iravenio/aviary-system:0.15.1
+gh attestation verify oci://ghcr.io/iravenio/aviary-system:0.15.1 --repo iRavenIO/aviary
+```
+
+Expected: the first shows `linux/arm64` and `linux/amd64`, and the second ends with exit code 0.
+
 A published release is never changed. A fault in it is repaired with the next version.
 
 ## 5. Check the result from outside
