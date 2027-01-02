@@ -95,6 +95,17 @@ func handler(log *slog.Logger, signIns func() []string) http.Handler {
 	})
 	mux.HandleFunc("POST api.openai.com/v1/responses", s.openai)
 	mux.HandleFunc("POST chatgpt.com/backend-api/codex/responses", s.openai)
+	// Codex asks where the workspace of its account is before the first call, and makes no call without the answer.
+	mux.HandleFunc("GET chatgpt.com/backend-api/wham/accounts/check", func(w http.ResponseWriter, r *http.Request) {
+		if !s.accepts(r, "Authorization", "Bearer ") {
+			s.note(r, "401")
+			writeJSON(w, http.StatusUnauthorized, object{})
+			return
+		}
+		s.note(r, "accounts")
+		writeJSON(w, http.StatusOK, object{"accounts": []any{object{
+			"id": r.Header.Get("Chatgpt-Account-Id"), "workspace_backend_origin": "https://chatgpt.com", "account_routing_override": "NO_CONSTRAINT"}}})
+	})
 	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/messages", s.gateway(s.anthropic))
 	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/responses", s.gateway(s.openai))
 	mux.HandleFunc("GET "+BigPath, func(w http.ResponseWriter, r *http.Request) {

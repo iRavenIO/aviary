@@ -80,7 +80,7 @@ away() {
 one() {
   local agent=$1 word=$4 want=$5 name=$1.$4 run home pod first status=0
   printf 'Reply. %s' "$word" > "$name.prompt"
-  if ! run=$(av create --app app --level container --agent "$agent" --prompt-file "$name.prompt" --secret "name=model,slot=$2,choice=$3" --line "$name.line" 2> "$name.made"); then
+  if ! run=$(av create --app app --level container --set run.agent.skipPermissions=true --agent "$agent" --prompt-file "$name.prompt" --secret "name=model,slot=$2,choice=$3" --line "$name.line" 2> "$name.made"); then
     cat "$name.made"; bad "$name was not made"; return
   fi
   cat "$name.made"

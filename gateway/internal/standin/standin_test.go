@@ -87,6 +87,28 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// Codex asks for the workspace of its account before its first call.
+func TestTheAccountsOfASignIn(t *testing.T) {
+	c := client(t)
+	for key, want := range map[string]int{Key: http.StatusOK, "another": http.StatusUnauthorized} {
+		req, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/backend-api/wham/accounts/check", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Chatgpt-Account-Id", "acc-1")
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if res.StatusCode != want || (want == http.StatusOK) != strings.Contains(string(body), `"id":"acc-1"`) {
+			t.Errorf("status %d, body %s", res.StatusCode, body)
+		}
+	}
+}
+
 // TestOtherKeyAndOtherHost: a request without the injected key gets 401, and
 // a host other than the two model APIs gets no connection.
 func TestOtherKeyAndOtherHost(t *testing.T) {

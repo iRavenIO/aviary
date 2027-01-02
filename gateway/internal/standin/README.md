@@ -22,6 +22,9 @@ A word in the prompt chooses the answer:
 | `SPIKE-SLEEP` | A shell command that waits for 100 seconds, then a text |
 | `SPIKE-ERROR` | HTTP 401 |
 
+With a sign-in, Codex asks `chatgpt.com/backend-api/wham/accounts/check` for the workspace of its account before its first call. The
+answer names the account that it asked with, and no other place.
+
 For Codex the command goes through the shell tool the request offers, at the top or in an
 `additional_tools` item. With most models that is `exec`, a custom tool that runs a script. When the
 request offers a `tool_search`, the stand-in calls that once first. The log
