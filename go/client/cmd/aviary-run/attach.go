@@ -103,7 +103,7 @@ func (a *attached) follow(ctx context.Context) (int, error) {
 			if !reads {
 				reads = true
 				defer a.resized()()
-				go a.typing(ctx)
+				go a.typing(ctx, keyboard)
 			}
 			var exit json.RawMessage
 			exit, err = a.show(t)
@@ -203,7 +203,7 @@ func (a *attached) show(t *client.Terminal) (exit json.RawMessage, err error) {
 }
 
 // typing passes the keyboard on. Without a connection the keys are lost, as on a terminal whose line is down.
-func (a *attached) typing(ctx context.Context) {
+func (a *attached) typing(ctx context.Context, keyboard io.Reader) {
 	reads := make(chan []byte)
 	go func() {
 		defer close(reads)
