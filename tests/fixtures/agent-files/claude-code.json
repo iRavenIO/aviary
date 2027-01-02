@@ -4,7 +4,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -27,7 +27,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -50,7 +50,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"allowedMcpServers\":[],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"allowedMcpServers\":[],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -76,7 +76,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"},{\"serverName\":\"a/b \\\"c\\\" <é>\"}],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"},{\"serverName\":\"a/b \\\"c\\\" <é>\"}],\"allowManagedMcpServersOnly\":true,\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -103,7 +103,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableBypassPermissionsMode\":\"disable\"}}\n"
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\",\"disableBypassPermissionsMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -126,7 +126,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"availableModels\":[\"opus\",\"sonnet\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\"}\n"
+        "text" : "{\"availableModels\":[\"opus\",\"sonnet\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\",\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -154,7 +154,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -212,7 +212,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]}}\n"
+        "text" : "{\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"permissions\":{\"disableAutoMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",
@@ -235,7 +235,7 @@
       {
         "mode" : "0644",
         "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json",
-        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"}],\"allowManagedMcpServersOnly\":true,\"availableModels\":[\"opus\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\",\"permissions\":{\"disableBypassPermissionsMode\":\"disable\"}}\n"
+        "text" : "{\"allowedMcpServers\":[{\"serverName\":\"tracker\"}],\"allowManagedMcpServersOnly\":true,\"availableModels\":[\"opus\"],\"hooks\":{\"PostToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-output\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"*\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}],\"matcher\":\"*\"}],\"PreToolUse\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook cap-effort\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Agent\"},{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook read-gate\",\"timeout\":10,\"type\":\"command\"}],\"matcher\":\"Read\"}],\"Stop\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}],\"UserPromptSubmit\":[{\"hooks\":[{\"command\":\"/usr/local/libexec/aviary-guest hook report-mode\",\"timeout\":5,\"type\":\"command\"}]}]},\"model\":\"opus\",\"permissions\":{\"disableAutoMode\":\"disable\",\"disableBypassPermissionsMode\":\"disable\"}}\n"
       },
       {
         "mode" : "0644",

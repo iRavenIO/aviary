@@ -26,6 +26,9 @@ public enum ManagedRunSettings {
     public static let fileMode = "0644"
     /// The most bytes of the rendered file (with its final newline).
     public static let maxBytes = 6 * 1024
+    /// The agent's auto mode is always off. Aviary offers no such mode, its controls count the agent's modes without it, and the
+    /// gateway refuses the calls the agent makes in it.
+    static let noAutoMode = ["disableAutoMode": "disable"]
     /// The only top-level key a hook set's object may hold.
     public static let hooksKey = "hooks"
 
@@ -79,6 +82,7 @@ public enum ManagedRunSettings {
             object["allowedMcpServers"] = allow.map { ["serverName": $0] }
             object["allowManagedMcpServersOnly"] = true
         }
+        object["permissions"] = noAutoMode
         pins.write(into: &object)
         guard let bytes = AgentFileFormat.sortedJSON(object) else {
             throw AviaryError(
@@ -268,7 +272,8 @@ public enum ManagedRunSettings {
 
         func write(into object: inout [String: Any]) {
             if disableBypass {
-                object["permissions"] = ["disableBypassPermissionsMode": "disable"]
+                object["permissions"] = noAutoMode.merging(
+                    ["disableBypassPermissionsMode": "disable"]) { $1 }
             }
             if let model { object["model"] = model }
             if let availableModels { object["availableModels"] = availableModels }

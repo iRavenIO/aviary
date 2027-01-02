@@ -183,7 +183,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -426,7 +426,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -664,7 +664,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -913,7 +913,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -1175,7 +1175,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -1438,7 +1438,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -1696,7 +1696,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -1965,7 +1965,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -2207,7 +2207,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -2450,7 +2450,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -2688,7 +2688,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -2937,7 +2937,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -3199,7 +3199,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -3462,7 +3462,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -3720,7 +3720,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -3989,7 +3989,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -4231,7 +4231,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -4474,7 +4474,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -4712,7 +4712,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -4961,7 +4961,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -5223,7 +5223,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -5486,7 +5486,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -5744,7 +5744,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -6013,7 +6013,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -6256,7 +6256,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -6500,7 +6500,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -6739,7 +6739,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -6989,7 +6989,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -7252,7 +7252,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -7516,7 +7516,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -7775,7 +7775,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -8045,7 +8045,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -8288,7 +8288,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -8532,7 +8532,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -8771,7 +8771,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -9021,7 +9021,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -9284,7 +9284,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -9548,7 +9548,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -9807,7 +9807,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -10077,7 +10077,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -10320,7 +10320,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -10564,7 +10564,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -10803,7 +10803,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -11053,7 +11053,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -11316,7 +11316,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -11580,7 +11580,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -11839,7 +11839,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -12109,7 +12109,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -12351,7 +12351,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -12594,7 +12594,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -12832,7 +12832,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -13081,7 +13081,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -13343,7 +13343,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -13606,7 +13606,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -13864,7 +13864,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -14133,7 +14133,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -14375,7 +14375,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -14618,7 +14618,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -14856,7 +14856,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -15105,7 +15105,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -15367,7 +15367,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -15630,7 +15630,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -15888,7 +15888,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -16157,7 +16157,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -16399,7 +16399,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -16642,7 +16642,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -16880,7 +16880,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -17129,7 +17129,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -17391,7 +17391,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -17654,7 +17654,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -17912,7 +17912,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -18181,7 +18181,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -18424,7 +18424,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -18668,7 +18668,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -18907,7 +18907,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -19157,7 +19157,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:f493454993d2865d",
+              "data" : "@text:966b476e84e06321",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -19420,7 +19420,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -19684,7 +19684,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -19943,7 +19943,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -20213,7 +20213,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4475d57834e25f57",
+              "data" : "@text:6058499af5e42aa2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -20456,7 +20456,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -20700,7 +20700,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -20939,7 +20939,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -21189,7 +21189,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:a7f7abbf0c00e4cd",
+              "data" : "@text:3a41c8b19c784df2",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -21452,7 +21452,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -21716,7 +21716,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -21975,7 +21975,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -22245,7 +22245,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5d4337274d17f4e9",
+              "data" : "@text:9f02183c98188fa5",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -22488,7 +22488,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -22732,7 +22732,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -22971,7 +22971,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -23221,7 +23221,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -23484,7 +23484,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -23748,7 +23748,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -24007,7 +24007,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -24277,7 +24277,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -24515,7 +24515,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "eyJob29rcyI6eyJQb3N0VG9vbFVzZSI6W3siaG9va3MiOlt7ImNvbW1hbmQiOiIvdXNyL2xvY2FsL2xpYmV4ZWMvYXZpYXJ5LWd1ZXN0IGhvb2sgY2FwLW91dHB1dCIsInRpbWVvdXQiOjEwLCJ0eXBlIjoiY29tbWFuZCJ9XSwibWF0Y2hlciI6IioifV19fQo=",
+              "data" : "@text:76bdecf85c94d3b4",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -24718,7 +24718,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "eyJob29rcyI6eyJQb3N0VG9vbFVzZSI6W3siaG9va3MiOlt7ImNvbW1hbmQiOiIvdXNyL2xvY2FsL2xpYmV4ZWMvYXZpYXJ5LWd1ZXN0IGhvb2sgY2FwLW91dHB1dCIsInRpbWVvdXQiOjEwLCJ0eXBlIjoiY29tbWFuZCJ9XSwibWF0Y2hlciI6IioifV19fQo=",
+              "data" : "@text:76bdecf85c94d3b4",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -24921,7 +24921,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:8d2619ad34d7473c",
+              "data" : "@text:5de8e769c102a29c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -25124,7 +25124,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:8d2619ad34d7473c",
+              "data" : "@text:5de8e769c102a29c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -25332,7 +25332,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:8d2619ad34d7473c",
+              "data" : "@text:5de8e769c102a29c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -25540,7 +25540,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:e0ee4e1da39b886f",
+              "data" : "@text:637498360ee4cd95",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -25748,7 +25748,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -25991,7 +25991,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:5697619ea0990f5f",
+              "data" : "@text:203eada48a6df5a9",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -26235,7 +26235,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             }
@@ -26434,7 +26434,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             }
@@ -26633,12 +26633,12 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
             {
-              "data" : "@text:435a8d791743d399",
+              "data" : "@text:a603eb530082d14f",
               "mode" : "0644",
               "path" : "/etc/claude-code/aviary-memory.md"
             },
@@ -26842,12 +26842,12 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:e0ee4e1da39b886f",
+              "data" : "@text:637498360ee4cd95",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
             {
-              "data" : "@text:ea7c5028ea4eb205",
+              "data" : "@text:650ae9f14172d949",
               "mode" : "0644",
               "path" : "/etc/claude-code/aviary-memory.md"
             },
@@ -27050,7 +27050,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:d5deb54daa2bacf1",
+              "data" : "@text:12cd0d942be70bad",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -27300,7 +27300,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -27550,7 +27550,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -27814,7 +27814,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:9685ce516c3fd1b6",
+              "data" : "@text:8fc8940ebb9dd15c",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -28073,7 +28073,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:064c3cb2f8546503",
+              "data" : "@text:7511180935ea9420",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -28317,7 +28317,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -28526,7 +28526,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -28770,7 +28770,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -29033,7 +29033,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -29272,7 +29272,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:3f2c26571c580076",
+              "data" : "@text:11bb47c0a94eee03",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },
@@ -29518,7 +29518,7 @@
           "shareTag" : "share",
           "systemFiles" : [
             {
-              "data" : "@text:4edd25d8c3edd7d2",
+              "data" : "@text:7aa8304fe32ad80a",
               "mode" : "0644",
               "path" : "/etc/claude-code/managed-settings.d/50-aviary-run.json"
             },

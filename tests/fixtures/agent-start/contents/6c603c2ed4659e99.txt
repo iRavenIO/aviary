@@ -1,1 +1,0 @@
-{"hooks":{"PostToolUse":[{"hooks":[{"command":"/usr/local/libexec/aviary-guest hook cap-output","timeout":10,"type":"command"}],"matcher":"*"}]}}

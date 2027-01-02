@@ -74,9 +74,12 @@ func (d *Definition) ManagedFile(m Managed) (f File, ok bool, err error) {
 		}
 		all["allowedMcpServers"], all["allowManagedMcpServersOnly"] = names, true
 	}
+	// Aviary offers no auto mode: its controls count the modes without it, and the gateway refuses the calls made in it.
+	permissions := map[string]any{"disableAutoMode": "disable"}
 	if m.NoBypass {
-		all["permissions"] = map[string]any{"disableBypassPermissionsMode": "disable"}
+		permissions["disableBypassPermissionsMode"] = "disable"
 	}
+	all["permissions"] = permissions
 	if m.Model != "" {
 		all["model"] = m.Model
 	}

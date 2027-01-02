@@ -26,15 +26,19 @@ import Testing
     private static let ends =
         #""Stop":[{"hooks":["# + report + #"]}],"UserPromptSubmit":[{"hooks":["# + report
         + #"]}]"#
-    static let todayNoSetBase = "{}\n"
+    static let todayNoSetBase = #"{"permissions":{"disableAutoMode":"disable"}}"# + "\n"
     static let todayNoSetReport =
         #"{"hooks":{"PostToolUse":[{"hooks":["# + report + #"],"matcher":"*"}],"# + ends
-        + "}}\n"
+        + #"},"permissions":{"disableAutoMode":"disable"}}"# + "\n"
     static let todaySetBase =
-        #"{"hooks":{"PostToolUse":[{"hooks":["# + cap + #"],"matcher":"*"}]}}"# + "\n"
+        #"{"hooks":{"PostToolUse":[{"hooks":["# + cap
+        + #"],"matcher":"*"}]},"permissions":{"disableAutoMode":"disable"}}"#
+        + "\n"
     static let todaySetReport =
         #"{"hooks":{"PostToolUse":[{"hooks":["# + cap + #"],"matcher":"*"},{"hooks":["#
-        + report + #"],"matcher":"*"}],"# + ends + "}}\n"
+        + report + #"],"matcher":"*"}],"# + ends
+        + #"},"permissions":{"disableAutoMode":"disable"}}"#
+        + "\n"
 
     static func context(_ attach: AgentDefinition.Context.SiftAttach?) -> AgentDefinition.Context {
         AgentDefinition.Context(

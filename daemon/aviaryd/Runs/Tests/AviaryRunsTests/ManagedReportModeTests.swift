@@ -56,7 +56,9 @@ import Testing
         let base = try claude().managedSettingsStart(
             hookSet: nil, allow: nil,
             loadHookSet: { (_: String) throws(AviaryError) -> Data in Data() })
-        #expect(base.map { String(decoding: $0.data, as: UTF8.self) } == "{}\n")
+        #expect(
+            base.map { String(decoding: $0.data, as: UTF8.self) }
+                == #"{"permissions":{"disableAutoMode":"disable"}}"# + "\n")
     }
 
     @Test func aHookSetKeepsItsHooksAndGetsTheReportHook() throws {

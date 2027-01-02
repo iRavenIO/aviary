@@ -21,6 +21,8 @@ import Testing
         AgentContextFile(
             id: "rules", title: "Rules", base: .workspace, path: ".claude/rules", folder: true),
     ]
+    /// What each file has.
+    static let noAuto = #""permissions":{"disableAutoMode":"disable"}"#
     static let context = AgentDefinition.Context(
         mcpArgs: ["--strict-mcp-config", "--mcp-config={file}"], hookSets: ["aviary-context"],
         managedSettings: path, files: files)
@@ -43,14 +45,17 @@ import Testing
         let mcp =
             #""allowedMcpServers":[{"serverName":"github"},{"serverName":"jira"}],"#
             + #""allowManagedMcpServersOnly":true"#
-        #expect(try render(nil, nil) == "{}\n")
+        #expect(try render(nil, nil) == "{" + Self.noAuto + "}\n")
         #expect(
             try render([], nil)
-                == #"{"allowedMcpServers":[],"allowManagedMcpServersOnly":true}"# + "\n")
-        #expect(try render(["github", "jira"], nil) == "{" + mcp + "}\n")
-        #expect(try render(nil, Self.hooks) == "{" + Self.hooksSorted + "}\n")
+                == #"{"allowedMcpServers":[],"allowManagedMcpServersOnly":true,"#
+                + Self.noAuto + "}\n")
+        #expect(try render(["github", "jira"], nil) == "{" + mcp + "," + Self.noAuto + "}\n")
         #expect(
-            try render(["github", "jira"], Self.hooks) == "{" + mcp + "," + Self.hooksSorted + "}\n"
+            try render(nil, Self.hooks) == "{" + Self.hooksSorted + "," + Self.noAuto + "}\n")
+        #expect(
+            try render(["github", "jira"], Self.hooks)
+                == "{" + mcp + "," + Self.hooksSorted + "," + Self.noAuto + "}\n"
         )
         // The order of the names is kept.
         #expect(
@@ -100,7 +105,8 @@ import Testing
             try ManagedRunSettings.render(path: Self.path, allow: names, hookSet: nil))
         let object = try #require(
             try JSONSerialization.jsonObject(with: Data(file.data)) as? [String: Any])
-        #expect(Set(object.keys) == ["allowedMcpServers", "allowManagedMcpServersOnly"])
+        #expect(
+            Set(object.keys) == ["allowedMcpServers", "allowManagedMcpServersOnly", "permissions"])
         #expect(object["allowManagedMcpServersOnly"] as? Bool == true)
         let entries = try #require(object["allowedMcpServers"] as? [[String: String]])
         #expect(entries == names.map { ["serverName": $0] })
@@ -111,14 +117,14 @@ import Testing
         func hooks(_ size: Int) -> Data {
             Data(#"{"hooks":{"x":""#.utf8 + Data(repeating: 0x61, count: size) + Data(#""}}"#.utf8))
         }
-        // `{"hooks":{"x":"..."}}` and the newline: 19 bytes around the value.
+        // `{"hooks":{"x":"..."},"permissions":{...}}` and the newline: 63 bytes around the value.
         let fits = try #require(
             try ManagedRunSettings.render(
-                path: Self.path, allow: nil, hookSet: hooks(ManagedRunSettings.maxBytes - 19)))
+                path: Self.path, allow: nil, hookSet: hooks(ManagedRunSettings.maxBytes - 63)))
         #expect(fits.data.count == ManagedRunSettings.maxBytes)
         do {
             _ = try ManagedRunSettings.render(
-                path: Self.path, allow: nil, hookSet: hooks(ManagedRunSettings.maxBytes - 18))
+                path: Self.path, allow: nil, hookSet: hooks(ManagedRunSettings.maxBytes - 62))
             Issue.record("accepted a file over the bound")
         } catch {
             #expect(error.code == .configInvalid)
@@ -182,7 +188,7 @@ import Testing
         let run = try configure(w)
         #expect(
             run.systemFiles == [
-                RunSystemFile(path: Self.path, mode: "0644", data: Array("{}\n".utf8))
+                RunSystemFile(path: Self.path, mode: "0644", data: Array("{\(Self.noAuto)}\n".utf8))
             ])
         #expect(run.contextFiles == Self.contextEntries)
         #expect(ManagedRunSettings.contextFiles(Self.context) == Self.contextEntries)
@@ -198,7 +204,7 @@ import Testing
         let expected =
             #"{"allowedMcpServers":[{"serverName":"aviary-browser"}],"allowManagedMcpServersOnly":true,"#
             + Self.hooksSorted
-            + "}\n"
+            + "," + Self.noAuto + "}\n"
         #expect(run.systemFiles.map { String(decoding: $0.data, as: UTF8.self) } == [expected])
         // The strict config stays.
         #expect(run.homeFiles.map(\.path) == [".aviary/mcp.json"])
