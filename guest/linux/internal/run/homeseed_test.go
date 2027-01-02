@@ -380,3 +380,43 @@ func TestARunWithNoFormIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A run on a cluster has no message of a Mac: the seed comes from the form and the environment alone, and a file of the
+// person stays.
+func TestSeedHome(t *testing.T) {
+	home := t.TempDir()
+	form := `{"home":[{"path":".one/a.json","join":"jsonAdds","seed":"{\"ready\":true,\"end\":\"{tail:KEY}\",\"at\":{\"{folder}\":1}}","ifVariables":["KEY"]}]}`
+	if err := os.Mkdir(filepath.Join(home, ".one"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, ".one", "a.json")
+	if err := os.WriteFile(file, []byte(`{"ready":false,"own":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seed := func(env ...string) map[string]any {
+		t.Helper()
+		if err := SeedHome(home, os.Getuid(), os.Getgid(), env, "/workspace", []string{"one"}, []byte(form)); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := seed("OTHER=1"); got["at"] != nil {
+		t.Errorf("without its variable: %v", got)
+	}
+	if got := seed("KEY=0123456789012345678901234567890123456789"); got["ready"] != false || got["own"] != 1.0 || got["end"] == nil || got["at"].(map[string]any)["/workspace"] != 1.0 {
+		t.Errorf("%v", got)
+	}
+	for name, bad := range map[string]string{"no JSON": "x", "a way out": `{"home":[{"path":"../a","join":"json"}]}`, "an unknown key": `{"more":1}`} {
+		if err := SeedHome(home, os.Getuid(), os.Getgid(), nil, "/workspace", []string{"one"}, []byte(bad)); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}

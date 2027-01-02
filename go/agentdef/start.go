@@ -1,6 +1,7 @@
 package agentdef
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -117,6 +118,16 @@ func (d *Definition) Start(c Choices) (Start, error) {
 	maps.Copy(env, c.Environment)
 	maps.Copy(env, l.Environment)
 	return Start{Argv: argv, Environment: env}, nil
+}
+
+// HomeForm is what the guest must know of the agent's home, as JSON. It is empty for an agent that needs nothing there.
+func (d *Definition) HomeForm() ([]byte, error) {
+	if len(d.Home) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(struct {
+		Home []DefinitionHomeItem `json:"home"`
+	}{d.Home})
 }
 
 // SignIn finds a way to sign in by its id.

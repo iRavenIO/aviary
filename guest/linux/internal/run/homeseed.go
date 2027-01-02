@@ -2,6 +2,7 @@ package run
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/iRavenIO/aviary/guest/linux/internal/agentform"
 	"github.com/iRavenIO/aviary/guest/linux/internal/proto"
@@ -57,4 +58,20 @@ func ruleFor(rules []agentform.HomeFile, path string) *agentform.HomeFile {
 		return nil
 	}
 	return &rules[i]
+}
+
+// SeedHome writes what an agent needs in its home before its first start, for a run on a cluster. The caller has the
+// rights of the agent and no others. A file that is there is joined, as on a Mac.
+func SeedHome(home string, uid, gid int, environment []string, folder string, argv []string, form []byte) error {
+	rules, err := homeRules(form)
+	if err != nil {
+		return err
+	}
+	variables := map[string]string{}
+	for _, one := range environment {
+		name, value, _ := strings.Cut(one, "=")
+		variables[name] = value
+	}
+	files := homeFilesFor(proto.ConfigureRun{Environment: variables, WorkingFolder: folder, Argv: argv}, rules)
+	return WriteHomeFiles(home, uid, gid, files, rules)
 }

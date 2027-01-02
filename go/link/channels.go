@@ -280,7 +280,13 @@ type Start struct {
 	// Root starts the program as root, with what a package manager needs and nothing of the guest's own. The keeper
 	// sets it only for the run's own program, in a machine that is a VM of its own.
 	Root bool `json:"root,omitempty"`
+	// Form says what the guest must know of an agent, as JSON text: the files of its home. The guest writes them before the
+	// program starts, with no other rights than the program has. Empty for a command and for an exec.
+	Form string `json:"form,omitempty"`
 }
+
+// MaxForm is the most bytes of a Form.
+const MaxForm = 4 << 10
 
 // Started says that the program of a Start runs. Its streams are open.
 type Started struct {
@@ -413,6 +419,8 @@ func (m Start) check() error {
 		return refused("the environment")
 	case m.Terminal != nil && (!m.Terminal.valid() || !m.Input):
 		return refused("the terminal")
+	case m.Form != "" && (m.ID != MainExec || m.Root || len(m.Form) > MaxForm || bad(m.Form)):
+		return refused("the form of an agent")
 	}
 	names := make(map[string]struct{}, len(m.Env))
 	for _, e := range m.Env {

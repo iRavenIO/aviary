@@ -44,6 +44,7 @@ var asIs = map[string]any{
 	"access.kinds":                          nil,
 	"failClosed":                            true, // the run is cut off when the core takes no records
 	"log.sealPolicy":                        "hybrid",
+	keyAgentImport:                          false, // nothing of a Mac is here to import
 	"run.changes.apply":                     "manual",
 	"run.changes.limits.maxBytes":           nil, // no version of Aviary reads these four
 	"run.changes.limits.maxDeletionPercent": nil,
@@ -72,6 +73,7 @@ type settings struct {
 	most      int                 // the longest run of this place in minutes
 	root      bool                // the ClusterPolicy grants root to this run
 	cluster   *run.PolicyDocument // of the ClusterPolicy
+	agent     *agent              // nil: a plain command
 	countries Countries
 	level     func() error // whether the run may have its level where it is. nil: yes
 }
@@ -128,6 +130,11 @@ func (s settings) Fold(_ context.Context, r run.Request) (run.Terms, error) {
 	t := run.Terms{MaxMinutes: &c.minutes, MostMinutes: &s.most, MaxModelCalls: c.calls, Policies: refs, Settings: c.out}
 	for _, k := range p.ForcedWithoutMeaning(policy.Cluster) {
 		t.Unheld = append(t.Unheld, k.String())
+	}
+	if s.agent != nil {
+		if err := s.agent.take(c.out); err != nil {
+			return run.Terms{}, err
+		}
 	}
 	t.Extend = func(minutes int) error {
 		v, err := tree(map[string]any{keyMinutes: minutes})
@@ -398,6 +405,24 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		return nil
 	}
 	switch name {
+	case keyAgentModel, keyAgentEffort, keyAgentSignIn:
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return notHere(name, "it is no text")
+		}
+		c.out[name] = text
+	case keyAgentArgs:
+		var list []string
+		if json.Unmarshal(raw, &list) != nil {
+			return notHere(name, "it is no list of texts")
+		}
+		c.out[name] = list
+	case keyAgentSkip:
+		var yes bool
+		if json.Unmarshal(raw, &yes) != nil {
+			return notHere(name, "it is not true or false")
+		}
+		c.out[name] = yes
 	case keyMinutes:
 		if json.Unmarshal(raw, &c.minutes) != nil || c.minutes < 1 {
 			return notHere(name, "it is no number of minutes")

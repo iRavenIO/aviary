@@ -47,6 +47,7 @@ require (
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/iRavenIO/aviary/go/agentdef v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/defaults v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect
@@ -95,6 +96,7 @@ require (
 replace (
 	github.com/iRavenIO/aviary/gateway => ../../gateway
 	github.com/iRavenIO/aviary/go/client => ../client
+	github.com/iRavenIO/aviary/go/agentdef => ../agentdef
 	github.com/iRavenIO/aviary/go/core => ../core
 	github.com/iRavenIO/aviary/go/defaults => ../defaults
 	github.com/iRavenIO/aviary/go/files => ../files

@@ -64,6 +64,8 @@ type Config struct {
 
 	// Core takes the records of the run. A record that it does not take in time cuts the run off.
 	Core Core
+	// Agents is the folder of the agents' definitions. Empty: only commands run here.
+	Agents string
 	// Flush is how long the end of the run may take at most, from when it was asked for or the program was over until the
 	// core has everything. 0: the grace period of the pod without a reserve. Stall is how long it waits for a core
 	// that makes no progress. 0: two minutes.
@@ -190,6 +192,10 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if cfg.Limits, err = cfg.fit(); err != nil {
 		return nil, err
 	}
+	program, err := agentOf(cfg.Request, cfg.Agents)
+	if err != nil {
+		return nil, err
+	}
 	k := &Keeper{cfg: cfg}
 	defer func() {
 		if err != nil {
@@ -250,6 +256,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		checkpoints: checking,
 		isolation:   cfg.isolationOfRun(),
 		main:        k.calls.main,
+		agent:       program,
 		mac:         cfg.MAC, walls: k.walls, resume: cfg.Resume, authority: k.gateway.Authority, drops: k.store.past, endedBy: func() *run.Actor { return k.driver.EndedBy() },
 		tunnel: k.gateway.Tunnel, placeholders: k.gateway.placeholders, cloned: k.gateway.cloned, refusal: k.gateway.refusal, record: k.store.Record,
 		files:  inMachine,
@@ -261,9 +268,10 @@ func New(cfg Config) (_ *Keeper, err error) {
 	}
 	k.driver, err = run.New(run.Config{
 		GiveRoot: giveRoot,
+		Agents:   program != nil,
 		Given:    true, // av-injector reads the values of secrets of the cluster itself
 		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: settings{
-			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, countries: cfg.Countries,
+			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, agent: program, countries: cfg.Countries,
 			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
 		},
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {

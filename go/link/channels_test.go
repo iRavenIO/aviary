@@ -17,7 +17,7 @@ func TestMessagesArriveAsSent(t *testing.T) {
 		Configured{Reached: []string{"10.0.0.1:443"}, Error: "why"},
 		Start{
 			ID: MainExec, Argv: []string{"sh", "-c", "echo <&>\n"}, Dir: "/work", Env: []string{"A=b=c", "E="},
-			Input: true, Terminal: &Size{Columns: 80, Rows: 24},
+			Input: true, Terminal: &Size{Columns: 80, Rows: 24}, Form: `{"home":[]}`,
 		},
 		Started{ID: "x-1"}, NotStarted{ID: "x-1", Error: "no such file"},
 		Signal{ID: "main", Signal: "SIGINT"}, Resize{ID: "main", Size: Size{1000, 1}},
