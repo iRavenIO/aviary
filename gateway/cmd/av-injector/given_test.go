@@ -5,7 +5,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/aviary/gateway/internal/inject"
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
 )
 

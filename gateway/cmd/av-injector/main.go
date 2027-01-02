@@ -30,7 +30,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"io"
 	"log/slog"
 	"net"
@@ -43,6 +42,7 @@ import (
 	"syscall"
 
 	"github.com/iRavenIO/aviary/gateway/internal/inject"
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"github.com/iRavenIO/aviary/gateway/internal/pairsock"
 	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"github.com/iRavenIO/aviary/gateway/internal/podmode"

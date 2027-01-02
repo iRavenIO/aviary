@@ -1,10 +1,11 @@
 package main
 
 import (
-	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 )
 
 func TestNotDumpable(t *testing.T) {
