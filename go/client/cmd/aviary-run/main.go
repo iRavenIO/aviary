@@ -42,6 +42,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run attach  [--raw] <run>
   aviary-run change  --set <key=json>... <run>
   aviary-run line    [--awake] [--app <folder>] <file>
+  aviary-run files   [--json] [--choose mac|run | --undo] <file> [<path>...]
   aviary-run requests [--json] <run>
   aviary-run answer  <run> <question> deny|once|session
   aviary-run control <run> mode|model|effort <value>
@@ -54,7 +55,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
   aviary-run secret remove <name> [--json]
   aviary-run secret rights <name> [--json]
 
-Every command but key takes --place <file>, or the path in AVIARY_PLACE. The file has the address of
+Every command but key and files takes --place <file>, or the path in AVIARY_PLACE. The file has the address of
 the place and the fingerprint of its core; the README shows one.
 
 key makes the key for a session with a core, writes it to a new file, and prints the public key for the
@@ -87,6 +88,9 @@ create:
   --terminal              the program gets a terminal: see attach. Then a person can answer what it asks for
   --sign-with <file>      the public half (.pub) of the SSH key with which the run may ask for signatures. The key stays in the SSH
                           agent here. --line names a new file for the key of the line to this machine: see line
+  --live <folder>         the run works on a live copy of this folder: its changes come here while it goes on, without a review,
+                          and yours go to it. --leave <name> names what stays on its side, beside what often holds a secret and
+                          what a build makes. It needs --line, and a program that you trust: see files
   --app <folder>          the folder Resources of the Aviary app, which says which calls may have a sign-in of this machine
   --follow                stay, show the output, and end with the status of the program
 
@@ -97,6 +101,10 @@ line holds the line to a run that was made with --line, until the run ends or Ct
 the server or Git as its use, and the SSH agent at SSH_AUTH_SOCK signs. This machine checks each question by itself. Without the
 line the program that asked waits, and so does a call to the model with the sign-in of this machine. The file has the key of the line: remove it when the run is over.
 It takes --app where create took it. With --awake this Mac does not go to sleep by itself while the line is held and it is on power.
+
+files shows how far the live copy of a folder is, and what stays on its side. A file that both sides changed waits, and so do many
+deletions at once: --choose mac or --choose run says which side is right, for the paths you name or for all. --undo gives the folder
+back what it had before the run changed it, and leaves what you changed after the run did. Stop line first.
 
 change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
 whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
@@ -143,8 +151,9 @@ type options struct {
 	json, raw, force, staying, terminal, awake                               bool
 	paused                                                                   int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
-	signWith, line, app                                                      string
-	env, secrets, outputs, settings, labels                                  list
+	signWith, line, app, live, choose                                        string
+	env, secrets, outputs, settings, labels, leave                           list
+	undo                                                                     bool
 }
 
 type command struct {
@@ -197,10 +206,10 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	case "create":
 		for name, at := range map[string]*string{"agent": &o.agent, "prompt-file": &o.prompt, "files": &o.files, "clone": &o.clone,
 			"ref": &o.ref, "cwd": &o.cwd, "image": &o.image, "level": &o.level, "title": &o.title, "key": &o.key,
-			"resumes": &o.resumes, "sign-with": &o.signWith, "line": &o.line, "app": &o.app} {
+			"resumes": &o.resumes, "sign-with": &o.signWith, "line": &o.line, "app": &o.app, "live": &o.live} {
 			flags.StringVar(at, name, "", "")
 		}
-		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels} {
+		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels, "leave": &o.leave} {
 			flags.Var(at, name, "")
 		}
 		flags.Func("paused-status", "", func(text string) (err error) {
@@ -229,6 +238,9 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 		flags.BoolVar(&o.awake, "awake", false, "")
 		flags.StringVar(&o.app, "app", "", "")
 		do = c.holdLine
+	case "files":
+		flags.StringVar(&o.choose, "choose", "", "")
+		flags.BoolVar(&o.undo, "undo", false, "")
 	case "requests":
 		do = one(c.requests)
 	case "answer":
@@ -262,6 +274,9 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	s.json, s.raw = o.json, o.raw
 	if args[0] == "key" {
 		return c.newKey(flags.Args())
+	}
+	if args[0] == "files" {
+		return c.files(ctx, flags.Args())
 	}
 	if o.place == "" {
 		return exitUsage, wrongf("give the file of the place with --place or in AVIARY_PLACE")
@@ -315,10 +330,13 @@ func (c *command) create(ctx context.Context, args []string) (int, error) {
 		}
 		c.screen.say("the sign-in %q of this machine pays for the calls of this run to its model, and stays here", way.Title)
 	}
+	if what.line != nil && what.line.folder != nil {
+		c.warnLive(what.line.folder)
+	}
 	switch {
 	case what.line == nil:
 		c.screen.say("this machine may be closed: the run goes on without it")
-	case what.model != nil:
+	case what.model != nil || what.line.folder != nil:
 		c.screen.say("the run needs this machine: while `aviary-run line` does not run here it stands still, and it goes on by itself afterwards")
 	default:
 		c.screen.say("this machine may be closed: the run goes on without it, and only a program that asks for a signature waits for `aviary-run line`")

@@ -6,6 +6,7 @@ go 1.27.0
 require (
 	github.com/iRavenIO/aviary/go/agentdef v0.0.0
 	github.com/iRavenIO/aviary/go/core v0.0.0
+	github.com/iRavenIO/aviary/go/files v0.0.0-00010101000000-000000000000
 	github.com/iRavenIO/aviary/go/line v0.0.0
 	github.com/iRavenIO/aviary/go/link v0.0.0
 	github.com/iRavenIO/aviary/go/record v0.0.0
@@ -23,3 +24,5 @@ replace (
 replace github.com/iRavenIO/aviary/go/run => ../run
 
 replace github.com/iRavenIO/aviary/go/agentdef => ../agentdef
+
+replace github.com/iRavenIO/aviary/go/files => ../files

@@ -15,6 +15,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/iRavenIO/aviary/go/agentdef v0.0.0 // indirect
+	github.com/iRavenIO/aviary/go/files v0.0.0-00010101000000-000000000000 // indirect
 	github.com/iRavenIO/aviary/go/line v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/link v0.0.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -39,3 +40,5 @@ replace github.com/iRavenIO/aviary/go/run => ../run
 replace github.com/iRavenIO/aviary/go/client => ../client
 
 replace github.com/iRavenIO/aviary/go/agentdef => ../agentdef
+
+replace github.com/iRavenIO/aviary/go/files => ../files

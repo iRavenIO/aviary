@@ -17,6 +17,7 @@ output, takes the result and checks the log.
 | `model.go` | `ModelCaller`: makes a call of a run to its model with the sign-in of this machine, after it held the call against the rules of the app |
 | `signin.go` | Where that sign-in is, and how it is read: the Keychain of a Mac, or a file of the home |
 | `line.go` | `NewLine` and `Client.Line`: the line over which a run asks this Mac, after the check of the key at its other end |
+| `folder.go` | `KeptFolder`: a folder of this machine that a run has a live copy of |
 | `seal.go` | The check of the core's signature on a run's key, and the sealing of a secret |
 | `watch.go` | The check of the records and seals while they come |
 | `live.go` | The log as it grows, a program with input, list, remove and signal; the rules, the questions and the controls of a live run |

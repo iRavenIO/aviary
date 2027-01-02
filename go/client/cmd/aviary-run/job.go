@@ -182,6 +182,16 @@ func (o *options) job(args []string) (_ *job, err error) {
 	}
 	if j.line != nil {
 		r.Line = &j.line.asked
+		if j.line.folder != nil {
+			const mode = "run.filesystem.mode"
+			if value, set := r.Settings[mode]; set && string(value) != `"direct"` {
+				return nil, wrongf("--live is the value direct of %s", mode)
+			}
+			if r.Settings == nil {
+				r.Settings = map[string]json.RawMessage{}
+			}
+			r.Settings[mode] = json.RawMessage(`"direct"`)
+		}
 	}
 	return j, nil
 }

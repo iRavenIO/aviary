@@ -100,7 +100,6 @@ replace (
 	github.com/iRavenIO/aviary/go/client => ../client
 	github.com/iRavenIO/aviary/go/core => ../core
 	github.com/iRavenIO/aviary/go/defaults => ../defaults
-	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
 	github.com/iRavenIO/aviary/go/line => ../line
@@ -112,3 +111,5 @@ replace (
 )
 
 replace github.com/iRavenIO/aviary/go/policy => ../policy
+
+replace github.com/iRavenIO/aviary/go/files => ../files

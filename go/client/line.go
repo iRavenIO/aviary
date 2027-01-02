@@ -80,6 +80,8 @@ type KeptLine struct {
 	SignWith []byte `json:"sign_with,omitempty"`
 	// Model is the sign-in of this machine that pays for the calls of the run to its model.
 	Model *KeptModel `json:"model,omitempty"`
+	// Folder is the folder of this machine that the run has a live copy of.
+	Folder *KeptFolder `json:"folder,omitempty"`
 }
 
 // KeptModel names a sign-in and has nothing of it. See ReadSignInWay.

@@ -97,6 +97,11 @@ aviary-run create --place place.json --agent codex --prompt-file task.txt --line
 aviary-run line --place place.json run.line
 ```
 
+## A live copy of a folder
+
+`create --live <folder>` lets a run on a cluster work on a live copy of a folder of this machine, `line` holds it, and `files` shows its
+state, decides a conflict and undoes it. See [the guide](../../../../docs/live-copy.md).
+
 ## A key for a run on a cluster
 
 A place of a cluster (`api`, `namespace`, `relay`) can keep a key for the runs of the team. The machine of a run gets a

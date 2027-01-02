@@ -11,10 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/iRavenIO/aviary/go/client"
+	"github.com/iRavenIO/aviary/go/files/live"
 	"github.com/iRavenIO/aviary/go/line"
 	"github.com/iRavenIO/aviary/go/line/sign"
 	"github.com/iRavenIO/aviary/go/record"
@@ -30,15 +32,20 @@ type keeping struct {
 	asked   client.Line
 	signers []byte
 	model   *client.KeptModel
+	folder  *client.KeptFolder
 }
 
 // wantsLine gives the line that the command line asks for, or nil.
 func (o *options) wantsLine(model *client.KeptModel) (*keeping, error) {
-	if o.signWith == "" && o.line == "" && model == nil {
+	none := o.signWith == "" && model == nil && o.live == ""
+	if len(o.leave) > 0 && o.live == "" {
+		return nil, wrongf("--leave goes with --live")
+	}
+	if none && o.line == "" {
 		return nil, nil
 	}
-	if o.signWith == "" && model == nil || o.line == "" {
-		return nil, wrongf("--line names the file for the key of the line. It goes with --sign-with, the key that may sign, or with a --secret that is a sign-in of this machine")
+	if none || o.line == "" {
+		return nil, wrongf("--line names the file for the key of the line. It goes with --sign-with, the key that may sign, with --live, a folder of this machine, or with a --secret that is a sign-in of this machine")
 	}
 	out := &keeping{to: o.line, model: model}
 	var channels []line.Channel
@@ -59,6 +66,17 @@ func (o *options) wantsLine(model *client.KeptModel) (*keeping, error) {
 	}
 	if model != nil {
 		channels = append(channels, line.Model)
+	}
+	if o.live != "" {
+		if o.files != "" || o.clone != "" || o.resumes != "" {
+			return nil, wrongf("--live does not go with --files, --clone or --resumes: the run takes its files from the folder")
+		}
+		var err error
+		out.folder, err = client.NewKeptFolder(context.Background(), o.live, o.line+".files", append(slices.Clone(live.Local), o.leave...))
+		if err != nil {
+			return nil, wrong{fmt.Errorf("--live: %w", err)}
+		}
+		channels = append(channels, line.Files)
 	}
 	own, asked, err := client.NewLine(channels...)
 	if err != nil {
@@ -90,7 +108,7 @@ func (k *keeping) save(run client.Run, first bool) error {
 	if err != nil {
 		return err
 	}
-	kept.SignWith, kept.Model = k.signers, k.model
+	kept.SignWith, kept.Model, kept.Folder = k.signers, k.model, k.folder
 	b, err := json.Marshal(kept)
 	if err != nil {
 		return err
@@ -126,18 +144,27 @@ func stayAwake(ctx context.Context) error {
 	return nil
 }
 
+// keptLine reads a file that create wrote.
+func keptLine(name string) (kept client.KeptLine, err error) {
+	text, err := small(name, mostLineFile)
+	if err != nil {
+		return kept, wrong{err}
+	}
+	if err := json.Unmarshal(text, &kept); err != nil || !record.IsRunID(kept.Run) ||
+		len(kept.SignWith) == 0 && kept.Model == nil && kept.Folder == nil {
+		return kept, wrongf("%s is no file of a line, or its run was not made", name)
+	}
+	return kept, nil
+}
+
 // holdLine answers the questions of a run on this machine until it is stopped.
 func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 	if len(args) != 1 {
 		return exitUsage, wrongf("give the file that create wrote with --line")
 	}
-	text, err := small(args[0], mostLineFile)
+	kept, err := keptLine(args[0])
 	if err != nil {
-		return exitUsage, wrong{err}
-	}
-	var kept client.KeptLine
-	if err := json.Unmarshal(text, &kept); err != nil || !record.IsRunID(kept.Run) || len(kept.SignWith) == 0 && kept.Model == nil {
-		return exitUsage, wrongf("%s is no file of a line, or its run was not made", args[0])
+		return exitUsage, err
 	}
 	answers := client.LineAnswers{}
 	if kept.SignWith != nil {
@@ -163,6 +190,15 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	whole := func() bool { return true }
+	if kept.Folder != nil {
+		folder, done, err := c.openFolder(ctx, kept, args[0])
+		if err != nil {
+			return exitUnavailable, err
+		}
+		defer func() { stop(); _ = folder.Close() }()
+		answers[line.Files], whole = folder.Answer, done
+	}
 	if c.awake {
 		if err := stayAwake(ctx); err != nil {
 			return exitUnavailable, err
@@ -186,6 +222,9 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 	select {
 	case state := <-over:
 		c.screen.say("run %s is %s; its line is over", kept.Run, orNothing(state))
+		if !whole() {
+			c.screen.say("its last changes did not reach %q: aviary-run result %s gets them", kept.Folder.Dir, kept.Run)
+		}
 		return exitGood, nil
 	default:
 	}
