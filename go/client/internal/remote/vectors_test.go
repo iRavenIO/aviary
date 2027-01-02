@@ -37,7 +37,8 @@ type vector struct {
 var bodies = map[string]map[string]any{
 	"daemon": {"open": open{}, "new-key": none{}, "token": token{}, "create": create{}, "input": input{}, "secrets": secrets{}, "get": aRun{}, "stop": aRun{},
 		"result": aRun{}, "list": list{}, "follow": follow{}, "attach": attach{}, "taken": taken{}, "type": typed{}, "type-end": none{}, "resize": resize{},
-		"cancel": none{}, "signal": signal{}, "fetch": fetch{}, "export": export{}, "verify": verify{}, "remove": remove{}, "renew": aRun{}},
+		"cancel": none{}, "signal": signal{}, "fetch": fetch{}, "export": export{}, "verify": verify{}, "remove": remove{}, "renew": aRun{},
+		"change-settings": change{}, "control": control{}, "access-requests": aRun{}, "answer-access": answerAccess{}},
 	"helper": {"hello": hello{}, "answer": nil, "error": failure{}, "event": event{}, "waiting": waiting{}, "attached": client.Attached{}, "output": output{},
 		"gap": gap{}, "accepted": accepted{}, "unsure": unsure{}},
 }
@@ -80,6 +81,10 @@ func samples(t *testing.T) (out []vector) {
 	add("daemon", "a size", "resize", 12, resize{80, 24})
 	add("daemon", "a request taken back", "cancel", 12, none{})
 	add("daemon", "a signal", "signal", 13, signal{Run: run, Exec: "main", Signal: "SIGINT"})
+	add("daemon", "other network rules", "change-settings", 13, change{Run: run, Settings: map[string]jsontext.Value{"run.network.allow": jsontext.Value(`["example.com"]`)}})
+	add("daemon", "a control", "control", 13, control{Run: run, Control: "mode", Value: "plan"})
+	add("daemon", "what the program asks for", "access-requests", 13, aRun{Run: run})
+	add("daemon", "an answer", "answer-access", 13, answerAccess{Run: run, Request: "req_0123456789ab", Answer: "once"})
 	add("daemon", "a part of the result into a file", "fetch", 14, fetch{Run: run, Part: "patch", File: "a.patch", Bytes: 7, Digest: sum})
 	add("daemon", "the log into a file", "export", 15, export{Run: run, Force: true, File: "log.jsonl"})
 	add("daemon", "the check of the log of the place", "verify", 16, verify{Run: run})

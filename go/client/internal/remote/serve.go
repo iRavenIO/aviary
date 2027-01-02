@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crypto/rand"
+	stdjson "encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -302,6 +303,24 @@ func (s *Server) request(e envelope) (do work, streams bool, err error) {
 	case "signal":
 		var b signal
 		return raw(&b, func(ctx context.Context) ([]byte, error) { return short.Signal(ctx, b.Run, b.Exec, b.Signal) })
+	case "change-settings":
+		var b change
+		return raw(&b, func(ctx context.Context) ([]byte, error) {
+			settings := map[string]stdjson.RawMessage{}
+			for key, v := range b.Settings {
+				settings[key] = stdjson.RawMessage(v)
+			}
+			return short.ChangeSettings(ctx, b.Run, settings)
+		})
+	case "control":
+		var b control
+		return raw(&b, func(ctx context.Context) ([]byte, error) { return short.Control(ctx, b.Run, b.Control, b.Value) })
+	case "access-requests":
+		var b aRun
+		return raw(&b, func(ctx context.Context) ([]byte, error) { return short.AccessRequests(ctx, b.Run) })
+	case "answer-access":
+		var b answerAccess
+		return raw(&b, func(ctx context.Context) ([]byte, error) { return short.AnswerAccess(ctx, b.Run, b.Request, b.Answer) })
 	case "fetch":
 		return s.fetch(e.Body)
 	case "export":

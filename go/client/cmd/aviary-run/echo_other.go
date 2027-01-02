@@ -16,3 +16,6 @@ var hide = func(f *os.File) (restore func(), terminal bool, err error) {
 	}
 	return nil, false, nil
 }
+
+// bare cannot make a terminal pass every key here either.
+func bare(f *os.File) (restore func(), terminal bool, err error) { return hide(f) }

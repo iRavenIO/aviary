@@ -114,6 +114,20 @@ type (
 		Exec   string `json:"exec"`
 		Signal string `json:"signal"`
 	}
+	change struct {
+		Run      string                    `json:"run"`
+		Settings map[string]jsontext.Value `json:"settings"`
+	}
+	control struct {
+		Run     string `json:"run"`
+		Control string `json:"control"`
+		Value   string `json:"value"`
+	}
+	answerAccess struct {
+		Run     string `json:"run"`
+		Request string `json:"request"`
+		Answer  string `json:"answer"`
+	}
 	fetch struct {
 		Run  string `json:"run"`
 		Part string `json:"part"`

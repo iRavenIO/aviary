@@ -19,10 +19,22 @@ var width = func(w io.Writer) int {
 	if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
 		return 0
 	}
-	var size struct{ rows, columns, x, y uint16 }
-	_, _, no := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&size)))
-	if no != 0 || size.columns == 0 {
+	columns, _ := size(f)
+	if columns == 0 {
 		return 80
 	}
-	return int(size.columns)
+	return columns
 }
+
+// size gives the columns and rows of a terminal, and 0 for everything else.
+func size(f *os.File) (columns, rows int) {
+	var size struct{ rows, columns, x, y uint16 }
+	_, _, no := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&size)))
+	if no != 0 {
+		return 0, 0
+	}
+	return int(size.columns), int(size.rows)
+}
+
+// resizes is how the system says that the window has another size.
+var resizes = []os.Signal{syscall.SIGWINCH}
