@@ -281,6 +281,8 @@ import Testing
         refused("run.changes.limits.maxDeletionPercent", 10),
         refused("run.changes.limits.maxDeletions", 10),
         refused("run.changes.limits.maxFiles", 10),
+        run("run.agent.modelGateway.address", "https://models.example.com", .global),
+        run("run.agent.modelGateway.ceiling", 500),
         run("run.changes.openReviewWindow", false),
         run("run.changes.protected", ["secrets/**"]),
         run("run.changes.protectedDefaults", false, .global),

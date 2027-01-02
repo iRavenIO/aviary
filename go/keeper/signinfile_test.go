@@ -25,7 +25,7 @@ func TestASignInThatStaysOnTheMac(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.Secrets, err = a.signIn(r.Secrets, r.Line)
+		r.Secrets, err = a.signIn(r.Secrets, r.Line, r.Settings)
 		return a, r, err
 	}
 	for name, c := range map[string]struct{ slot, choice, host string }{

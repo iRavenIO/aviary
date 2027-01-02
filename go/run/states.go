@@ -24,16 +24,17 @@ type EndReason string
 
 // The reasons.
 const (
-	EndExited      EndReason = "exited"
-	EndPaused      EndReason = "paused"
-	EndStopped     EndReason = "stopped"
-	EndTimeLimit   EndReason = "time_limit"
-	EndModelCalls  EndReason = "model_call_limit"
-	EndIdle        EndReason = "idle"
-	EndKeeperLost  EndReason = "keeper_lost"
-	EndNotSupplied EndReason = "not_supplied"
-	EndNotStarted  EndReason = "not_started"
-	EndMachineLost EndReason = "machine_lost"
+	EndExited       EndReason = "exited"
+	EndPaused       EndReason = "paused"
+	EndStopped      EndReason = "stopped"
+	EndTimeLimit    EndReason = "time_limit"
+	EndModelCalls   EndReason = "model_call_limit"
+	EndModelCeiling EndReason = "model_gateway_ceiling"
+	EndIdle         EndReason = "idle"
+	EndKeeperLost   EndReason = "keeper_lost"
+	EndNotSupplied  EndReason = "not_supplied"
+	EndNotStarted   EndReason = "not_started"
+	EndMachineLost  EndReason = "machine_lost"
 )
 
 // CutReason says why a run is cut off.
@@ -62,6 +63,7 @@ const (
 	Stopped      Cause = "stopped"        // somebody called stopRun
 	TimeLimit    Cause = "time_limit"     // run.maxMinutes
 	ModelCalls   Cause = "model_calls"    // run.maxModelCalls
+	ModelCeiling Cause = "model_ceiling"  // the model gateway refuses more cost
 	Idle         Cause = "idle"           // nobody used the session
 	KeeperLost   Cause = "keeper_lost"    // a part of the keeper pod is gone, so nothing guards the program
 	MachineLost  Cause = "machine_lost"   // the machine is gone and nothing can be collected
@@ -106,6 +108,7 @@ var Moves = []Move{
 	{Running, Stopped, Ending},
 	{Running, TimeLimit, Ending},
 	{Running, ModelCalls, Ending},
+	{Running, ModelCeiling, Ending},
 	{Running, Idle, Ending},
 	{Running, KeeperLost, Ending},
 	{Running, MachineLost, Failed},
@@ -115,6 +118,7 @@ var Moves = []Move{
 	{StateCutOff, Stopped, Ending},
 	{StateCutOff, TimeLimit, Ending},
 	{StateCutOff, ModelCalls, Ending},
+	{StateCutOff, ModelCeiling, Ending},
 	{StateCutOff, Idle, Ending},
 	{StateCutOff, KeeperLost, Ending},
 	{StateCutOff, MachineLost, Failed},

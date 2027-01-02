@@ -42,7 +42,7 @@ var may = map[string]func(pod.Message) bool{
 	},
 	"proxy": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit, pod.RulesSet:
+		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit, pod.ModelGatewayCeiling, pod.RulesSet:
 			return true
 		}
 		return false
@@ -102,6 +102,9 @@ type gateway struct {
 	down      chan struct{}
 	spend     sync.Once
 	spent     chan struct{} // closed at the limit of model calls
+	alone     bool          // nobody is there to raise a ceiling
+	dear      sync.Once
+	ceiling   chan struct{} // closed when the model gateway refuses more cost
 	authority chan string   // the certificate of the run's own authority, once
 	frames    *valve
 	told      chan struct{} // closed when nothing about a wall is still to be recorded
@@ -137,7 +140,7 @@ func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []net
 		inForce: make(chan inForce), line: newMacLine(nil),
 		connect: connect, blocked: blocked, walls: w, record: record, fallen: fallen,
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
-		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
+		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), ceiling: make(chan struct{}), refusal: make(chan error, 1),
 	}
 	g.sealed.keys, g.sealed.opened = make(chan pod.SealingKey), make(chan pod.SecretOpened)
 	go func() {
@@ -179,6 +182,10 @@ func (g *gateway) Down() <-chan struct{} { return g.down }
 
 // Spent implements run.Gateway.
 func (g *gateway) Spent() <-chan struct{} { return g.spent }
+
+// Ceiling is closed when the model gateway refused a call because of the ceiling of the run. Another ceiling, such as that of a
+// person for a day, ends only a run with nobody there: somebody can raise it, or wait.
+func (g *gateway) Ceiling() <-chan struct{} { return g.ceiling }
 
 func (g *gateway) hold(ctx context.Context) error {
 	select {
@@ -298,8 +305,20 @@ func (g *gateway) listen(h *helper) {
 			g.spend.Do(func() { close(g.spent) })
 			continue
 		}
+		if g.heard(m) {
+			continue
+		}
 		g.record(h.name, m)
 	}
+}
+
+// heard takes the word of a model gateway about its ceilings.
+func (g *gateway) heard(m pod.Message) bool {
+	c, is := m.(pod.ModelGatewayCeiling)
+	if is && (c.Of == "run" || g.alone) {
+		g.dear.Do(func() { close(g.ceiling) })
+	}
+	return is
 }
 
 // answers takes what a helper says about keys and rules. Only who asked waits for it, so an answer that nobody asked

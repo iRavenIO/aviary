@@ -744,6 +744,9 @@ func (d *Driver) attend(ctx context.Context) Cause {
 		if isClosed(d.cfg.Gateway.Spent()) {
 			return ModelCalls
 		}
+		if isClosed(d.cfg.Gateway.Ceiling()) {
+			return ModelCeiling
+		}
 		if !idle.IsZero() && !now.Before(idle) {
 			return Idle
 		}
@@ -778,6 +781,7 @@ func (d *Driver) attend(ctx context.Context) Cause {
 		case <-d.cfg.Guest.Lost():
 		case <-d.cfg.Gateway.Down():
 		case <-d.cfg.Gateway.Spent():
+		case <-d.cfg.Gateway.Ceiling():
 		case <-ctx.Done():
 		case sick = <-d.cfg.Store.Health():
 		case e := <-exits:

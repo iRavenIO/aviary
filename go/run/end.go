@@ -13,7 +13,7 @@ import (
 
 // reasons gives the reason of an end for its cause.
 var reasons = map[Cause]EndReason{
-	Exited: EndExited, Stopped: EndStopped, TimeLimit: EndTimeLimit, ModelCalls: EndModelCalls, Idle: EndIdle, KeeperLost: EndKeeperLost,
+	Exited: EndExited, Stopped: EndStopped, TimeLimit: EndTimeLimit, ModelCalls: EndModelCalls, ModelCeiling: EndModelCeiling, Idle: EndIdle, KeeperLost: EndKeeperLost,
 	NotSupplied: EndNotSupplied, StartFailed: EndNotStarted, MachineLost: EndMachineLost,
 }
 
@@ -313,7 +313,7 @@ func (d *Driver) recordEnd(ctx context.Context, why Cause, to State, failure *Fa
 // endText says for a person why the run ended.
 func endText(why Cause) string {
 	if t := map[Cause]string{
-		Stopped: "somebody stopped it", TimeLimit: "its time was over", ModelCalls: "it made all the model calls that it may", Idle: "nobody used it",
+		Stopped: "somebody stopped it", TimeLimit: "its time was over", ModelCalls: "it made all the model calls that it may", ModelCeiling: "the model gateway lets it cost no more", Idle: "nobody used it",
 		KeeperLost: "a part of its keeper was lost", MachineLost: "its machine was lost",
 		StartFailed: "its program did not start", NotSupplied: "files or secrets did not come in time",
 	}[why]; t != "" {

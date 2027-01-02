@@ -198,8 +198,11 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if program != nil {
+		program.run = cfg.Run.ID
+	}
 	asked := cfg.Request.Secrets
-	if cfg.Request.Secrets, err = program.signIn(asked, cfg.Request.Line); err != nil {
+	if cfg.Request.Secrets, err = program.signIn(asked, cfg.Request.Line, cfg.Request.Settings); err != nil {
 		return nil, err
 	}
 	if err := cfg.check(); err != nil {
@@ -244,6 +247,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
 	k.gateway.tails = program.tails()
+	k.gateway.alone = cfg.Request.Interaction == run.InteractionNone
 	k.gateway.line = newMacLine(cfg.Request.Line)
 	if cfg.standbyAfter != 0 {
 		k.gateway.line.patience, k.gateway.line.look = cfg.standbyAfter, cfg.standbyAfter/20

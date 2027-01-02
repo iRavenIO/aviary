@@ -217,6 +217,20 @@ Two more number keys belong to a run, so the global file and a project file may 
 | `run.maxMinutes` | none | 1 to 1440 | Minutes a run may last. Unset: no limit for a session, 120 for a task (`--task`). At the limit the run ends as interrupted. It does not apply to the run of Claude Desktop, also when a policy sets it: that run ends after `desktop.idleMinutes` without a connection |
 | `run.maxModelCalls` | none | 1 to 1000000 | How many calls a run may make to a model. Unset: no limit. It holds for the run of Claude Desktop too |
 
+**A model gateway.** A server of your own can stand between the runs and the provider. It holds the keys of the provider and
+counts the cost. Two keys send the model calls of a run there:
+
+| Key | Default | Where | Meaning |
+|---|---|---|---|
+| `run.agent.modelGateway.address` | none | global file, one run, policy | `https://<host>[/<path>]`, on port 443. A project file cannot set it: the file could send your key to another host |
+| `run.agent.modelGateway.ceiling` | none | also a project file | What one run may cost, in the unit of the gateway. Of two values the smaller one holds |
+
+With an address the run has one way to sign in, a key of that gateway, and it cannot reach the provider. The key never enters
+the machine of the run, and a key that you stored for one address is not sent to another. Each call says which run makes it and the
+ceiling of the run. When the gateway says that the ceiling of the run is reached, the run ends as interrupted with the reason
+`model-gateway-ceiling`. Another ceiling, such as the one of a person for a day, ends only a run with nobody there. Aviary speaks the
+form of iRaven Odin: the fields `odin-tag-run` and `odin-run-ceiling`, and the answer 429 with the code `ceiling_reached`.
+
 **The limit on model calls.** The network gateway counts the requests of the run to a model. It refuses the one after the
 limit, and the run then ends as interrupted, with the reason `model-call-limit` and the limit in the record of its end.
 
@@ -358,6 +372,8 @@ keys apply to each agent id or server name.
 | `run.agent.mcp.allow` | list, rule ceiling | none |
 | `run.agent.model` | default, allow | none |
 | `run.agent.signIn` | default, allow | none |
+| `run.agent.modelGateway.address` | force, default, allow | none |
+| `run.agent.modelGateway.ceiling` | force, default, allow (max) | none |
 | `run.agent.skipPermissions` | force, default | `true` |
 | `run.agent.subagents` | force, default, allow | none |
 | `run.changes.apply` | force, default, allow | `manual` |

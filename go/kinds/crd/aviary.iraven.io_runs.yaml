@@ -645,6 +645,7 @@ spec:
                     - stopped
                     - time_limit
                     - model_call_limit
+                    - model_gateway_ceiling
                     - idle
                     - keeper_lost
                     - not_supplied

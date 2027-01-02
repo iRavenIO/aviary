@@ -461,21 +461,22 @@ func (s RunState) Ended() bool {
 
 // EndReason says why a run ended. The words are those of the run API.
 //
-// +kubebuilder:validation:Enum=exited;paused;stopped;time_limit;model_call_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
+// +kubebuilder:validation:Enum=exited;paused;stopped;time_limit;model_call_limit;model_gateway_ceiling;idle;keeper_lost;not_supplied;not_started;machine_lost
 type EndReason string
 
 // The reasons of an end.
 const (
-	EndExited      EndReason = "exited"
-	EndPaused      EndReason = "paused"
-	EndStopped     EndReason = "stopped"
-	EndTimeLimit   EndReason = "time_limit"
-	EndModelCalls  EndReason = "model_call_limit"
-	EndIdle        EndReason = "idle"
-	EndKeeperLost  EndReason = "keeper_lost"
-	EndNotSupplied EndReason = "not_supplied"
-	EndNotStarted  EndReason = "not_started"
-	EndMachineLost EndReason = "machine_lost"
+	EndExited       EndReason = "exited"
+	EndPaused       EndReason = "paused"
+	EndStopped      EndReason = "stopped"
+	EndTimeLimit    EndReason = "time_limit"
+	EndModelCalls   EndReason = "model_call_limit"
+	EndModelCeiling EndReason = "model_gateway_ceiling"
+	EndIdle         EndReason = "idle"
+	EndKeeperLost   EndReason = "keeper_lost"
+	EndNotSupplied  EndReason = "not_supplied"
+	EndNotStarted   EndReason = "not_started"
+	EndMachineLost  EndReason = "machine_lost"
 )
 
 // RunStatus is what the operator knows. Only the operator can write it.

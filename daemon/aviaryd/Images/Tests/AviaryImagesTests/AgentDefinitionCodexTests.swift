@@ -85,7 +85,9 @@ import Testing
         #expect(definition.credentials.map(\.slot) == ["openai", "openai-chatgpt"])
         let slot = definition.credentials[0]
         #expect(slot.hosts == ["api.openai.com"])
-        #expect(slot.choices.map(\.id) == ["api-key"])
+        #expect(slot.choices.map(\.id) == ["api-key", "gateway-key"])
+        #expect(slot.choices[1].modelGateway == .init())
+        #expect(slot.choices[1].launchArgs.joined().contains("{gateway}/v1"))
         let choice = slot.choices[0]
         #expect(choice.setup == .paste)
         #expect(choice.env == "OPENAI_API_KEY")

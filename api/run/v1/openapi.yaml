@@ -1899,13 +1899,14 @@ components:
         | `stopped` | `interrupted` | Somebody called `stopRun` |
         | `time_limit` | `interrupted` | `run.maxMinutes` |
         | `model_call_limit` | `interrupted` | `run.maxModelCalls` |
+        | `model_gateway_ceiling` | `interrupted` | The model gateway of `run.agent.modelGateway.address` lets the run cost no more |
         | `idle` | `interrupted` | A session nobody used. Its state is saved |
         | `keeper_lost` | `interrupted` | A new keeper collected what was there |
         | `not_supplied` | `failed` | Files or secrets did not come in time |
         | `not_started` | `failed` | `failure` says why |
         | `machine_lost` | `failed` | Work since the last collected result is lost |
       type: string
-      enum: [exited, paused, stopped, time_limit, model_call_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
+      enum: [exited, paused, stopped, time_limit, model_call_limit, model_gateway_ceiling, idle, keeper_lost, not_supplied, not_started, machine_lost]
     Run:
       type: object
       required: [id, state, state_since, created_at, created_by, program, interaction, life, level, max_minutes]

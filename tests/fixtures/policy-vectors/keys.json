@@ -53,6 +53,8 @@
   {"applies":"mac","class":"policy","key":"run.agent.importSettings","levels":"AP","order":"none","order_why":"This version takes only false, so nothing tells two values apart.","part":"agent"},
   {"applies":"both","class":"policy","key":"run.agent.mcp.allow","levels":"PR","merge":"ceiling","order":"fewer","order_why":"Only listed servers are loaded. No list at all loads every server.","part":"agent"},
   {"applies":"both","class":"policy","key":"run.agent.model","levels":"APR","order":"none","order_why":"The models are names; none is stricter.","part":"agent"},
+  {"applies":"both","class":"policy","key":"run.agent.modelGateway.address","levels":"GR","order":"none","order_why":"No address is stricter than another.","part":"agent"},
+  {"applies":"both","class":"policy","key":"run.agent.modelGateway.ceiling","levels":"GPR","number":true,"order":"lower","order_why":"The run may cost less. Without a value the gateway's own ceilings hold.","part":"agent"},
   {"applies":"both","class":"policy","key":"run.agent.signIn","levels":"GAPR","order":"none","order_why":"The ways are names in the definition of the agent.","part":"agent"},
   {"applies":"both","class":"policy","key":"run.agent.skipPermissions","levels":"AP","order":[[false,true]],"order_why":"Off: the agent starts by asking before it acts.","part":"agent"},
   {"applies":"both","class":"policy","key":"run.agent.subagents","levels":"GP","order":"none","order_why":"It adds files the agent reads, and no right.","part":"agent"},

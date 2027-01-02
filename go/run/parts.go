@@ -133,6 +133,8 @@ type Gateway interface {
 	Down() <-chan struct{}
 	// Spent is closed when the program asks for one more call to a model than Terms.MaxModelCalls.
 	Spent() <-chan struct{}
+	// Ceiling is closed when a model gateway lets the run cost no more.
+	Ceiling() <-chan struct{}
 	// Close ends the helpers and returns when their last records are taken.
 	Close(ctx context.Context) error
 }

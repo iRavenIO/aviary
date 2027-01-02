@@ -43,7 +43,11 @@
               "hint": "Sign in once on this Mac with your Claude subscription; Aviary keeps the token." },
             { "id": "claude-code-mac", "title": "Claude Code on this Mac", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
               "setup": { "hostKeychain": "Claude Code-credentials", "tokenPath": "claudeAiOauth.accessToken", "expiresAtPath": "claudeAiOauth.expiresAt", "tokenPrefix": "sk-ant-oat01-" },
-              "hint": "Use the Claude Code sign-in of this Mac; Aviary reads it at each run start and keeps no copy." }
+              "hint": "Use the Claude Code sign-in of this Mac; Aviary reads it at each run start and keeps no copy." },
+            { "id": "gateway-key", "title": "Key of a model gateway", "env": "ANTHROPIC_AUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
+              "setup": { "paste": true },
+              "hint": "Paste a key of your model gateway. It goes to the address in run.agent.modelGateway.address and nowhere else.",
+              "modelGateway": { "variable": "ANTHROPIC_BASE_URL" } }
         ] }
     ],
     "rules": ["anthropic-messages", "anthropic-account"],

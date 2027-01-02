@@ -15,6 +15,7 @@ other:
 | `keeper.go` | `Config`, `New`, `Drive`; what this keeper refuses |
 | `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
 | `agent.go` | The coding agent of a run: its definition, its settings, its sign-in, and how it is started |
+| `modelgateway.go` | A run with `run.agent.modelGateway.address`: the key goes to that gateway alone, no provider can be reached, and a reached ceiling ends the run |
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `rules.go` | The network rules of a live run: a person changes them in one step, or not at all |
 | `questions.go` | What the program asks for and a person allows or denies |
