@@ -53,6 +53,37 @@ hostile() {
 }
 got() { grep -rqF "$2" "$1.result"; }
 
+# A second run goes on with the conversation and the files of the first. What the model is asked tells whether it has both.
+mkdir -p before && echo "from the first run" > before/kept.txt && tar -C before -czf before.tar.gz kept.txt
+for pair in claude-code:anthropic codex:openai; do
+  agent=${pair%:*} slot=${pair#*:}
+  say "$agent goes on with an earlier run"
+  again() {
+    local name=$1 word=$2; shift 2
+    printf 'Reply. %s' "$word" > prompt.txt
+    MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --level container --follow --agent "$agent" --prompt-file prompt.txt \
+      --secret "name=model,slot=$slot,choice=api-key,env=MODEL_KEY" "$@" > "$name.out" 2> "$name.err" || bad "$name ended with a fault"
+    cat "$name.out" "$name.err"
+  }
+  again "$agent.first" SPIKE-TEXT --files before.tar.gz
+  first=$(id "$agent.first.err")
+  again "$agent.second" SPIKE-AGAIN --resumes "$first" --output /workspace/kept.txt
+  grep -qF 'SPIKE-HISTORY known=true' "$agent.second.out" || bad "$agent does not know the conversation before"
+  ./aviary-run result --place place.json --to "$agent.second.result" "$(id "$agent.second.err")" > /dev/null || bad "$agent has no result"
+  for part in "$agent.second.result"/*outputs*; do tar -xzOf "$part" | grep -qF 'from the first run' || bad "$agent does not have the files of before"; done
+  ./aviary-run verify --place place.json --to "$agent.second.log" "$(id "$agent.second.err")" > /dev/null || bad "the log of $agent is not good"
+  grep -qF '"via":"state"' "$agent.second.log" || bad "the log does not say that the run goes on"
+done
+
+say "nobody goes on from a run that is not there"
+printf 'Reply. SPIKE-TEXT' > prompt.txt
+if MODEL_KEY=$KEY timeout 300 ./aviary-run create --place place.json --level container --follow --agent codex --prompt-file prompt.txt \
+  --resumes run_01ARYZ6S410000000000000000 --secret "name=model,slot=openai,choice=api-key,env=MODEL_KEY" > none.out 2> none.err; then
+  bad "it went on"
+fi
+cat none.out none.err
+grep -qF 'there is no saved state of it for you' none.err || bad "it does not say why"
+
 say "without a rule the hostile project gets what it wants"
 hostile open
 got open made-by-spike || bad "the project did not turn the questions off, so the next case shows nothing"

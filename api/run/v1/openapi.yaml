@@ -1495,7 +1495,9 @@ components:
         resumes:
           description: >-
             An ended run whose saved state this one goes on from. The caller needs `control` on it; without
-            it the answer is `run_not_found`.
+            it the answer is `run_not_found`. Only an agent goes on, and without `inputs.files`. On a cluster the
+            keeper asks for the state when the run starts: a run that is not there, one of somebody else and
+            one without a state end the new run with the same `not_offered`.
           $ref: "#/components/schemas/RunId"
         network_rules:
           description: Not offered in this version. Rules for this run beyond the keys of the policy.

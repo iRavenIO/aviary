@@ -66,6 +66,8 @@ create:
                           and then env=<NAME> or file=<path>, where the value is. Repeat host= for more.
                           Or from=<secret>, the key that secret set stored: then exactly one host=, a header=
                           and a variable=, and a format= ends with {secret}
+  --resumes <run>         an ended run of yours, with the same agent: this one goes on with its conversation and its files.
+                          It takes no --files and no --clone
   --output <path>         a file or folder of the machine to collect at the end
   --set <key=json>        a setting, such as run.maxMinutes=30
   --cwd, --image, --level, --title, --label <name=value>
@@ -110,11 +112,11 @@ func (l *list) Set(text string) error {
 }
 
 type options struct {
-	place, to                                                       string
-	json, raw, force, staying                                       bool
-	paused                                                          int
-	agent, prompt, files, clone, ref, cwd, image, level, title, key string
-	env, secrets, outputs, settings, labels                         list
+	place, to                                                                string
+	json, raw, force, staying                                                bool
+	paused                                                                   int
+	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
+	env, secrets, outputs, settings, labels                                  list
 }
 
 type command struct {
@@ -165,7 +167,8 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	switch args[0] {
 	case "create":
 		for name, at := range map[string]*string{"agent": &o.agent, "prompt-file": &o.prompt, "files": &o.files, "clone": &o.clone,
-			"ref": &o.ref, "cwd": &o.cwd, "image": &o.image, "level": &o.level, "title": &o.title, "key": &o.key} {
+			"ref": &o.ref, "cwd": &o.cwd, "image": &o.image, "level": &o.level, "title": &o.title, "key": &o.key,
+			"resumes": &o.resumes} {
 			flags.StringVar(at, name, "", "")
 		}
 		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels} {

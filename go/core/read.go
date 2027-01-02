@@ -80,6 +80,8 @@ type Removal struct {
 type Known struct {
 	// Creator is who created it, by the name that the place gave. Empty: nobody knows it.
 	Creator string
+	// Resumes is the run whose saved state it goes on from. Empty: none.
+	Resumes string
 	// Removed is not nil when the records are gone. Then the rest is empty.
 	Removed *Removal
 	// Sender is whose log has the run, and Older says that it is one from before a restore.
@@ -161,7 +163,8 @@ func (c *Core) Look(ctx context.Context, run string) (out Known, there bool, err
 	if out.Shown, err = c.opened(run, "shown", shownText); err != nil {
 		return out, false, err
 	}
-	out.Creator, out.Sender, out.Older, out.Cut = from.Creator, row.sender, row.sender != c.sender, row.cut
+	out.Creator, out.Resumes = from.Creator, from.Resumes
+	out.Sender, out.Older, out.Cut = row.sender, row.sender != c.sender, row.cut
 	if _, err := c.state.one("SELECT expired FROM runs WHERE id = ?", []any{run}, &out.Expired); err != nil {
 		return out, false, err
 	}

@@ -86,6 +86,8 @@ type Run struct {
 	// StartBefore and StartOnce are the words of the request about its start, or empty.
 	StartBefore time.Time
 	StartOnce   string
+	// Resumes is the run whose saved state it goes on from, or empty.
+	Resumes string
 	// Shown is the run in the form of the run API, as the operator describes it. Empty: it does not.
 	Shown []byte
 	// KeeperWholeEnd says that the end in Shown is the word of the run's keeper, and that the keeper said its log is whole.
@@ -218,7 +220,7 @@ func (d *Directory) Origin(ctx context.Context, run string) (core.Origin, error)
 		return core.Origin{}, &intake.Fault{Code: intake.CodeRefused, Message: "the run was made before the place was trusted, or nobody says when"}
 	}
 	return core.Origin{Creator: found.Creator, Created: found.Created, Request: found.Request,
-		StartBefore: found.StartBefore, StartOnce: found.StartOnce}, nil
+		StartBefore: found.StartBefore, StartOnce: found.StartOnce, Resumes: found.Resumes}, nil
 }
 
 // Listing is all runs whose object is there.
@@ -458,6 +460,12 @@ func pictureOf(raw Raw) (*picture, []string) {
 		run := Run{ID: f.ID, Creator: f.CreatedBy, Created: f.CreatedAt, Shown: f.Run,
 			StartBefore: f.StartBefore, StartOnce: f.StartOnce,
 			KeeperWholeEnd: f.KeeperEnd != nil && f.KeeperEnd.LogWhole}
+		var shown struct {
+			Resumes string `json:"resumes"`
+		}
+		if len(f.Run) > 0 && json.Unmarshal(f.Run, &shown) == nil && record.IsRunID(shown.Resumes) {
+			run.Resumes = shown.Resumes
+		}
 		if runkey.IsDigest(f.Request) {
 			run.Request = f.Request
 		} else if f.Request != "" {

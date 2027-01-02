@@ -273,7 +273,19 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if wantsRoot(cfg.Request) { // check() let it pass, so it is granted
 		giveRoot = k.machine.grantRoot
 	}
+	var states saver
+	var keepState func(context.Context, run.Cause) error
+	var restoreState func(context.Context) error
+	if program != nil && program.definition.Resumes() {
+		states = saver{agent: program, files: inMachine, core: cfg.Core, most: min(cfg.Limits.ResultBytes, cfg.unpacked()), hidden: k.gateway.placeholders,
+			settled: k.sender.emptied, record: k.store.Record, resumes: cfg.Request.Resumes}
+		keepState = states.keep
+		if cfg.Request.Resumes != "" {
+			restoreState = states.restore
+		}
+	}
 	k.driver, err = run.New(run.Config{
+		Keep: keepState, Restore: restoreState,
 		GiveRoot: giveRoot,
 		Agents:   program != nil,
 		Given:    true, // av-injector reads the values of secrets of the cluster itself

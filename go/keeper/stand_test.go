@@ -375,6 +375,11 @@ func newBench(t *testing.T, body string, g *guest, change func(*Config)) *bench 
 		g.hello.Contract = link.ContractVersion
 	}
 	g.t = t
+	if g.files == nil { // a machine without any file
+		g.files = func(_ *guest, _ link.Message, s *link.Stream) {
+			tell(s, link.Failed{Code: link.FailedNotFound, Error: "there is no such path"})
+		}
+	}
 	g.link, err = link.Guest(link.Config{Identity: guestCert, Peer: keeperPin}, func(ctx context.Context) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "tcp", ln.Addr().String())
 	})

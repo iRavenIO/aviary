@@ -142,7 +142,7 @@ The items. Each becomes exactly one record, but for an `interrupt` without a los
 | `PUT /v1/files/<kind>?name=<name>` | `kind` is `result` or `state`. Takes the place of the file with that name as a whole, or not at all. Answers `{"kind", "name", "sha384", "size"}` |
 | `GET /v1/files/upload?name=<name>&sha384=<hex>&size=<bytes>` | What a client sent into the run. The three are what the request of the run declares; another file under the name is `not-found`. The bytes, with the digest in the header. The reader checks size and digest. The header `Aviary-Actor` says who sent it, for the keeper's record `file` |
 | `DELETE /v1/files/upload` with the same three | The machine has the upload, so the core takes it away. `refused` before the start marker, because the client may still ask how much is there. Sent again it is confirmed again |
-| `GET /v1/files/state?name=<name>` | The bytes, with the digest in the header `Aviary-SHA384`. The reader checks it at the end |
+| `GET /v1/files/state?name=state` | The state named `state` of the run that the run of this keeper goes on from (`resumes`), when one person created both and the first has ended. Otherwise `not-found`, always with the same words. The bytes, with the digest in the header `Aviary-SHA384`. The reader checks it at the end |
 | `GET /v1/files` | `{"files": [...]}`, every file of the run but the bodies |
 
 - A name is 1 to 1024 bytes of UTF-8 without control characters. It is a name and never a path: the core puts it into
@@ -150,6 +150,7 @@ The items. Each becomes exactly one record, but for an `interrupt` without a los
 - **A checkpoint** is a `result` with the name `checkpoint/` and a time as `2027-01-02T03:04:05.678Z`. The next one takes its place,
   whatever its time, and so does a result with the name `changes`. It has at most 256 MiB, and after it half of the quota is
   free, or it is `refused`. It never cuts a run off.
+- **A state** that has no room in the quota is `refused` and cuts nothing off. 4 MiB stay free for the last records.
 - **A loss with `fromTs` 0** reaches back to the newest record of the run.
 - **A result and a state are in the log before they are confirmed.** The core writes a record of the kind `file` itself, with
   `path` (the name), `bytes`, `digest` and `via` = `result` or `state`. The keeper writes no record for them. So they come

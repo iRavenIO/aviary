@@ -64,6 +64,9 @@ func (o *options) job(args []string) (_ *job, err error) {
 	r := &j.request
 	r.PausedStatus = o.paused
 	r.Title, r.Level, r.Image, r.Interaction, r.Life = o.title, o.level, o.image, "none", "task"
+	if r.Resumes = o.resumes; r.Resumes != "" && (o.agent == "" || o.files != "" || o.clone != "") {
+		return nil, wrongf("--resumes goes with --agent, and without --files and --clone: the files come from the run before")
+	}
 	in := &client.Inputs{}
 	switch {
 	case o.agent != "" && len(args) == 0 && o.prompt != "" && o.cwd == "":

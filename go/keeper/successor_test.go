@@ -36,6 +36,10 @@ func (a asKeeper) PutFile(ctx context.Context, kind, name string, content io.Rea
 	return a.c.PutFile(ctx, a.who, kind, name, content)
 }
 func (a asKeeper) Files(ctx context.Context) ([]intake.File, error) { return a.c.Files(ctx, a.who) }
+func (a asKeeper) OpenFile(context.Context, string, string) (io.ReadCloser, error) {
+	return nil, errors.New("there is no state")
+}
+
 func (a asKeeper) OpenUpload(context.Context, string, int64, string) (io.ReadCloser, error) {
 	return nil, io.EOF
 }

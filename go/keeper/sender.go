@@ -26,6 +26,7 @@ type Core interface {
 	Send(ctx context.Context, b intake.Batch) (intake.Taken, error)
 	PutFile(ctx context.Context, kind, name string, content io.Reader) (intake.File, error)
 	Files(ctx context.Context) ([]intake.File, error)
+	OpenFile(ctx context.Context, kind, name string) (io.ReadCloser, error)
 	OpenUpload(ctx context.Context, name string, size int64, digest string) (io.ReadCloser, error)
 	DropUpload(ctx context.Context, name string, size int64, digest string) error
 	SignKeys(ctx context.Context, request intake.KeyRequest) ([]byte, error)
@@ -103,6 +104,20 @@ func (s *sender) upload(kind, name, path string) error {
 	s.files = append(slices.DeleteFunc(s.files, func(o *upload) bool { return o.Kind == kind && o.Name == name }), u)
 	s.mu.Unlock()
 	s.store.spool.touch()
+	return nil
+}
+
+// emptied waits until the core has taken or refused every file that is in the row.
+func (s *sender) emptied(ctx context.Context) error {
+	for s.due() != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.over:
+			return s.why
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	return nil
 }
 

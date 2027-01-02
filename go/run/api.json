@@ -1912,7 +1912,7 @@
       },
       "resumes": {
        "$ref": "#/components/schemas/RunId",
-       "description": "An ended run whose saved state this one goes on from. The caller needs `control` on it; without it the answer is `run_not_found`."
+       "description": "An ended run whose saved state this one goes on from. The caller needs `control` on it; without it the answer is `run_not_found`. Only an agent goes on, and without `inputs.files`. On a cluster the keeper asks for the state when the run starts: a run that is not there, one of somebody else and one without a state end the new run with the same `not_offered`."
       },
       "secrets": {
        "items": {
@@ -4544,5 +4544,5 @@
    }
   }
  },
- "source_sha384": "60880285dad89f6865089f1bd1373277022945f2da38f4a21425ac0a8a2c375ac36afc797e463adb5cf26bafa2dc6f41"
+ "source_sha384": "42c9b83ce99af9a36c00fff1241c0088624c3a3cd7beba45d1124b53f21b116688dd2237a64f9406603b0f76701c2139"
 }

@@ -21,6 +21,7 @@ other:
 | `guards.go` | The exceptions of the cluster, what stays closed for all of them, and the rule about a shared node |
 | `guest.go` | The machine: which message and which stream may come in which state |
 | `checkpoint.go` | The changes of a run go to the core while its program works ([ADR 0023](../../docs/adr/0023-checkpoints-of-a-cluster-run.md)) |
+| `state.go` | The saved state of an agent's run: kept at its end, and put into the machine of a run that goes on |
 | `machine_files.go` | `machineFiles`: an upload, a clone, the base and the parts of the result, for one machine |
 | `output.go` | The output of the program, kept up to a limit |
 | `helpers.go` | Start and end of the helpers, their records, and the valve that packets pass |
@@ -172,13 +173,28 @@ when a policy asks for that, but its own settings can turn them off. A record wi
 policy says about the network, the secrets, the time and the number of calls holds for Codex too, since none of it is in the
 box.
 
+## The saved state
+
+At the end of an agent's run the keeper sends one archive to the core: `state.json` (agent, version, session), `home/` with
+the folders that the definition names in `persist`, and `files/` with the workspace, `.git` included. A run with
+`resumes` gets both folders back before it starts, and its agent the session with `resumeArgs`.
+
+- **Nothing that can hold a sign-in is kept.** Files such as `auth.json` in the agent's folders are left out by their name. The session files are
+  searched for what looks like a key, without the placeholders of the run. A find, and the whole state is dropped.
+  The workspace is not searched: it goes back to the same person, as the result does.
+- **When there is none, the log says why:** a lost machine, a keeper that was told to end, no room, or a find. The run itself ends as it would have.
+- **The core decides who goes on.** It gives a keeper only the state of the run that its own run names, when one person created both and the
+  first has ended. Every other case gets one and the same answer.
+- A state of a newer version of the agent, or of another agent, is refused.
+- The changes of a run that goes on are those since the state, and not since the first run.
+
 ## Not finished
 
 - An agent starts from the definition in the folder of `--agents`. A sign-in that is on a Mac is refused. An agent does not
   start as root. `run.context.sift` and the skills and plugins of a library are not carried out.
 - A secret comes from a Kubernetes Secret or sealed from the client ([ADR 0022](../../docs/adr/0022-a-sealed-key-for-one-run.md)). The
   gateway gets the slot and the marked rules, the program a placeholder, and the keeper never has the value. Sealed values were
-  tried with the real programs on one machine, not on a cluster. A run with a private clone from the
+  tried with the real programs on one machine and, with a made-up key, on a cluster. A run with a private clone from the
   host of a secret is refused.
 - **The notes of a result have no place yet:** the files that the machine left out of the changes or the outputs, with
   the reason (a socket, a name that is not text). They are dropped. The result of a run needs a member for them.

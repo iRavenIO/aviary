@@ -476,6 +476,12 @@ func TestTwoCoresNeverHaveOneVolume(t *testing.T) {
 
 func TestTheWireOverTheCore(t *testing.T) {
 	p := newPlace(t)
+	p.options.Origin = func(_ context.Context, run string) (Origin, error) {
+		if run == runA {
+			return Origin{Creator: "alice", Created: time.Unix(1, 0)}, nil
+		}
+		return Origin{Creator: "alice", Created: time.Unix(1, 0), Resumes: runA}, nil
+	}
 	c := p.open()
 	client := dial(t, c, intake.Keeper{Run: runA, Number: 1})
 	ctx := t.Context()
@@ -494,10 +500,14 @@ func TestTheWireOverTheCore(t *testing.T) {
 	if taken, err := client.Send(ctx, intake.Batch{Spool: spool1, First: 1, Items: []intake.Item{start(), beat(), end("completed")}}); err != nil || taken.Position != 3 {
 		t.Error(taken, err)
 	}
-	if _, err := client.PutFile(ctx, intake.FileState, "conversation", strings.NewReader("state")); err != nil {
+	if _, err := client.PutFile(ctx, intake.FileState, intake.StateName, strings.NewReader("state")); err != nil {
 		t.Error(err)
 	}
-	if got := must(io.ReadAll(must(client.OpenFile(ctx, intake.FileState, "conversation")))); string(got) != "state" {
+	later := dial(t, c, intake.Keeper{Run: runB, Number: 1})
+	if _, err := later.Hello(ctx, intake.Hello{Spool: spool2}); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(io.ReadAll(must(later.OpenFile(ctx, intake.FileState, intake.StateName)))); string(got) != "state" {
 		t.Errorf("%q", got)
 	}
 	if verdict := good(t, c, runA); !verdict.Passed() {
