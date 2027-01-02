@@ -193,6 +193,11 @@ func keeperPod(cfg Config, ns string, id v1alpha1.RunID, secret, linkKey string,
 	}
 	if !sharedNode {
 		pod.Spec.Affinity = awayFrom(podsOfRuns(KernelLabel, KernelShared))
+		// The container of a run never comes to a node of a keeper or of the core. So a keeper goes there first, or it could take
+		// the last node that its own run needs.
+		pod.Spec.Affinity.PodAffinity = &corev1.PodAffinity{PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{
+			{Weight: 100, PodAffinityTerm: podsOfRuns(PartLabel, PartKeeper)}, {Weight: 100, PodAffinityTerm: coreIn(cfg.System)},
+		}}
 	}
 	return pod
 }

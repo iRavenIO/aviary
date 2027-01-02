@@ -49,6 +49,8 @@ After the end the other pods go, then the namespace, and the `Run` after 24 hour
 - **Later keepers.** Otherwise the next keeper starts, with the next number, a new key for the core and the same key for the
   link. It starts no program and has no helper: it collects the result and writes the end. A run gets three keepers in all, and
   none without its machine, after a word that was read, or after it was taken back. Then it ends as `keeper_lost`.
+- **Not on the last free node.** A keeper goes first to a node that has a keeper or the core, as no container of a run
+  comes there. Otherwise it could take the only node that its own run can have.
 - **Never two at once.** The next one starts when the pod of the last is gone and its node answers or was removed from the
   cluster. All have the name `keeper`, so the API server refuses a second. While the node is silent, or the pod does not go five
   minutes after its time, the run waits with the condition `KeeperAnswers: False`, for 25 hours at most: no pod lives longer.
