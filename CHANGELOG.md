@@ -2,6 +2,10 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## 0.15.1
+
+- Deleting a run works again while the lock is open. 0.15.0 refused it and showed no password dialog.
+
 ## 0.15.0
 
 After this version has opened your data, an older Aviary cannot open it any more.
