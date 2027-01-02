@@ -40,6 +40,10 @@ const (
 	mostAsks = 32
 	// nameWait is how long a connection may take to say which link it belongs to.
 	nameWait = 10 * time.Second
+	// callWait is how long a call to the model waits for the line. It is less than the ten minutes after which av-proxy gives
+	// the call up, so that none is made for a program that has its answer already.
+	callWait  = 9 * time.Minute
+	callPause = 200 * time.Millisecond
 )
 
 var version = "0.0.0"
@@ -87,11 +91,12 @@ func run(args []string, stdout, stderr io.Writer, sig <-chan os.Signal) int {
 		return 1
 	}
 	control, records, streams := set.Take(pairsock.Keeper, pairsock.Control), set.Take(pairsock.Keeper, pairsock.Records), set.Take(pairsock.Keeper, pairsock.Streams)
+	calls := set.Take(pairsock.Injector, pairsock.Streams)
 	go func() {
 		<-sig
 		_ = control.Close()
 	}()
-	if err := serve(control, records, streams); err != nil {
+	if err := serve(control, records, streams, calls); err != nil {
 		log.Error("failed", "reason", err.Error())
 		return 1
 	}
@@ -99,8 +104,8 @@ func run(args []string, stdout, stderr io.Writer, sig <-chan os.Signal) int {
 }
 
 // serve holds the line until the control channel ends, which is the end of the run.
-func serve(control io.ReadCloser, records io.WriteCloser, streams *net.UnixConn) error {
-	defer func() { _, _, _ = control.Close(), records.Close(), streams.Close() }()
+func serve(control io.ReadCloser, records io.WriteCloser, streams, calls *net.UnixConn) error {
+	defer func() { _, _, _, _ = control.Close(), records.Close(), streams.Close(), calls.Close() }()
 	in, out := wire.NewReader(control), wire.NewWriter(records)
 	m, err := wire.ReadMessage(in, wire.ControlChannel)
 	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
@@ -166,6 +171,7 @@ func serve(control io.ReadCloser, records io.WriteCloser, streams *net.UnixConn)
 		}
 	}()
 	go func() { stop(take(ctx, streams, gateway)) }()
+	go func() { stop(takeCalls(ctx, calls, gateway)) }()
 	for {
 		select {
 		case <-ctx.Done():
@@ -186,17 +192,9 @@ func serve(control io.ReadCloser, records io.WriteCloser, streams *net.UnixConn)
 func take(ctx context.Context, streams *net.UnixConn, gateway *line.Gateway) error {
 	all, macs := make(chan struct{}, mostConns+mostAsks), make(chan struct{}, mostConns)
 	for {
-		f, err := passfd.Receive(streams)
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
+		c, err := next(streams)
+		if c == nil {
 			return err
-		}
-		c, err := net.FileConn(f)
-		_ = f.Close()
-		if err != nil {
-			continue
 		}
 		free := room(all)
 		if free == nil { // the keeper lets no more through, so this is a race at most
@@ -208,7 +206,7 @@ func take(ctx context.Context, streams *net.UnixConn, gateway *line.Gateway) err
 			name := strings.TrimRight(head, " ")
 			switch {
 			case err != nil:
-			case slices.Contains([]line.Channel{line.Sign, line.Model, line.Files}, line.Channel(name)):
+			case slices.Contains([]line.Channel{line.Sign, line.Files}, line.Channel(name)):
 				ask(ctx, c, gateway, line.Channel(name))
 			case linkName.MatchString(head):
 				if mac := room(macs); mac != nil {
@@ -219,6 +217,53 @@ func take(ctx context.Context, streams *net.UnixConn, gateway *line.Gateway) err
 			}
 			_ = c.Close()
 			free()
+		}()
+	}
+}
+
+// next gives the next connection that another part hands over. nil: there are no more.
+func next(streams *net.UnixConn) (net.Conn, error) {
+	for {
+		f, err := passfd.Receive(streams)
+		if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		c, err := net.FileConn(f)
+		_ = f.Close()
+		if err == nil {
+			return c, nil
+		}
+	}
+}
+
+// takeCalls gives each connection of the injector to the Mac as a call to the model. The line can be away then: a call waits
+// for it, so that the program of the run finds no error, and only then it is made.
+func takeCalls(ctx context.Context, calls *net.UnixConn, gateway *line.Gateway) error {
+	all := make(chan struct{}, mostAsks)
+	for {
+		c, err := next(calls)
+		if c == nil {
+			return err
+		}
+		free := room(all)
+		if free == nil {
+			_ = c.Close()
+			continue
+		}
+		go func() {
+			defer free()
+			defer func() { _ = c.Close() }()
+			for end := time.Now().Add(callWait); !gateway.Up() && time.Now().Before(end); {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(callPause):
+				}
+			}
+			ask(ctx, c, gateway, line.Model)
 		}()
 	}
 }

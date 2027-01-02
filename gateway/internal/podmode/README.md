@@ -23,7 +23,7 @@ av-proxy --pair-dir /pairs --keeper-uid 10000 --netstack-uid 10001 --injector-ui
 |---|---|
 | `av-netstack` | `--keeper-uid`, `--proxy-uid` |
 | `av-proxy` | `--keeper-uid`, `--netstack-uid`, `--injector-uid` |
-| `av-injector` | `--keeper-uid`, `--proxy-uid` |
+| `av-injector` | `--keeper-uid`, `--proxy-uid`, and `--line-uid` in a run with a line |
 
 ## Depends on / used by
 

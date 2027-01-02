@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"syscall"
 )
 
 // This file stands beside main.go of av-line in the tests: descriptors in the place of the named sockets and the closed room of a
@@ -23,7 +24,18 @@ func init() {
 		_ = f.Close()
 		conns[i] = c.(*net.UnixConn)
 	}
-	if err := serve(conns[1], conns[2], conns[0]); err != nil {
+	// The injector of these tests makes no call over the line.
+	two, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	calls, err := net.FileConn(os.NewFile(uintptr(two[0]), "injector"))
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := serve(conns[1], conns[2], conns[0], calls.(*net.UnixConn)); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -18,11 +18,13 @@ program.
    client, which pins it.
 3. The keeper hands each connection of the Mac over with its descriptor. The first 27 bytes are the name of the link and a line
    feed. The bytes of the Mac follow.
-4. `line-state` tells the keeper when the line begins to stand and when it breaks. The end of the control channel ends the program.
+4. `av-injector` hands over each call to the model whose sign-in is on the Mac, as a connection of its own. While the line is away,
+   the call waits, at most nine minutes. Once it is sent it is never sent again from here: a call costs money.
+5. `line-state` tells the keeper when the line begins to stand and when it breaks. The end of the control channel ends the program.
 
 ## How to use it
 
-The operator starts it. It takes `--pair-dir` and `--keeper-uid` ([podmode](../../internal/podmode/README.md)). Check the build:
+The operator starts it. It takes `--pair-dir`, `--keeper-uid` and `--injector-uid` ([podmode](../../internal/podmode/README.md)). Check the build:
 
 ```sh
 cd gateway && GOWORK=off go run ./cmd/av-line --version
@@ -38,9 +40,11 @@ cd gateway && GOWORK=off go run ./cmd/av-line --version
 - It opens no connection and no file after the start: its list of system calls has neither (`internal/confine`).
 - It logs no byte of a request.
 
+- Only the injector can ask for a call to the model. The keeper asks for signatures.
+
 ## Not finished
 
-Nothing asks the Mac yet. The channels get their askers with the signatures, the model and the files.
+Nothing asks for `files` yet.
 
 ## How to test it
 

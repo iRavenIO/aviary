@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -48,6 +49,7 @@ type keeper struct {
 	control *net.UnixConn
 	records *wire.Reader
 	streams *passfd.Channel
+	calls   *passfd.Channel // what the injector has
 	over    chan error
 }
 
@@ -56,8 +58,9 @@ func started(t *testing.T) keeper {
 	c1, c2 := pair(t)
 	r1, r2 := pair(t)
 	s1, s2 := pair(t)
-	k := keeper{control: c1, records: wire.NewReader(r1), streams: passfd.New(s1), over: make(chan error, 1)}
-	go func() { k.over <- serve(c2, r2, s2) }()
+	m1, m2 := pair(t)
+	k := keeper{control: c1, records: wire.NewReader(r1), streams: passfd.New(s1), calls: passfd.New(m1), over: make(chan error, 1)}
+	go func() { k.over <- serve(c2, r2, s2, m2) }()
 	return k
 }
 
@@ -88,14 +91,9 @@ func (k keeper) ended(t *testing.T) error {
 	}
 }
 
-func TestTheLineStandsAndEndsWithTheRun(t *testing.T) {
-	k := started(t)
-	own, pin, err := link.NewIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
-	k.send(t, wire.LineConfig{Pin: base64.StdEncoding.EncodeToString(pin[:]), Channels: []string{"sign"}})
-	raw, err := base64.StdEncoding.DecodeString(k.read(t).(wire.LineKey).Public)
+func pinOf(t *testing.T, key string) link.Pin {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +105,21 @@ func TestTheLineStandsAndEndsWithTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sha512.Sum384(der)
+}
+
+func TestTheLineStandsAndEndsWithTheRun(t *testing.T) {
+	k := started(t)
+	own, pin, err := link.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.send(t, wire.LineConfig{Pin: base64.StdEncoding.EncodeToString(pin[:]), Channels: []string{"sign"}})
+	gateway := pinOf(t, k.read(t).(wire.LineKey).Public)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	mac := line.Mac{
-		Own: own, Gateway: sha512.Sum384(der), Pause: 10 * time.Millisecond,
+		Own: own, Gateway: gateway, Pause: 10 * time.Millisecond,
 		Answer: map[line.Channel]func(context.Context, *line.Request) error{line.Sign: func(_ context.Context, r *line.Request) error {
 			if b, err := io.ReadAll(r); err != nil || string(b) != "a question" {
 				return fmt.Errorf("%q, %w", b, err)
@@ -199,5 +208,66 @@ func TestItRunsInAPodOnly(t *testing.T) {
 	var out strings.Builder
 	if code := run([]string{"--version"}, &out, new(strings.Builder), nil); code != 0 || !strings.HasPrefix(out.String(), "av-line ") {
 		t.Errorf("code %d, %q", code, out.String())
+	}
+}
+
+// A call to the model waits for the line, and is made once it stands. The injector does not say where the call ends: its text does.
+func TestACallToTheModelWaitsForTheMac(t *testing.T) {
+	k := started(t)
+	own, pin, err := link.NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.send(t, wire.LineConfig{Pin: base64.StdEncoding.EncodeToString(pin[:]), Channels: []string{"model"}})
+	gateway := pinOf(t, k.read(t).(wire.LineKey).Public)
+	c, err := k.calls.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := io.WriteString(c, "a call"); err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan string, 1)
+	mac := line.Mac{
+		Own: own, Gateway: gateway, Pause: 10 * time.Millisecond,
+		Answer: map[line.Channel]func(context.Context, *line.Request) error{line.Model: func(_ context.Context, r *line.Request) error {
+			b := make([]byte, 6)
+			_, err := io.ReadFull(r, b)
+			asked <- string(b)
+			_, _ = io.WriteString(r, "an answer")
+			return errors.Join(err, r.CloseWrite())
+		}},
+		Dial: func(_ context.Context, id string) (net.Conn, error) {
+			c, err := k.streams.Open()
+			if err == nil {
+				_, err = c.Write([]byte(id + "\n"))
+			}
+			return c, err
+		},
+	}
+	select {
+	case <-asked:
+		t.Fatal("a call without a line")
+	case <-time.After(2 * callPause):
+	}
+	go func() { _ = mac.Run(t.Context()) }()
+	if got, err := io.ReadAll(c); string(got) != "an answer" || <-asked != "a call" {
+		t.Errorf("the answer is %q, %v", got, err)
+	}
+	// The keeper cannot make one: nothing that it says counts as a call of the program.
+	k.read(t)
+	other, err := k.streams.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = other.SetDeadline(time.Now().Add(20 * time.Second))
+	_, _ = io.WriteString(other, wire.LineHead("model")+"a call")
+	if got, _ := io.ReadAll(other); len(got) != 0 {
+		t.Errorf("the keeper got %q", got)
+	}
+	_ = k.control.Close()
+	if err := k.ended(t); err != nil {
+		t.Fatal(err)
 	}
 }

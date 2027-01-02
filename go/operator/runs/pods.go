@@ -214,20 +214,26 @@ func withGiven(s *corev1.PodSpec, secret string) {
 	}
 }
 
-// withLine puts av-line beside a keeper, with the one folder that they share (docs/adr/0025).
+// withLine puts av-line beside a keeper, with a folder that it shares with the keeper and one with the injector (docs/adr/0025).
 func withLine(cfg Config, s *corev1.PodSpec) {
-	const pair = "keeper-line"
+	const withKeeper, withInjector = "keeper-line", "injector-line"
 	for i := range s.Containers {
-		if c := &s.Containers[i]; c.Name == PartKeeper {
-			c.VolumeMounts = append(c.VolumeMounts, write(pair, pairFolder+"/"+pair))
+		switch c := &s.Containers[i]; c.Name {
+		case PartKeeper:
+			c.VolumeMounts = append(c.VolumeMounts, write(withKeeper, pairFolder+"/"+withKeeper))
+		case "injector": // the calls to the model that the Mac makes
+			c.VolumeMounts = append(c.VolumeMounts, write(withInjector, pairFolder+"/"+withInjector))
+			c.Args = append(c.Args, "--line-uid", strconv.FormatInt(lineUser, 10))
 		}
 	}
-	s.Volumes = append(s.Volumes, empty(pair, "1Mi", corev1.StorageMediumMemory))
+	for _, pair := range []string{withKeeper, withInjector} {
+		s.Volumes = append(s.Volumes, empty(pair, "1Mi", corev1.StorageMediumMemory))
+	}
 	s.Containers = append(s.Containers, corev1.Container{
 		Name: "line", Image: cfg.KeeperImage, Command: []string{"/usr/local/bin/av-line"},
-		Args:            []string{"--pair-dir", pairFolder, "--keeper-uid", strconv.FormatInt(keeperUser, 10)},
+		Args:            []string{"--pair-dir", pairFolder, "--keeper-uid", strconv.FormatInt(keeperUser, 10), "--injector-uid", strconv.FormatInt(injectorUser, 10)},
 		SecurityContext: closedIn(lineUser), Resources: size("10m", "500m", "32Mi", "256Mi", "16Mi", "64Mi"),
-		VolumeMounts: []corev1.VolumeMount{write(pair, pairFolder+"/"+pair)},
+		VolumeMounts: []corev1.VolumeMount{write(withKeeper, pairFolder+"/"+withKeeper), write(withInjector, pairFolder+"/"+withInjector)},
 	})
 }
 

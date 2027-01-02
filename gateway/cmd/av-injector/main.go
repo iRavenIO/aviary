@@ -44,6 +44,7 @@ import (
 
 	"github.com/iRavenIO/aviary/gateway/internal/inject"
 	"github.com/iRavenIO/aviary/gateway/internal/pairsock"
+	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"github.com/iRavenIO/aviary/gateway/internal/podmode"
 	"github.com/iRavenIO/aviary/gateway/internal/proxy"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
@@ -225,6 +226,7 @@ func readGiven(dir string) (map[string][]byte, error) {
 type channels struct {
 	control, records io.ReadWriteCloser
 	streams          *net.UnixConn
+	line             *net.UnixConn // nil: the run has no line to a Mac
 }
 
 // named takes the connections opened over named sockets.
@@ -233,6 +235,7 @@ func named(set *pairsock.Set) channels {
 		control: set.Take(pairsock.Keeper, pairsock.Control),
 		records: set.Take(pairsock.Keeper, pairsock.Records),
 		streams: set.Take(pairsock.Proxy, pairsock.Streams),
+		line:    set.Take(pairsock.Line, pairsock.Streams),
 	}
 }
 
@@ -296,6 +299,10 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 	defer func() { _ = control.Close() }()
 	defer func() { _ = records.Close() }()
 
+	if ch.line != nil {
+		defer func() { _ = ch.line.Close() }()
+		cfg.Line = passfd.New(ch.line).Open
+	}
 	cfg.Records = records
 	srv, err := newServer(cfg)
 	if err != nil {
