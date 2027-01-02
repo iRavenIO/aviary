@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/aviary/go/link"
+	"github.com/iRavenIO/aviary/guest/linux/internal/run"
 	"golang.org/x/sys/unix"
 )
 
@@ -327,4 +328,52 @@ func TestFilesBelongToTheProgram(t *testing.T) {
 	if out, status := runAs(t, m, script("cat "+state+"/0")); status == 0 || strings.Contains(out, "base") {
 		t.Errorf("the program read the base: %q", out)
 	}
+}
+
+// Every process stands still, also one in a session of its own, but for the one that carries files. Then all go on.
+func TestEveryProcessStandsStillAndGoesOn(t *testing.T) {
+	m := &machine{}
+	start := func(id, text string) Process {
+		s := script(text)
+		s.ID = id
+		p, err := m.Start(context.Background(), s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	program := start(link.MainExec, `setsid sleep 1000 & sleep 1000 & wait`)
+	files := start(forFiles, `exec sleep 1000`)
+	states := func() (standing, going int) {
+		all, err := run.Processes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range all {
+			switch {
+			case p.UID != programUID || p.State == 'Z':
+			case p.State == 'T':
+				standing++
+			default:
+				going++
+			}
+		}
+		return standing, going
+	}
+	eventually(t, "all have started", func() bool { _, going := states(); return going == 4 })
+	if err := m.Halt(true); err != nil {
+		t.Fatal(err)
+	}
+	if standing, going := states(); standing != 3 || going != 1 {
+		t.Errorf("%d stand still and %d do not", standing, going)
+	}
+	if err := m.Halt(false); err != nil {
+		t.Fatal(err)
+	}
+	if standing, _ := states(); standing != 0 {
+		t.Errorf("%d still stand", standing)
+	}
+	eventually(t, "all are gone", func() bool { return m.SignalAll(syscall.SIGKILL) == syscall.ESRCH })
+	_, _ = program.Wait()
+	_, _ = files.Wait()
 }

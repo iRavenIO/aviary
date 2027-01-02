@@ -18,6 +18,9 @@ type procFlush struct{ dir string }
 
 func systemFlushOps() FlushOps { return procFlush{dir: "/proc"} }
 
+// Processes gives every process but process 1.
+func Processes() ([]ProcInfo, error) { return procFlush{dir: "/proc"}.Processes() }
+
 // Processes implements FlushOps. A process that ends during the scan is left
 // out.
 func (p procFlush) Processes() ([]ProcInfo, error) {

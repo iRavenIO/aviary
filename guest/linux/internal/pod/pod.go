@@ -53,6 +53,8 @@ type Machine interface {
 	Signs(logf func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error)
 	// SignalAll sends a signal to every process of the program. It gives syscall.ESRCH when there is none.
 	SignalAll(sig syscall.Signal) error
+	// Halt makes every process of the program stand still, or go on, but for those that Start made for files.
+	Halt(on bool) error
 	// Drops says how many packets the filter threw away.
 	Drops(ctx context.Context) (uint64, error)
 }

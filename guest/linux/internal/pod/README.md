@@ -12,7 +12,7 @@ over the link is in section 8 of [its specification](../../../../go/link/SPEC.md
 | Path | Content |
 |---|---|
 | `pod.go` | The overview, and what a session needs from a machine: `Machine`, `Device`, `Process` |
-| `session.go` | `Guest`: one link after another, the keeper's messages, stop, reports |
+| `session.go` | `Guest`: one link after another, the keeper's messages, stop, standing still, reports |
 | `programs.go` | One program: its streams, what comes before it runs, the end of its output |
 | `files.go` | Requests about files: when each is allowed, the process that does it, the base |
 | `tunnel.go` | Packets between the device and the link; off at each break |
