@@ -117,6 +117,15 @@ extension AgentDefinition {
         }
     }
 
+    /// A way that has a key for the model gateway of `run.agent.modelGateway.address`.
+    /// `{gateway}` in the way's `launchArgs` is that address.
+    public struct ModelGatewayWay: Sendable, Equatable {
+        /// The variable that takes the address, or nil.
+        public let variable: String?
+
+        public init(variable: String? = nil) { self.variable = variable }
+    }
+
     /// One way to sign in to an agent.
     public struct SignInChoice: Sendable, Equatable {
         /// The way's id, for example `api-key`. Its slot is `<slot>-<id>`.
@@ -136,13 +145,16 @@ extension AgentDefinition {
         public let launchArgs: [String]
         /// The sign-in file the VM gets; nil for a way that has none.
         public let signInFile: SignInFile?
+        /// Set for a way that signs in at the model gateway and not at the provider.
+        public let modelGateway: ModelGatewayWay?
 
         public init(
             id: String, title: String, env: String, header: String, format: String,
             setup: SignInSetup, hint: String? = nil, launchArgs: [String] = [],
-            signInFile: SignInFile? = nil
+            signInFile: SignInFile? = nil, modelGateway: ModelGatewayWay? = nil
         ) {
             self.signInFile = signInFile
+            self.modelGateway = modelGateway
             self.id = id
             self.title = title
             self.env = env
@@ -256,10 +268,14 @@ extension AgentDefinition {
                 "\"\(path)\" may only be sent to \(destination.hosts.sorted().joined(separator: ", ")) "
                     + "in the header \(destination.header)")
         }
+        if item.modelGateway != nil, setup != .paste {
+            throw invalid("\"\(path).modelGateway\" goes only with \"setup.paste\"")
+        }
         return SignInChoice(
             id: id, title: item.title ?? "", env: item.env ?? "", header: header,
             format: format, setup: setup, hint: item.hint, launchArgs: launchArgs,
-            signInFile: try signInFile(item.signInFile, setup: setup, path: "\(path).signInFile"))
+            signInFile: try signInFile(item.signInFile, setup: setup, path: "\(path).signInFile"),
+            modelGateway: item.modelGateway.map { ModelGatewayWay(variable: $0.variable) })
     }
 
     /// Only a way that reads a sign-in file of the Mac has one for the VM, at a path below the

@@ -53,6 +53,14 @@
               "launchArgs": [
                   "-c", "model_provider=\"aviary\"",
                   "-c", "model_providers.aviary={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"OPENAI_API_KEY\",wire_api=\"responses\"}"
+              ] },
+            { "id": "gateway-key", "title": "Key of a model gateway", "env": "AVIARY_MODEL_GATEWAY_KEY", "header": "Authorization", "format": "Bearer {secret}",
+              "setup": { "paste": true },
+              "hint": "Paste a key of your model gateway. It goes to the address in run.agent.modelGateway.address and nowhere else.",
+              "modelGateway": {},
+              "launchArgs": [
+                  "-c", "model_provider=\"aviary\"",
+                  "-c", "model_providers.aviary={name=\"Model gateway\",base_url=\"{gateway}/v1\",env_key=\"AVIARY_MODEL_GATEWAY_KEY\",wire_api=\"responses\"}"
               ] }
         ] },
         { "slot": "openai-chatgpt", "schema": "openai-chatgpt", "hosts": ["chatgpt.com"], "choices": [

@@ -401,7 +401,7 @@ func TestKeysAreTheVectorsKeys(t *testing.T) {
 			named++
 		}
 	}
-	if len(want) != 113 || named != 78 {
+	if len(want) != 115 || named != 80 {
 		t.Fatalf("keys.json has %d keys and %d a policy may name", len(want), named)
 	}
 	for _, k := range Keys() {

@@ -81,6 +81,16 @@ for any definition the app ships.
    and a command line test with a second definition in a temporary folder
    (`cli/aviary/Tests/AviaryCLITests/AgentFormTests.swift` shows how).
 
+## A model gateway
+
+An agent can use a model gateway (`run.agent.modelGateway.address`) when its definition has a way to sign in for one: a choice with
+`setup.paste` and `modelGateway`. The address reaches the agent in one of two ways:
+
+- `"modelGateway": {"variable": "<NAME>"}` puts it into that variable.
+- `{gateway}` in the `launchArgs` of the choice becomes the address.
+
+The agent must then speak the API of its provider to that address. Without such a choice a run with an address is refused.
+
 ## Not yet modular
 
 These parts still name an agent or a model provider in code. A new agent can need a change in each.

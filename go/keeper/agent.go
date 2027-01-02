@@ -30,6 +30,8 @@ const (
 	keyAgentSignIn    = "run.agent.signIn"
 	keyAgentSkip      = "run.agent.skipPermissions"
 	keyAgentImport    = "run.agent.importSettings"
+	keyAgentGateway   = "run.agent.modelGateway.address"
+	keyAgentCeiling   = "run.agent.modelGateway.ceiling"
 )
 
 const (
@@ -50,6 +52,7 @@ type agent struct {
 	governed   governed
 	builtIn    string      // the file of the built-in rules, beside them
 	rules      []pod.Rule  // those of its sign-in
+	run        string      // the id of the run, for the model gateway
 	file       *signInFile // the file of the agent's home that holds its placeholder, or nil
 }
 
@@ -102,7 +105,7 @@ func agentOf(r run.Request, folder string) (*agent, error) {
 // signIn puts the host, the header and the variable of the agent's definition in the place of a slot. The definition and
 // not the request says where such a secret goes. A way that reads the sign-in of a Mac needs the line of the run: the Mac makes those
 // calls, and the value never comes here.
-func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest) ([]run.SecretRequest, error) {
+func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest, set map[string]any) ([]run.SecretRequest, error) {
 	out := slices.Clone(asked)
 	for i, s := range out {
 		if s.Use.Slot == "" && s.Use.Choice == "" {
@@ -127,6 +130,14 @@ func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest) ([]run.S
 		if err != nil {
 			return nil, err
 		}
+		if way.ModelGateway != nil {
+			// Who gives the key names the address in the same request: a key goes to no host that its owner did not name.
+			address, _ := set[keyAgentGateway].(string)
+			if rules, err = a.through(address, rules); err != nil {
+				return nil, err
+			}
+			a.choices.Gateway, slot.Hosts = address, []string{rules[0].Host}
+		}
 		if a.file, err = signInFileOf(filepath.Join(filepath.Dir(a.builtIn), "sign-in-files.json"), way); err != nil {
 			return nil, err
 		}
@@ -141,7 +152,13 @@ func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest) ([]run.S
 // reach its model. They are the built-in rules of the app, so each request is also held against the form that the model's own
 // tools for the web do not fit. The rules of the run stay beside them. What a policy forbids is not added.
 func (a *agent) reach(settings map[string]any, p *policy.Policy) error {
-	if a == nil || len(a.rules) == 0 || settings[keyMode] != pod.ModeAllowlist {
+	if a == nil {
+		return nil
+	}
+	if err := a.gatewayOnly(settings); err != nil {
+		return err
+	}
+	if len(a.rules) == 0 || settings[keyMode] != pod.ModeAllowlist {
 		return nil
 	}
 	for _, r := range a.rules {

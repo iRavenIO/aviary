@@ -128,6 +128,9 @@ import Testing
         "run.maxMinutes": ["G", "P"],
         // The most calls to a model.
         "run.maxModelCalls": ["G", "P"],
+        // Not P for the address: a project's file could send the key to another host.
+        "run.agent.modelGateway.address": ["G", "R"],
+        "run.agent.modelGateway.ceiling": ["G", "P", "R"],
     ]
 
     /// Keys of the key table fixture whose levels changed later, with their levels now.

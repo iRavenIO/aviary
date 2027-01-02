@@ -445,13 +445,14 @@
      "type": "string"
     },
     "EndReason": {
-     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `paused` | `completed` | The program ended by itself with the `paused_status` of the request: it waits for a person |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `model_call_limit` | `interrupted` | `run.maxModelCalls` |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
+     "description": "| Reason | State | Meaning |\n|---|---|---|\n| `exited` | `completed` | The program ended by itself, with any status or signal |\n| `paused` | `completed` | The program ended by itself with the `paused_status` of the request: it waits for a person |\n| `stopped` | `interrupted` | Somebody called `stopRun` |\n| `time_limit` | `interrupted` | `run.maxMinutes` |\n| `model_call_limit` | `interrupted` | `run.maxModelCalls` |\n| `model_gateway_ceiling` | `interrupted` | The model gateway of `run.agent.modelGateway.address` lets the run cost no more |\n| `idle` | `interrupted` | A session nobody used. Its state is saved |\n| `keeper_lost` | `interrupted` | A new keeper collected what was there |\n| `not_supplied` | `failed` | Files or secrets did not come in time |\n| `not_started` | `failed` | `failure` says why |\n| `machine_lost` | `failed` | Work since the last collected result is lost |\n",
      "enum": [
       "exited",
       "paused",
       "stopped",
       "time_limit",
       "model_call_limit",
+      "model_gateway_ceiling",
       "idle",
       "keeper_lost",
       "not_supplied",
@@ -4674,5 +4675,5 @@
    }
   }
  },
- "source_sha384": "c8c3565984898fc9fbe8d7851aece3de39b3fd49db2995a3398bee9f6959eeb33ed578df59c23a2f9dd3d50f4058aa24"
+ "source_sha384": "9362f2fc11c039d7f930443ecdbc182bb74fb9b753846ffafb16631a4c95e3c6c397f0988aa5e1fdc65fb1323d9803e4"
 }

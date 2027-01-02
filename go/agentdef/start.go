@@ -26,6 +26,8 @@ type Choices struct {
 	Model, Effort   string
 	// SignIn is the id of a way to sign in. Its arguments come right after those of the agent. Empty: none.
 	SignIn string
+	// Gateway is the address of the model gateway that SignIn has a key for. Only a way with `modelGateway` takes one, and needs one.
+	Gateway string
 	// Session is the id of the session to go on with. Its arguments come right before the prompt. Empty: a new one.
 	Session string
 	// Args come after all the others, before the prompt.
@@ -71,12 +73,21 @@ func (d *Definition) Start(c Choices) (Start, error) {
 		}
 	}
 	argv = slices.Clone(argv)
+	variable := "" // takes the address of a model gateway
 	if c.SignIn != "" {
 		way, ok := d.SignIn(c.SignIn)
 		if !ok {
 			return no("it has no such way to sign in")
 		}
-		argv = append(argv, way.LaunchArgs...)
+		if (way.ModelGateway != nil) != (c.Gateway != "") {
+			return no("a way to sign in at a model gateway needs its address, and no other takes one")
+		}
+		for _, one := range way.LaunchArgs {
+			argv = append(argv, strings.ReplaceAll(one, "{gateway}", c.Gateway))
+		}
+		if way.ModelGateway != nil && way.ModelGateway.Variable != "" {
+			variable = way.ModelGateway.Variable
+		}
 	}
 	if c.SkipPermissions {
 		if len(skip) == 0 {
@@ -125,6 +136,9 @@ func (d *Definition) Start(c Choices) (Start, error) {
 	}
 	maps.Copy(env, l.Environment)
 	maps.Copy(env, c.Environment)
+	if variable != "" {
+		env[variable] = c.Gateway // the run's own variables do not change where the key goes
+	}
 	return Start{Argv: argv, Environment: env}, nil
 }
 

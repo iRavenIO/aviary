@@ -231,6 +231,10 @@ enum RandomLevels {
         case "run.vm.profile": return .string(rng.pick(["standard", "large"]))
         case "run.maxMinutes": return .int(Int.random(in: 1...1440, using: &rng))
         case "run.maxModelCalls": return .int(Int.random(in: 1...1000, using: &rng))
+        case "run.agent.modelGateway.ceiling":
+            return .int(Int.random(in: 1...100_000, using: &rng))
+        case "run.agent.modelGateway.address":
+            return .string("https://models-\(Int.random(in: 1...9, using: &rng)).example.com/v")
         case "run.vm.cpus": return .int(Int.random(in: 1...16, using: &rng))
         case "run.vm.memory": return .string("\(Int.random(in: 2...32, using: &rng))GB")
         case "run.env", "image.env":

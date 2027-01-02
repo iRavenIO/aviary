@@ -101,8 +101,15 @@ func TestEveryShippedAgentStarts(t *testing.T) {
 		}
 		for _, slot := range d.Credentials {
 			for _, way := range slot.Choices {
-				if _, err := d.Start(Choices{SignIn: way.ID}); err != nil {
+				c, other := Choices{SignIn: way.ID}, Choices{SignIn: way.ID, Gateway: "https://models.example.com/x"}
+				if way.ModelGateway != nil {
+					c, other = other, c
+				}
+				if _, err := d.Start(c); err != nil {
 					t.Errorf("%s: %s: %v", id, way.ID, err)
+				}
+				if _, err := d.Start(other); err == nil {
+					t.Errorf("%s: %s: the address of a model gateway does not matter", id, way.ID)
 				}
 			}
 		}

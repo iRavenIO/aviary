@@ -527,6 +527,9 @@ enum SchemaChecks {
             case "launchArgs":
                 checkAgentDefinitionCredentialsItemChoicesItemLaunchArgs(
                     &c, entry.value, child, nil)
+            case "modelGateway":
+                checkAgentDefinitionCredentialsItemChoicesItemModelGateway(
+                    &c, entry.value, child, nil)
             case "setup":
                 checkAgentDefinitionCredentialsItemChoicesItemSetup(&c, entry.value, child, nil)
             case "signInFile":
@@ -552,6 +555,7 @@ enum SchemaChecks {
         "hint",
         "id",
         "launchArgs",
+        "modelGateway",
         "setup",
         "signInFile",
         "title",
@@ -571,6 +575,30 @@ enum SchemaChecks {
                 hint: nil)
         }
     }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema:
+    /// agent-definition-v1.schema.json#/properties/credentials/items/properties/choices/items/properties/modelGateway.
+    static func checkAgentDefinitionCredentialsItemChoicesItemModelGateway(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "variable":
+                c.string(entry.value, child, pattern: "^[A-Z_][A-Z0-9_]{0,63}$", hint: nil)
+            default:
+                c.unknownKey(
+                    entry, child,
+                    known: Self.keysAgentDefinitionCredentialsItemChoicesItemModelGateway)
+            }
+        }
+    }
+
+    /// The keys of the object `checkAgentDefinitionCredentialsItemChoicesItemModelGateway` checks.
+    static let keysAgentDefinitionCredentialsItemChoicesItemModelGateway: [String] = ["variable"]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///
@@ -3296,6 +3324,8 @@ enum SchemaChecks {
                 c.string(
                     entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
                     hint: nil)
+            case "modelGateway":
+                checkDefsRunAgentModelGateway(&c, entry.value, child, nil)
             case "signIn":
                 c.string(entry.value, child, pattern: "^[a-z0-9-]{1,32}$", hint: nil)
             case "skipPermissions":
@@ -3319,6 +3349,7 @@ enum SchemaChecks {
         "importSettings",
         "mcp",
         "model",
+        "modelGateway",
         "signIn",
         "skipPermissions",
         "subagents",
@@ -3371,6 +3402,35 @@ enum SchemaChecks {
                 hint: "write a server name such as github or my_server")
         }
     }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/agent/properties/modelGateway.
+    static func checkDefsRunAgentModelGateway(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "address":
+                guard c.permits(entry, child, [.global, .run]) else { continue }
+                c.string(
+                    entry.value, child,
+                    pattern:
+                        "^https://[a-z0-9][a-z0-9-]{0,62}([.][a-z0-9][a-z0-9-]{0,62}){1,8}(/[A-Za-z0-9._~-]{1,64}){0,8}$",
+                    hint: nil)
+            case "ceiling":
+                guard c.permits(entry, child, [.global, .project, .run]) else { continue }
+                c.integer(entry.value, child, minimum: 1, maximum: 1_000_000_000_000, hint: nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysDefsRunAgentModelGateway)
+            }
+        }
+    }
+
+    /// The keys of the object `checkDefsRunAgentModelGateway` checks.
+    static let keysDefsRunAgentModelGateway: [String] = ["address", "ceiling"]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///
