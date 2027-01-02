@@ -11,6 +11,29 @@ placeholders.
 One choice is yours: a new run may reach any public host until you give it a list of allowed hosts. The file mode
 `direct` shares the project folder itself, without a copy to review. See [Security in short](#security-in-short).
 
+## What it looks like
+
+A live run. You type to the agent as in any terminal:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/run-dark.png">
+  <img src="docs/images/run-light.png" width="960" alt="The main window of Aviary. On the left the list of runs, in the middle the terminal of a live run in which the agent repairs a rounding fault, on the right the folder, the model, the context window and the tokens of the run">
+</picture>
+
+Its changes, before they reach your files:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
+  <img src="docs/images/review-light.png" width="960" alt="The tab Changes of the same run. Two files with their added and removed lines, and the buttons Discard, Later and Approve and apply 2 files">
+</picture>
+
+Its requests, and the hosts it may reach:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/network-dark.png">
+  <img src="docs/images/network-light.png" width="960" alt="The tab Network of the same run. Eight requests with time, host and status, two of them blocked, and beside them the list of four allowed hosts with a field to allow another one">
+</picture>
+
 ## Who it is for
 
 - You let a coding agent work with few questions and do not want to give it your whole Mac.
