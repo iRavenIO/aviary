@@ -45,13 +45,7 @@ func planOf(secrets []run.SecretRequest, mode string, rules []pod.Rule, deny []s
 		if slices.ContainsFunc(deny, func(d string) bool { return denies(d, host) }) {
 			return secretPlan{}, forbiddenSecret(keyDeny, "The policy forbids the host "+host+" of a secret.")
 		}
-		marked := false
-		for i := range p.rules {
-			if r := &p.rules[i]; r.Host == host && (r.Port == 0 || r.Port == 443) {
-				r.Credential, marked = s.Name, true
-			}
-		}
-		if !marked {
+		if !markSecrets([]run.SecretRequest{s}, p.rules) {
 			return secretPlan{}, forbiddenSecret(keyAllow, "A secret needs a network rule for the host "+host+" on port 443, and the run has none.")
 		}
 		var random [16]byte
@@ -65,6 +59,20 @@ func planOf(secrets []run.SecretRequest, mode string, rules []pod.Rule, deny []s
 		return secretPlan{}, refused("secrets", "The secrets cannot be carried out.")
 	}
 	return p, nil
+}
+
+// markSecrets names the secret of a host in each rule that it goes with, and says whether the last secret has one. A rule
+// that a person takes away from a live run takes the secret with it.
+func markSecrets(secrets []run.SecretRequest, rules []pod.Rule) (marked bool) {
+	for _, s := range secrets {
+		marked = false
+		for i := range rules {
+			if r := &rules[i]; r.Host == s.Use.Hosts[0] && (r.Port == 0 || r.Port == 443) {
+				r.Credential, marked = s.Name, true
+			}
+		}
+	}
+	return marked
 }
 
 // cloneBesideSecret refuses a private clone from the host of a secret. The rule of that host carries the secret, and

@@ -291,6 +291,10 @@ func (e *end) serve() {
 		if m.Type == "make-sealing-key" {
 			_ = pod.Send(e.records, pod.SealingKey{Public: standKey})
 		}
+		if m.Type == "set-rules" {
+			number, _ := m.Body["number"].(float64)
+			_ = pod.Send(e.records, pod.RulesSet{Number: uint64(number)})
+		}
 		if m.Type == "sealed-secret" && opens != nil {
 			if answer := opens(m.Body); answer != nil {
 				_ = pod.Send(e.records, answer)

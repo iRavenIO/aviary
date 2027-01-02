@@ -105,6 +105,8 @@ type Keeper struct {
 	store   *store
 	sender  *sender
 	calls   *calls
+	policy  settings
+	rules   *rules
 	quiet   context.CancelFunc // ends the sender
 	files   []io.Closer
 }
@@ -229,7 +231,11 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if k.link, err = link.Keeper(link.Config{Identity: cfg.Identity, Peer: cfg.Guest, Resume: cfg.Resume}); err != nil {
 		return nil, err
 	}
-	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, k.store.helper, k.store.fallen)
+	k.rules = newRules(k)
+	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, func(helper string, m pod.Message) {
+		k.store.helper(helper, m)
+		k.rules.saw(helper, m)
+	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
 	if cfg.Resolve != nil {
@@ -284,15 +290,16 @@ func New(cfg Config) (_ *Keeper, err error) {
 			restoreState = states.restore
 		}
 	}
+	k.policy = settings{
+		most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, agent: program, countries: cfg.Countries,
+		level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode), began: k.rules.began,
+	}
 	k.driver, err = run.New(run.Config{
 		Keep: keepState, Restore: restoreState,
 		GiveRoot: giveRoot,
 		Agents:   program != nil,
 		Given:    true, // av-injector reads the values of secrets of the cluster itself
-		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: settings{
-			most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, agent: program, countries: cfg.Countries,
-			level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode),
-		},
+		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: k.policy,
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
 			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), program.notes())
 		},
@@ -403,6 +410,9 @@ func (k *Keeper) Refusal() string {
 
 // Close ends everything that is still open.
 func (k *Keeper) Close() {
+	if k.rules != nil {
+		k.rules.asks.end()
+	}
 	if k.calls != nil {
 		k.calls.close()
 	}

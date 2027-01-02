@@ -192,8 +192,7 @@ func missing(what string) error {
 // notYet are the calls that this keeper does not serve, with the reason.
 var notYet = map[string]string{
 	"PUT files": "This keeper moves no single files yet.", "GET files": "This keeper moves no single files yet.",
-	"PATCH settings": "The settings of a run on a cluster do not change yet.", "POST controls": "The program of this run has no controls.",
-	"GET access-requests": "A run on a cluster asks nobody yet.", "POST access-requests": "A run on a cluster asks nobody yet.",
+	"POST controls": "The program of this run has no controls.",
 }
 
 func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -239,6 +238,32 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		}
 		status, err := d.PutSecret(r.Context(), rest[0], in)
 		return http.StatusOK, status, err
+	case key == "PATCH settings" && len(rest) == 0:
+		var in struct {
+			Settings map[string]any `json:"settings"`
+		}
+		if err := body(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if err := forPeople(by); err != nil {
+			return 0, nil, err
+		}
+		now, err := c.k.rules.settings(r.Context(), by, in.Settings)
+		return http.StatusOK, map[string]any{"settings": now}, err
+	case key == "GET access-requests" && len(rest) == 0:
+		return http.StatusOK, map[string]any{"access_requests": c.k.rules.open()}, nil
+	case key == "POST access-requests" && len(rest) == 2 && rest[1] == "answer":
+		var in struct {
+			Answer string `json:"answer"`
+		}
+		if err := body(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if err := forPeople(by); err != nil {
+			return 0, nil, err
+		}
+		err := c.k.rules.answer(r.Context(), by, rest[0], in.Answer)
+		return http.StatusOK, map[string]any{"id": rest[0], "answer": in.Answer}, err
 	case key == "GET terminal" && len(rest) == 0:
 		// Without a terminal this is the output of the run's own program alone, and no input is taken (openapi, attachTerminal).
 		// It is shown from before the start on: whoever follows from the creation has to be there before the program, since a
@@ -282,6 +307,14 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		return 0, nil, c.stream(w, r, by, l)
 	}
 	return 0, nil, missing("call")
+}
+
+// forPeople refuses a caller that is no person and no key of one. The core names nobody else, so this is a second look.
+func forPeople(by run.Actor) error {
+	if by.Kind != "person" && by.Kind != "key" {
+		return &run.Error{Code: run.InvalidAccess, Message: "Only a person changes the rules of a run."}
+	}
+	return nil
 }
 
 func wrongState(state, message string) error {
