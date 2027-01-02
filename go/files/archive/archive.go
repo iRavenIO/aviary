@@ -97,6 +97,8 @@ type Most struct {
 	Bytes   int64 // of all files, unpacked
 	Entries int   // of any kind
 	Names   int64 // the bytes of all names and targets
+	// Cases lets two names differ in case only. It is for an archive that never comes to a Mac.
+	Cases bool
 }
 
 // DefaultMost are the limits of the link, which takes no more.
@@ -184,10 +186,10 @@ func take(ctx context.Context, r io.Reader, to *Spool, most Most, mark int64, br
 	if _, err := io.Copy(io.Discard, plain); err != nil {
 		return nil, unread(ctx, err, broken)
 	}
-	return list(folders, others, most.Bytes)
+	return list(folders, others, most.Bytes, most.Cases)
 }
 
-func list(folders, others []link.Entry, bytes int64) (*link.Tree, error) {
+func list(folders, others []link.Entry, bytes int64, cases bool) (*link.Tree, error) {
 	t := link.NewTree(bytes)
 	names := link.CaseNames{}
 	seen := map[string]bool{}
@@ -197,7 +199,7 @@ func list(folders, others []link.Entry, bytes int64) (*link.Tree, error) {
 		} else if err != nil {
 			return ErrTwice
 		}
-		if names.Clash(e.Path) {
+		if !cases && names.Clash(e.Path) {
 			return ErrCase
 		}
 		return nil

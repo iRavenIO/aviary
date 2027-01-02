@@ -128,11 +128,15 @@ type Taken struct {
 const (
 	// FileUpload is what a client sent into the run. A keeper reads it.
 	FileUpload = "upload"
-	// FileState is what the next run of a chain needs. A keeper reads and writes it.
+	// FileState is what a later run needs to go on from this one. A keeper writes that of its own run, and reads that of the
+	// run that its run goes on from.
 	FileState = "state"
 	// FileResult is what came out of the run. A keeper writes it.
 	FileResult = "result"
 )
+
+// StateName is the name of the state that a later run reads.
+const StateName = "state"
 
 // A checkpoint is a [FileResult] that a keeper sends while the program runs: the changes until then, in the form of the
 // part `changes`. Its name is checkpointPrefix and the time. A run has one at most: the next takes its place, and so does

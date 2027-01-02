@@ -26,6 +26,8 @@ type Choices struct {
 	Model, Effort   string
 	// SignIn is the id of a way to sign in. Its arguments come right after those of the agent. Empty: none.
 	SignIn string
+	// Session is the id of the session to go on with. Its arguments come right before the prompt. Empty: a new one.
+	Session string
 	// Args come after all the others, before the prompt.
 	Args []string
 	// Environment is that of the run. It wins over the variables of the definition.
@@ -100,6 +102,12 @@ func (d *Definition) Start(c Choices) (Start, error) {
 		}
 	}
 	argv = append(argv, c.Args...)
+	if c.Session != "" {
+		if !slices.Contains(l.ResumeArgs, "{session}") || !sessionID.MatchString(c.Session) {
+			return no("it does not go on with this session")
+		}
+		argv = append(argv, filled(l.ResumeArgs, "{session}", c.Session)...)
+	}
 	if c.Prompt != "" {
 		if err := checkPrompt(c.Prompt); err != nil {
 			return no("%w", err)

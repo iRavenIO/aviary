@@ -24,6 +24,8 @@ type Request struct {
 	Settings     map[string]json.RawMessage `json:"settings,omitempty"`
 	Results      *Results                   `json:"results,omitempty"`
 	Policy       *Policy                    `json:"policy,omitempty"`
+	// Resumes is an ended run of the same person, whose conversation and files this one goes on with.
+	Resumes string `json:"resumes,omitempty"`
 }
 
 // Policy is the policy of the client. It can only tighten.

@@ -19,6 +19,8 @@ type Origin struct {
 	// StartBefore and StartOnce are the two words of the request about its start: see [Core.Hello]. Empty: it has none.
 	StartBefore time.Time
 	StartOnce   string
+	// Resumes is the run whose saved state this one goes on from. Empty: none.
+	Resumes string
 }
 
 func (o Origin) bytes() ([]byte, error) {
@@ -29,6 +31,9 @@ func (o Origin) bytes() ([]byte, error) {
 	}
 	if o.StartOnce != "" {
 		fields = append(fields, record.Field("start_once", record.TextValue(o.StartOnce)))
+	}
+	if o.Resumes != "" {
+		fields = append(fields, record.Field("resumes", record.TextValue(o.Resumes)))
 	}
 	return record.ObjectValue(fields...).Canonical()
 }
@@ -49,6 +54,7 @@ func originOf(text []byte) (Origin, error) {
 		out.StartBefore = time.UnixMicro(before).UTC()
 	}
 	out.StartOnce, _ = value.Get("start_once").Text()
+	out.Resumes, _ = value.Get("resumes").Text()
 	return out, nil
 }
 

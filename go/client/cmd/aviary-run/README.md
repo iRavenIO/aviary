@@ -78,6 +78,9 @@ starts, so that the output of a quick program arrives too.
 A program that is over when the output is first asked for, as for a `follow` started later, has a keeper that shows
 nothing more, and the core keeps no copy of the output. `follow` then says on the error output "The output of this run is not kept on the cluster; its record and files are.", and
 ends with the program's exit status.
+With `create --resumes <run>` an agent goes on with the conversation and the files of an ended run of the same person. The state is kept
+for as long as the results are. What a run without one says stands in its log.
+
 With `create --paused-status 75` a program that ends with the status 75 says that it waits for a person. The run then is
 `completed` with the reason `paused` in place of `exited`. Nothing goes on by itself: start a new run with the result of
 this one.

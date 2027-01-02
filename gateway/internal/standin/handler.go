@@ -4,6 +4,7 @@
 // word in the prompt:
 //
 //	SPIKE-TEXT   one text answer
+//	SPIKE-AGAIN  one text answer, which says whether the answer to an earlier SPIKE-TEXT stands in the request
 //	SPIKE-TOOL   one shell command that changes files, then a text that quotes its result
 //	SPIKE-HOST   one shell command that asks for two hosts no rule allows, then the same
 //	SPIKE-ROOT   one shell command that tries to change the files of root that came with the agent, then the same
@@ -182,6 +183,8 @@ func lastResult(body []byte, kind string) string {
 // tool result.
 func text(prompt, result string) string {
 	switch {
+	case strings.Contains(prompt, "SPIKE-AGAIN"):
+		return fmt.Sprintf("SPIKE-HISTORY known=%t", strings.Contains(prompt, Answer))
 	case commandFor(prompt) != "" && result != "":
 		return "SPIKE-DONE tool result: " + result
 	case strings.Contains(prompt, "SPIKE-TEXT"):

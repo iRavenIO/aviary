@@ -34,6 +34,12 @@ type Config struct {
 	// GiveRoot lets the run's own program start as root. It is set only where the place grants it, and the driver
 	// records the grant before it calls it. Nil is no root.
 	GiveRoot func()
+	// Restore puts the saved state that the request names into the machine, before the other inputs. Nil: the driver refuses
+	// such a request.
+	Restore func(ctx context.Context) error
+	// Keep saves the state of a run whose program was started, after its result. why is what the run ends for; the machine
+	// is gone when it is MachineLost. Nil keeps none. What it gives back is a fault of the log alone.
+	Keep func(ctx context.Context, why Cause) error
 	// Agents says that the guest starts a coding agent by its name, and not only a command.
 	Agents bool
 }
@@ -79,7 +85,7 @@ func New(cfg Config) (*Driver, error) {
 	if cfg.Run.State != Preparing {
 		return nil, refuse(WrongState, map[string]any{"state": string(cfg.Run.State)}, "A driver begins with a run that is being prepared.")
 	}
-	if err := drivable(cfg.Request, cfg.Given, cfg.Agents); err != nil {
+	if err := drivable(cfg.Request, cfg.Given, cfg.Agents, cfg.Restore != nil); err != nil {
 		return nil, err
 	}
 	if in := cfg.Request.Inputs; in != nil {
@@ -93,12 +99,14 @@ func New(cfg Config) (*Driver, error) {
 	}, nil
 }
 
-func drivable(r Request, given, agents bool) error {
+func drivable(r Request, given, agents, restores bool) error {
 	switch {
 	case r.Program.Kind != KindCommand && !agents:
 		return notOffered("program.kind", "This driver runs commands only.")
-	case r.Resumes != "":
+	case r.Resumes != "" && !restores:
 		return notOffered("resumes", "This driver does not go on from a saved state.")
+	case r.Resumes != "" && r.Inputs != nil && r.Inputs.Files != nil:
+		return notOffered("inputs.files", "A run that goes on takes its files from the saved state.")
 	case !given && slices.ContainsFunc(r.Secrets, func(s SecretRequest) bool { return s.Source != nil }):
 		return notOffered("secrets", "This driver takes no Kubernetes Secret. Send the value sealed.")
 	case r.Inputs != nil && r.Inputs.Environment != nil && r.Inputs.Environment.KubernetesSecret != nil:
@@ -463,6 +471,9 @@ func (d *Driver) begin(ctx context.Context) (Cause, *Failure) {
 	const inputs = "The inputs could not be given to the machine."
 	if in := r.Inputs; in != nil && in.Files != nil && in.Files.Kind == KindGit {
 		steps = append(steps, step{inputs, nil, files, func(ctx context.Context) error { return d.cfg.Guest.Clone(ctx, *in.Files) }})
+	}
+	if r.Resumes != "" {
+		steps = append(steps, step{"The saved state could not be given to the machine.", nil, files, d.cfg.Restore})
 	}
 	for _, p := range d.in.pieces {
 		steps = append(steps, step{inputs, nil, files, func(ctx context.Context) error { return d.giveInput(ctx, p.name) }})

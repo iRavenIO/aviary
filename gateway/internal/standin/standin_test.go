@@ -61,6 +61,8 @@ func TestAnswers(t *testing.T) {
 		want            string
 	}{
 		{"text", messages, `{"stream":true,"messages":"SPIKE-TEXT"}`, 200, Answer},
+		{"an earlier answer", messages, `{"messages":"SPIKE-TEXT ` + Answer + ` SPIKE-AGAIN"}`, 200, "SPIKE-HISTORY known=true"},
+		{"no earlier answer", responses, `{"input":"SPIKE-AGAIN"}`, 200, "SPIKE-HISTORY known=false"},
 		{"text at once", messages, `{"messages":"SPIKE-TEXT"}`, 200, Answer},
 		{"tool", messages, `{"stream":true,"tools":[{}],"messages":"SPIKE-TOOL"}`, 200, "touch spike-marker"},
 		{"tool result", messages, `{"tools":[{}],"messages":["SPIKE-TOOL",{"type":"tool_result","content":"seen"}]}`, 200, "seen"},

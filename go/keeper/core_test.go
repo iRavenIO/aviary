@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha512"
 	"encoding/base64"
@@ -35,6 +36,7 @@ type standCore struct {
 	// upload gives what the n-th request for the upload of the run gets, from 1. nil: there is none.
 	upload           func(n int) (io.ReadCloser, error)
 	uploads, dropped int
+	before           []byte // the state of the run that this one goes on from
 }
 
 func (c *standCore) OpenUpload(ctx context.Context, _ string, _ int64, _ string) (io.ReadCloser, error) {
@@ -46,6 +48,16 @@ func (c *standCore) OpenUpload(ctx context.Context, _ string, _ int64, _ string)
 		return nil, errors.New("there is no upload")
 	}
 	return give(n)
+}
+
+// OpenFile gives the state of the run before, which the core reads only for its creator.
+func (c *standCore) OpenFile(context.Context, string, string) (io.ReadCloser, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.before == nil {
+		return nil, &intake.Fault{Code: intake.CodeNotFound, Message: "there is no saved state"}
+	}
+	return io.NopCloser(bytes.NewReader(c.before)), nil
 }
 
 // SignKeys signs nothing: it gives the keys back in the form of a signed object.

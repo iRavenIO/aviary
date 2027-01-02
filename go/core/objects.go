@@ -437,6 +437,8 @@ func (c *Core) put(ctx context.Context, run string, file intake.File, want strin
 	switch {
 	case errors.Is(err, errQuota) && checkpoint:
 		return made.File, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for a checkpoint of this size"}
+	case errors.Is(err, errQuota) && file.Kind == intake.FileState:
+		return made.File, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for a saved state of this size"}
 	case errors.Is(err, errQuota) && file.Kind != intake.FileUpload:
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -537,7 +539,14 @@ func (c *Core) PutFile(ctx context.Context, from intake.Keeper, kind, name strin
 		if err != nil {
 			return intake.File{}, c.told(from, err)
 		}
-		content = &atMost{from: content, left: room}
+		content = &atMost{from: content, left: room, what: "a checkpoint"}
+	}
+	if kind == intake.FileState {
+		room, err := c.roomForState(from.Run)
+		if err != nil {
+			return intake.File{}, c.told(from, err)
+		}
+		content = &atMost{from: content, left: room, what: "a saved state"}
 	}
 	out, err := c.put(ctx, from.Run, file, "", content, func(file intake.File) error {
 		return c.noteFile(context.WithoutCancel(ctx), from, file)
@@ -556,16 +565,31 @@ func (c *Core) roomForCheckpoint(run string) (int64, error) {
 	return min(intake.MaxCheckpoint, max(0, r.quota/2-r.used-r.coming)), nil
 }
 
+// stateReserve is what a saved state leaves of the quota for the last records of its run.
+const stateReserve = 4 << 20
+
+// roomForState is how long a saved state may be. One that is too long is refused and cuts nothing off.
+func (c *Core) roomForState(run string) (int64, error) {
+	c.space.mu.Lock()
+	defer c.space.mu.Unlock()
+	r, err := c.room(run)
+	if err != nil {
+		return 0, err
+	}
+	return max(0, r.quota-r.used-r.coming-stateReserve), nil
+}
+
 // atMost refuses a content that is longer than left.
 type atMost struct {
 	from io.Reader
 	left int64
+	what string
 }
 
 func (a *atMost) Read(p []byte) (int, error) {
 	n, err := a.from.Read(p)
 	if a.left -= int64(n); a.left < 0 {
-		return 0, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for a checkpoint of this size"}
+		return 0, &intake.Fault{Code: intake.CodeRefused, Message: "there is no room for " + a.what + " of this size"}
 	}
 	return n, err
 }
@@ -584,7 +608,37 @@ func (c *Core) OpenFile(ctx context.Context, from intake.Keeper, kind, name stri
 	if kind != intake.FileUpload && kind != intake.FileState {
 		return intake.File{}, nil, &intake.Fault{Code: intake.CodeMalformed, Message: "a keeper reads an upload or a state"}
 	}
+	if kind == intake.FileState {
+		file, content, err := c.openState(ctx, from.Run)
+		return file, content, c.told(from, err)
+	}
 	return c.Open(ctx, from.Run, kind, name)
+}
+
+var errNoState = &intake.Fault{Code: intake.CodeNotFound, Message: "there is no saved state that this run can go on from"}
+
+// openState opens the saved state of the run that this one goes on from. Only the one who created both gets it, and only after
+// the end of the first. Everybody else hears the same as of a run that is not there.
+func (c *Core) openState(ctx context.Context, run string) (none intake.File, _ io.ReadCloser, err error) {
+	now, there, err := c.Look(ctx, run)
+	if err != nil {
+		return none, nil, err
+	}
+	if !there || now.Creator == "" || now.Resumes == "" || now.Resumes == run {
+		return none, nil, errNoState
+	}
+	before, there, err := c.Look(ctx, now.Resumes)
+	if err != nil {
+		return none, nil, err
+	}
+	if !there || before.Removed != nil || before.Creator != now.Creator || before.Row.State == "" {
+		return none, nil, errNoState
+	}
+	file, content, err := c.Open(ctx, now.Resumes, intake.FileState, intake.StateName)
+	if intake.IsCode(err, intake.CodeNotFound) {
+		err = errNoState
+	}
+	return file, content, err
 }
 
 // Files is part of [intake.Backend].

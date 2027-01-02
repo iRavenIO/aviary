@@ -113,6 +113,15 @@ func (d *Driver) end(ctx context.Context, why Cause) (Run, error) {
 			problems = append(problems, fmt.Errorf("collect: %w", err))
 		}
 	}
+	if d.cfg.Keep != nil {
+		end := why
+		if lost() {
+			end = MachineLost
+		}
+		if err := d.finish(ctx, d.cfg.Limits.Collect, func(ctx context.Context) error { return d.cfg.Keep(ctx, end) }); err != nil {
+			problems = append(problems, fmt.Errorf("state: %w", err))
+		}
+	}
 	result.CollectedAt = timeOf(d.cfg.Clock.Now())
 	if d.exit != nil {
 		status := d.exit.Status
@@ -315,7 +324,8 @@ var (
 	errTooLarge = errors.New("run: the result is larger than its limit")
 )
 
-// Wanted is the result that a request asks for. Whoever gives files gets the changes, unless he says no.
+// Wanted is the result that a request asks for. Whoever gives files, or goes on with those of an earlier run, gets the
+// changes, unless he says no.
 func Wanted(r Request) ResultRequest {
 	want := ResultRequest{Changes: new(bool)}
 	if r.Results != nil {
@@ -324,7 +334,7 @@ func Wanted(r Request) ResultRequest {
 	if r.Results != nil && r.Results.Changes != nil {
 		*want.Changes = *r.Results.Changes
 	} else {
-		*want.Changes = r.Inputs != nil && r.Inputs.Files != nil
+		*want.Changes = r.Inputs != nil && r.Inputs.Files != nil || r.Resumes != ""
 	}
 	return want
 }
