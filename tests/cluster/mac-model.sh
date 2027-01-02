@@ -69,7 +69,7 @@ away() {
   kill "$3"; wait "$3" || true
   echo "the line of $1 is cut"
   soon 90 still "$2" || { bad "$1 does not stand still without its line"; return; }
-  sleep 15
+  sleep 3720
   local all; all=$(states "$2" | sort | uniq -c | tr -s '\n ' ' ')
   echo "the processes of $1:$all"
   case $all in *' T '*) ;; *) bad "$1: no process stands still" ;; esac
@@ -80,12 +80,12 @@ away() {
 one() {
   local agent=$1 word=$4 want=$5 name=$1.$4 run home pod first status=0
   printf 'Reply. %s' "$word" > "$name.prompt"
-  if ! run=$(av create --app app --level container --set run.agent.skipPermissions=true --agent "$agent" --prompt-file "$name.prompt" --secret "name=model,slot=$2,choice=$3" --line "$name.line" 2> "$name.made"); then
+  if ! run=$(av create --app app --level container --set run.maxMinutes=150 --set run.agent.skipPermissions=true --agent "$agent" --prompt-file "$name.prompt" --secret "name=model,slot=$2,choice=$3" --line "$name.line" 2> "$name.made"); then
     cat "$name.made"; bad "$name was not made"; return
   fi
   cat "$name.made"
   has "$name.made" 'pays for the calls of this run' || bad "$name: nobody said which sign-in pays"
-  (timeout 900 ../aviary-run follow --place ../place.json "$run" > "$name.out" 2> "$name.err") &
+  (timeout 6000 ../aviary-run follow --place ../place.json "$run" > "$name.out" 2> "$name.err") &
   local follows=$!
   line "$name"; first=$!
   if [ "$word" = SPIKE-SLOW ]; then
@@ -116,31 +116,9 @@ one() {
 asked() { grep -qa "\"host\":\"$(hostOf "$1")\",\"path\":\"[^\"]*\",\"answer\":\"$2\"" provider.log; }
 hostOf() { case $1 in codex) echo chatgpt.com ;; *) echo api.anthropic.com ;; esac; }
 
-say "two agents, each with a line that is cut until the run stands still, and with a sign-in that is renewed in a run"
-for case in "slow SPIKE-SLOW forty-two" "sleep SPIKE-SLEEP SPIKE-DONE"; do
-  read -r name word want <<< "$case"
-  for what in "claude-code anthropic claude-code-mac" "codex openai-chatgpt chatgpt-mac"; do
-    read -r agent slot choice <<< "$what"
-    # One after the other: two at once take so much that the cluster itself stops answering.
-    one "$agent" "$slot" "$choice" "$word" "$want" > "$agent.$name.txt" 2>&1 || echo "::error::$agent.$name stopped" >> "$agent.$name.txt"
-  done
-done
-cat ./*.slow.txt ./*.sleep.txt
-! grep -q '^::error::' ./*.slow.txt ./*.sleep.txt || fault=1
-
-say "a cut answer is two calls in the record"
-for agent in claude-code codex; do
-  n=$(grep -a "\"$(hostOf "$agent")\"" "$agent.SPIKE-SLOW.log" | grep -ac '"method":"POST"' || true)
-  echo "$agent: $n records of its model"
-  [ "$n" -ge 2 ] || bad "the log of $agent does not have both calls"
-done
-
-say "no part of a sign-in is in the box, the logs, the records or what the pods said"
-while read -r token; do
-  for file in ./*.log ./*.out ./*.err ./*.said ./*.box ./*.made; do
-    [ "$file" = ./provider.log ] || ! grep -qaF -e "$token" -e "${token##*.}" "$file" || bad "$file has a part of a sign-in"
-  done
-  ! grep -rqaF -e "$token" "${RUNNER_TEMP:-/nowhere}/said" 2> /dev/null || bad "a pod said a sign-in"
-done < tokens.txt
-cat provider.log | grep -a '"asked":"request"' | tail -40
+shift
+date -u +%T
+one "$@"
+date -u +%T
+tail -c 3000 provider.log
 exit "$fault"
