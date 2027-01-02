@@ -93,6 +93,9 @@ jobs:
       - name: Agents whose sign-in stays on the Mac
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/mac-model.sh "$RUNNER_TEMP/place"
+      - name: A live copy of a folder
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/live-copy.sh "$RUNNER_TEMP/place"
       - name: What was not tried
         if: always()
         run: |
