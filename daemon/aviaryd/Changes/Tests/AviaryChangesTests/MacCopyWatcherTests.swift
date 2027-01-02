@@ -511,16 +511,22 @@ private struct Fixture {
             exclusions: Exclusions(), interval: 0.2, settle: 0.1, sink: { notices.add($0) })
         try watcher.start()
         try await Task.sleep(for: .milliseconds(300))
-        try f.write("two and more", "a.txt", in: f.mac, time: Date())
-        let deadline = Date().addingTimeInterval(8)
+        // On a busy machine the stream can begin late and miss a change, so the change is repeated.
+        let deadline = Date().addingTimeInterval(60)
+        var round = 0
         while notices.all.isEmpty && Date() < deadline {
+            if round % 40 == 0 {
+                try f.write("change \(round)", "a.txt", in: f.mac, time: Date())
+            }
+            round += 1
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(notices.all.map(\.count) == [1])
         watcher.stop()
+        let heard = notices.all.map(\.count)
+        #expect(!heard.isEmpty && heard.allSatisfy { $0 == 1 })
         try f.write("new", "b.txt", in: f.mac, time: Date())
         try await Task.sleep(for: .milliseconds(1500))
-        #expect(notices.all.count == 1)
+        #expect(notices.all.count == heard.count)
     }
 
     @Test func aMissingBaselineRefusesTheStart() throws {

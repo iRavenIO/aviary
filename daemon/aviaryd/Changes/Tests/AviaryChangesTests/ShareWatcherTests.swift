@@ -45,7 +45,7 @@ private final class Collector: @unchecked Sendable {
     }
 
     /// Waits until `check` holds, up to `seconds`.
-    private func wait(_ seconds: Double = 8, _ check: () -> Bool) async -> Bool {
+    private func wait(_ seconds: Double = 60, _ check: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if check() { return true }

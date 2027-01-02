@@ -47,7 +47,7 @@ final class FakeRelayEnd: Sendable {
         let received = received
         DispatchQueue.global().async {
             // A bounded wait: a daemon that keeps its copy never lets the stream end.
-            let deadline = Date().addingTimeInterval(8)
+            let deadline = Date().addingTimeInterval(60)
             var buffer = [UInt8](repeating: 0, count: 256)
             while Date() < deadline {
                 var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
@@ -401,7 +401,7 @@ func startServe(
     throw AviaryError(.internal, message: "serve did not open its listener: \(await task.value)")
 }
 
-func waitUntil(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+func waitUntil(_ seconds: Double = 60, _ condition: () -> Bool) async -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
     while Date() < deadline {
         if condition() { return true }

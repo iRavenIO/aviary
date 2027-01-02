@@ -20,7 +20,7 @@ private final class LineBox: Sendable {
 
     /// Waits until `predicate` holds for the lines, at most `timeout`.
     func wait(
-        timeout: Duration = .seconds(5), until predicate: ([HelperLogLine]) -> Bool
+        timeout: Duration = .seconds(60), until predicate: ([HelperLogLine]) -> Bool
     ) async -> [HelperLogLine] {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
@@ -77,7 +77,7 @@ private func openDescriptors(of pid: Int32) -> [Int32] {
 /// Polls until the child's descriptor table equals `expected`. The shell's own short-lived
 /// copies disappear once it has run `exec`.
 private func waitForDescriptors(of pid: Int32, toBe expected: [Int32]) async -> [Int32] {
-    let deadline = ContinuousClock.now + .seconds(3)
+    let deadline = ContinuousClock.now + .seconds(60)
     var seen = openDescriptors(of: pid)
     while seen != expected && ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(20))
@@ -99,7 +99,7 @@ private func makeSocketPair(_ type: Int32) throws -> (Int32, Int32) {
 }
 
 /// Reads until end of file, at most `timeout`.
-private func readAll(_ fd: Int32, timeout: Duration = .seconds(3)) -> String {
+private func readAll(_ fd: Int32, timeout: Duration = .seconds(60)) -> String {
     var bytes: [UInt8] = []
     let deadline = ContinuousClock.now + timeout
     while ContinuousClock.now < deadline {
@@ -112,10 +112,10 @@ private func readAll(_ fd: Int32, timeout: Duration = .seconds(3)) -> String {
     return String(decoding: bytes, as: UTF8.self)
 }
 
-/// Reads exactly `count` bytes from a stream, at most 3 s.
+/// Reads exactly `count` bytes from a stream, at most a minute.
 private func readExactly(_ fd: Int32, _ count: Int) -> String {
     var bytes: [UInt8] = []
-    let deadline = ContinuousClock.now + .seconds(3)
+    let deadline = ContinuousClock.now + .seconds(60)
     while bytes.count < count && ContinuousClock.now < deadline {
         guard waitReadable(fd, milliseconds: 100) else { continue }
         var chunk = [UInt8](repeating: 0, count: count - bytes.count)

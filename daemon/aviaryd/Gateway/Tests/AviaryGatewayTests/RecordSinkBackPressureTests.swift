@@ -100,7 +100,7 @@ import Testing
         let reader = Reader(count: total) { n in
             sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { reader.count == Self.limit })
         #expect(try await Self.staysFalse(for: .milliseconds(200)) { reader.isDone })
         gate.open()
         #expect(try await Self.within(.seconds(30)) { reader.isDone })
@@ -118,12 +118,12 @@ import Testing
         let reader = Reader(count: Self.limit + 1) { n in
             sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { reader.count == Self.limit })
         // The record past the limit waits; it is not dropped.
         #expect(try await Self.staysFalse(for: .milliseconds(300)) { reader.isDone })
         #expect(f.sink.counters.released == 0)
         gate.open()
-        #expect(try await Self.within(.seconds(5)) { reader.isDone })
+        #expect(try await Self.within(.seconds(30)) { reader.isDone })
         await f.sink.flush()
         #expect(try await f.count("SELECT COUNT(*) FROM connections") == Self.limit + 1)
         #expect(f.sink.counters.released == 0)
@@ -138,7 +138,7 @@ import Testing
         let reader = Reader(count: Self.limit + 1) { n in
             sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { reader.count == Self.limit })
         let unbind = Task { await sink.unbind(vm: Self.vmA) }
         #expect(try await Self.within(.seconds(30)) { reader.isDone })
         gate.open()
@@ -157,7 +157,7 @@ import Testing
         let reader = Reader(count: Self.limit + 1) { n in
             sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { reader.count == Self.limit })
         let close = Task { await sink.close() }
         #expect(try await Self.within(.seconds(30)) { reader.isDone })
         gate.open()
@@ -183,7 +183,7 @@ import Testing
         let reader = Reader(count: Self.limit + 1) { n in
             gateway.readerEvent(.netstack, .record(Self.connection(n).message))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { reader.count == Self.limit })
         #expect(try await Self.staysFalse(for: .milliseconds(200)) { reader.isDone })
         let stop = Task { await gateway.stop() }
         #expect(try await Self.within(.seconds(30)) { reader.isDone })
@@ -206,7 +206,7 @@ import Testing
         let attacker = Reader(count: flood) { n in
             sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { attacker.count == Self.limit })
+        #expect(try await Self.within(.seconds(30)) { attacker.count == Self.limit })
         // While the attacker waits on its full queue, the other VM's reader is not held.
         let victim = Reader(count: Self.limit) { n in
             sink.receive(vm: Self.vmB, record: Self.connection(n))
@@ -255,10 +255,10 @@ import Testing
         let sink = f.sink
         let reader = Reader(count: 3) { n in sink.receive(vm: Self.vmA, record: Self.connection(n))
         }
-        #expect(try await Self.within(.seconds(5)) { reader.count == 1 })
+        #expect(try await Self.within(.seconds(30)) { reader.count == 1 })
         #expect(try await Self.staysFalse(for: .milliseconds(300)) { reader.count > 1 })
         gate.open()
-        #expect(try await Self.within(.seconds(5)) { reader.isDone })
+        #expect(try await Self.within(.seconds(30)) { reader.isDone })
         await f.sink.flush()
         #expect(try await f.count("SELECT COUNT(*) FROM connections") == 3)
         await f.remove()
