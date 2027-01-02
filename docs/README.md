@@ -13,6 +13,7 @@ How Aviary behaves, what its files hold and why some things were decided.
 | [keys.md](keys.md) | Your own keys in a run, such as a GitHub token |
 | [sift.md](sift.md) | Sift: shorter command output for the agent |
 | [policy.md](policy.md) | Policy files, for administrators |
+| [company-settings.md](company-settings.md) | What a company can set from the server, area by area |
 | [examples/](examples/README.md) | Example policy files |
 | [server.md](server.md) | The server you sign in to, and the file an administrator sets it with |
 | [policy-contract.md](policy-contract.md) | What a policy means to a program: validation, fold, locks, gate, the facts of each key |

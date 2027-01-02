@@ -319,7 +319,7 @@ A living run keeps the policy it began with. A resumed or restarted run is a new
 
 ## 10. Every key a policy may name
 
-This table is generated from `aviary config keys --json`. Do not edit it by hand. "Shapes" says
+The keys are those that `aviary config keys --json` calls `policy`; a test holds this table to them. "Shapes" says
 which of `force`, `default` (under `defaults`) and `allow` the key takes. For `allow`, a number
 key takes a range and the other keys take a list of values. `agents.*.enabled` and `mcp.servers.*`
 keys apply to each agent id or server name.
@@ -352,12 +352,14 @@ keys apply to each agent id or server name.
 | `mcp.servers.*.way` | force, allow | `off` |
 | `run.agent.args` | list, rule replace | none |
 | `run.agent.effort` | default, allow | none |
+| `run.agent.fold` | force, default, allow | none |
 | `run.agent.hookSet` | force, default | none |
 | `run.agent.importSettings` | force, default | `false` (no effect in this version: nothing reads it, and `true` is refused) |
 | `run.agent.mcp.allow` | list, rule ceiling | none |
 | `run.agent.model` | default, allow | none |
 | `run.agent.signIn` | default, allow | none |
 | `run.agent.skipPermissions` | force, default | `true` |
+| `run.agent.subagents` | force, default, allow | none |
 | `run.changes.apply` | force, default, allow | `manual` |
 | `run.changes.limits.maxBytes` | force, default, allow (max) | `20 MB` |
 | `run.changes.limits.maxDeletionPercent` | force, default, allow (max) | `20` |
@@ -366,11 +368,13 @@ keys apply to each agent id or server name.
 | `run.changes.protected` | list, rule add | none |
 | `run.changes.protectedDefaults` | force | `true` |
 | `run.changes.review` | force, default, allow | `run-end` |
+| `run.context.sift` | force, default, allow | `off` |
 | `run.env` | force, default | none |
 | `run.filesystem.direct.snapshot` | force, default | `true` |
 | `run.filesystem.mode` | force, default, allow | `isolated` |
 | `run.filesystem.volumes` | list, rule ceiling | `[]` |
 | `run.guest.user` | force, default, allow | `agent` |
+| `run.keepRunning` | force, default, allow | `false` |
 | `run.maxMinutes` | force, default, allow (max) | none |
 | `run.maxModelCalls` | force, default, allow (max) | none |
 | `run.network.allow` | list, rule ceiling | none |
@@ -387,6 +391,7 @@ keys apply to each agent id or server name.
 | `run.network.tlsPassthrough` | list, rule ceiling | `[]` |
 | `run.ports` | list, rule ceiling | `[]` |
 | `run.profile` | force, default, allow | `open-network` |
+| `run.restart` | force, default, allow | `after-restart` |
 | `run.security.exclude` | list, rule add | `[.env, .env.*, *.pem, *.key, *.p12, *.pfx, *.jks, *.keystore, id_rsa*, id_ecdsa*, id_ed25519*, .netrc, .git-credentials, .npmrc, .pypirc, .yarnrc.yml]` |
 | `run.vm.cpus` | default, allow (max) | none |
 | `run.vm.memory` | default, allow (max) | none |
