@@ -301,6 +301,12 @@ func TestDeadEpochNeverLocks(t *testing.T) {
 // Heartbeats keep the lock; other host traffic does not.
 func TestOnlyHeartbeatsKeepLock(t *testing.T) {
 	b, _, clock := newTestBrowser(t)
+	handled := make(chan struct{}, 1)
+	b.cfg.Logf = func(format string, _ ...any) {
+		if format == "browser: host: %s: %v" {
+			handled <- struct{}{}
+		}
+	}
 	h := connectHost(t, b)
 	b.beat(t, h, 1)
 	for range 4 {
@@ -313,6 +319,7 @@ func TestOnlyHeartbeatsKeepLock(t *testing.T) {
 	}
 	// Other messages of the host are not heartbeats.
 	h.send(proto.BrowserDialogAnswer{ID: "d9", Accept: true})
+	<-handled // there is no such dialog, and the log says so when the handler is over
 	clock.Advance(time.Second)
 	until(t, "the release", func() bool { return !b.isLocked() })
 }
