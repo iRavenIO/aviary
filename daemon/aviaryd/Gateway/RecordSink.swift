@@ -720,7 +720,7 @@ public final class RecordSink: Sendable {
         case .alert: return (true, true)
         case .event: return (false, record.helper == .proxy)
         case .capture, .caCertificate, .browserCookieSeen, .sshStream, .sshSession, .keyQuestion,
-            .keyUse:
+            .keyUse, .modelCallLimit:
             return (false, false)
         }
     }
@@ -869,7 +869,9 @@ public final class RecordSink: Sendable {
                 case .dropCounters(let counters):
                     item = .drops(
                         Self.updateDrops(&s, vm, run, record.helper, counters, limits, &kick))
-                case .caCertificate, .sshStream, .sshSession, .keyQuestion, .keyUse: return .done
+                case .caCertificate, .sshStream, .sshSession, .keyQuestion, .keyUse,
+                    .modelCallLimit:
+                    return .done
                 // Never kept or traced here: the gateway sends it to the encrypted store only.
                 case .browserCookieSeen: return .done
                 }

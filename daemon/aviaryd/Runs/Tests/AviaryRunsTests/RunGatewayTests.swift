@@ -447,6 +447,27 @@ struct RunGatewayTests {
         #expect(rig.world.records.failure(launch.runId) == RunGateway.stoppedMessage)
     }
 
+    /// The plan of the gateway carries the limit, and its word ends the run as a Stop does.
+    @Test func theLimitOfModelCallsEndsTheRun() async throws {
+        let rig = try await GatewayRig()
+        defer { Task { await rig.remove() } }
+        var config = FrozenRunConfig(configHash: "hash-1", network: GatewayRig.network())
+        config.maxModelCalls = 3
+        rig.world.config.set(config)
+        let launch = try await rig.world.startRunning()
+        let vm = try #require(rig.world.vms.firstVM)
+        let plan = try #require(rig.claimed.withLock { $0[vm] })
+        #expect(plan.maxModelCalls == 3)
+        plan.onModelCallLimit?()
+        #expect(await rig.world.coordinator.end(of: launch.runId) == .interrupted(.modelCallLimit))
+        let notes = await rig.world.coordinator.notes(for: launch.runId)
+        #expect(notes.contains { $0.contains("it reached its limit of 3 model calls") })
+        let lines = rig.world.log.all
+        let said = try #require(lines.firstIndex(of: "records.modelCallLimit 3"))
+        let ended = try #require(lines.firstIndex(of: "records.interrupted"))
+        #expect(said < ended)
+    }
+
     /// An alert becomes a note and the run goes on. The helper's detail is not
     /// used, and a host that holds the run's placeholder is hidden.
     @Test func alertLandsInTheNotesAndTheRunGoesOn() async throws {

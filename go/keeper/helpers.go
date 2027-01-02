@@ -42,7 +42,7 @@ var may = map[string]func(pod.Message) bool{
 	},
 	"proxy": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession:
+		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit:
 			return true
 		}
 		return false
@@ -90,7 +90,9 @@ type gateway struct {
 	once      sync.Once
 	why       error
 	down      chan struct{}
-	authority chan string // the certificate of the run's own authority, once
+	spend     sync.Once
+	spent     chan struct{} // closed at the limit of model calls
+	authority chan string   // the certificate of the run's own authority, once
 	frames    *valve
 	told      chan struct{} // closed when nothing about a wall is still to be recorded
 
@@ -110,7 +112,7 @@ func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []net
 	g := &gateway{
 		connect: connect, blocked: blocked, walls: w, record: record, fallen: fallen,
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
-		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), refusal: make(chan error, 1),
+		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
 	}
 	go func() {
 		defer close(g.told)
@@ -148,6 +150,9 @@ func (g *gateway) fail(why error) {
 
 // Down implements run.Gateway.
 func (g *gateway) Down() <-chan struct{} { return g.down }
+
+// Spent implements run.Gateway.
+func (g *gateway) Spent() <-chan struct{} { return g.spent }
 
 func (g *gateway) hold(ctx context.Context) error {
 	select {
@@ -255,6 +260,10 @@ func (g *gateway) listen(h *helper) {
 			case g.wiped <- struct{}{}:
 			default:
 			}
+			continue
+		}
+		if _, is := m.(pod.ModelCallLimit); is {
+			g.spend.Do(func() { close(g.spent) })
 			continue
 		}
 		g.record(h.name, m)

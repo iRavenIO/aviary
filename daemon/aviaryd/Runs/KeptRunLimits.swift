@@ -102,8 +102,9 @@ public enum KeptRunLimits {
             return .free
         }
         switch path.joined(separator: ".") {
-        case "run.keepRunning", "run.restart", "run.maxMinutes", "run.profile", "run.agent.model",
-            "run.agent.effort", "run.agent.fold", "run.agent.subagents", "run.context.sift",
+        case "run.keepRunning", "run.restart", "run.maxMinutes", "run.maxModelCalls", "run.profile",
+            "run.agent.model", "run.agent.effort", "run.agent.fold", "run.agent.subagents",
+            "run.context.sift",
             "run.changes.review", "run.changes.openReviewWindow", "access.answerTimeoutSeconds":
             return .free
         case "run.filesystem.syncFromMac", "run.network.quic",

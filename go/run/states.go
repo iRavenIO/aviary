@@ -27,6 +27,7 @@ const (
 	EndExited      EndReason = "exited"
 	EndStopped     EndReason = "stopped"
 	EndTimeLimit   EndReason = "time_limit"
+	EndModelCalls  EndReason = "model_call_limit"
 	EndIdle        EndReason = "idle"
 	EndKeeperLost  EndReason = "keeper_lost"
 	EndNotSupplied EndReason = "not_supplied"
@@ -59,6 +60,7 @@ const (
 	Exited       Cause = "exited"         // the program ended by itself
 	Stopped      Cause = "stopped"        // somebody called stopRun
 	TimeLimit    Cause = "time_limit"     // run.maxMinutes
+	ModelCalls   Cause = "model_calls"    // run.maxModelCalls
 	Idle         Cause = "idle"           // nobody used the session
 	KeeperLost   Cause = "keeper_lost"    // a part of the keeper pod is gone, so nothing guards the program
 	MachineLost  Cause = "machine_lost"   // the machine is gone and nothing can be collected
@@ -102,6 +104,7 @@ var Moves = []Move{
 	{Running, Exited, Ending},
 	{Running, Stopped, Ending},
 	{Running, TimeLimit, Ending},
+	{Running, ModelCalls, Ending},
 	{Running, Idle, Ending},
 	{Running, KeeperLost, Ending},
 	{Running, MachineLost, Failed},
@@ -110,6 +113,7 @@ var Moves = []Move{
 	{StateCutOff, Exited, Ending},
 	{StateCutOff, Stopped, Ending},
 	{StateCutOff, TimeLimit, Ending},
+	{StateCutOff, ModelCalls, Ending},
 	{StateCutOff, Idle, Ending},
 	{StateCutOff, KeeperLost, Ending},
 	{StateCutOff, MachineLost, Failed},

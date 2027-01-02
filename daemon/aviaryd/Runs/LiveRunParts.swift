@@ -218,6 +218,12 @@ public struct StoredRunRecords: RunRecords {
         }
     }
 
+    public func recordModelCallLimit(_ id: RunID, calls: Int) async {
+        await writeEvent(id, kind: "lifecycle") { db in
+            try db.setRunStat(id: id, RunModelCalls.member, .int(Int64(calls)))
+        }
+    }
+
     /// A `browser` event of source `host.vm`, trust `host`, made by `BrowserStep` only, so
     /// it carries the five fixed attributes and nothing else.
     public func recordBrowserStep(_ id: RunID, _ step: BrowserStep) async {
@@ -1733,6 +1739,14 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             let isTask = request.life == .task
             frozen.maxMinutes = try RunTimeLimit.policyMinutes(policy, isTask: isTask)
         }
+        if let set = run.maxModelCalls {
+            frozen.maxModelCalls = set
+        } else {
+            frozen.maxModelCalls = try RunModelCalls.policyCalls(policy)
+        }
+        if frozen.maxModelCalls != nil {
+            try RunModelCalls.refuseUnread(run.network?.tlsPassthrough ?? [])
+        }
         if let level = config.origins["run.context.sift"]?.origin.level, level != .default {
             frozen.contextSift = run.context?.sift
         }
@@ -2325,6 +2339,8 @@ public final class LiveRunGateways: RunGateways {
             entry.blockRanges = blockRanges
             entry.bypass = plan.bypass
             entry.fold = plan.fold
+            entry.maxModelCalls = plan.maxModelCalls
+            entry.onModelCallLimit = handlers.modelCallLimit
             try plans.register(entry, for: owner)
             starts.withLock { $0[run] = start }
         } catch {
@@ -2887,6 +2903,25 @@ extension GRDB.Database {
                 status: result.isError ? .error : .ok, attrs: .object(attrs)))
     }
 
+    /// The limit that ended the run, in words and for the record of its end.
+    private static func limitReached(_ run: Run) -> (why: String, attrs: [String: RecordJSON])? {
+        if let minutes = RunTimeLimit.reached(run) {
+            return (
+                RunTimeLimit.reason(minutes),
+                ["reason": .string(RunEndReason.timeLimit.rawValue)]
+            )
+        }
+        return RunModelCalls.reached(run).map { calls in
+            (
+                RunModelCalls.reason(calls),
+                [
+                    "reason": .string(RunEndReason.modelCallLimit.rawValue),
+                    RunModelCalls.member: .int(Int64(calls)),
+                ]
+            )
+        }
+    }
+
     /// The lifecycle event of a move of run `id`, or nil for a state that has none (Queued and
     /// Starting). Source `host.vm`, trust `host`. The exit code and the failure reason are read
     /// from the row, which the coordinator fills before the move.
@@ -2899,7 +2934,7 @@ extension GRDB.Database {
     ) throws -> Event? {
         var status = EventStatus.ok
         let summary: String
-        var limit: Int?
+        var limit: (why: String, attrs: [String: RecordJSON])?
         switch state {
         case .queued, .starting:
             return nil
@@ -2920,16 +2955,14 @@ extension GRDB.Database {
             }
             summary = reason.map { "Run failed: \($0)" } ?? "Run failed"
             // A step after the limit failed; the reason of the end is still the limit.
-            limit = try run(id: id).flatMap(RunTimeLimit.reached)
+            limit = try run(id: id).flatMap(Self.limitReached)
         case .interrupted:
-            // The row says that the run reached its time limit.
-            limit = try run(id: id).flatMap(RunTimeLimit.reached)
-            summary =
-                limit.map { "Run interrupted: " + RunTimeLimit.reason($0) }
-                ?? "Run interrupted"
+            // The row says that the run reached a limit.
+            limit = try run(id: id).flatMap(Self.limitReached)
+            summary = limit.map { "Run interrupted: " + $0.why } ?? "Run interrupted"
         }
         var attrs: [String: RecordJSON] = ["state": .string(state.rawValue)]
-        if limit != nil { attrs["reason"] = .string(RunEndReason.timeLimit.rawValue) }
+        if let limit { attrs.merge(limit.attrs) { _, new in new } }
         // The first move to Running is the start marker; a move to an end state is
         // the end marker. A resume after a pause is neither.
         // The recovery after a crash writes no marker.

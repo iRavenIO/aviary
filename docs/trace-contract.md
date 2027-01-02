@@ -248,7 +248,7 @@ Kind `loss`. Exactly these attributes, no other:
 | `start` | the first time the run is running | `state`: `running`; `clock`: `host-realtime`; `policy`: `none`, or the policy's `id`, `version`, `source` and `sha384` (`fetchedAt` and `layers` with a server's, record contract 6.2); `heartbeatSeconds`: the time between two heartbeats |
 | `heartbeat` | every `log.heartbeatSeconds` (60 unless set) while the run is live | |
 | `sleep`, `wake` | the Mac sleeps, the Mac wakes | |
-| `end` | the run ends; written only by the run's own writer | `state`: `completed`, `failed` or `interrupted`; `reason`: `time-limit` when so |
+| `end` | the run ends; written only by the run's own writer | `state`: `completed`, `failed` or `interrupted`; `reason`: `time-limit` or `model-call-limit` when so, the second with `modelCallLimit` |
 
 A run without `end` that is not live is "not ended". The start marker of a run whose project turned
 fail closed off carries `failClosed: false`.

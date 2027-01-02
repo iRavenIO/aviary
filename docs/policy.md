@@ -210,11 +210,26 @@ These Global keys have a range. Each default equals the behaviour before the key
 | `images.sessionIdleMinutes` | 120 | 15 to 480 | Idle minutes before an image session ends |
 | `app.unlockMinutes` | 5 | 0 to 60 | Minutes that one password keeps the lock of the window open. 0 asks each time |
 
-One more number key belongs to a run, so the global file and a project file may set it too:
+Two more number keys belong to a run, so the global file and a project file may set them too:
 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
 | `run.maxMinutes` | none | 1 to 1440 | Minutes a run may last. Unset: no limit for a session, 120 for a task (`--task`). At the limit the run ends as interrupted. It does not apply to the run of Claude Desktop, also when a policy sets it: that run ends after `desktop.idleMinutes` without a connection |
+| `run.maxModelCalls` | none | 1 to 1000000 | How many calls a run may make to a model. Unset: no limit. It holds for the run of Claude Desktop too |
+
+**The limit on model calls.** The network gateway counts the requests of the run to a model. It refuses the one after the
+limit, and the run then ends as interrupted, with the reason `model-call-limit` and the limit in the record of its end.
+
+- Every request that would leave for the provider counts, also one that is tried again or answered with an error. All
+  programs and subagents of the run share the count. A request for a count of tokens does not count, and neither does one
+  that Aviary refuses for another reason.
+- The gateway knows a call by its address: the paths of Anthropic (`/v1/messages`, its batches, `/v1/complete`), of OpenAI
+  (`/v1/responses`, `/v1/chat/completions`, `/v1/completions`, `/v1/batches`) and of the ChatGPT sign-in of Codex. A batch is
+  one call. A model at another address, such as a company's own, is not counted unless its rule names a request schema.
+- A WebSocket to one of these addresses is refused under a limit, since the calls in it cannot be counted. A run with a limit
+  does not start when `run.network.tlsPassthrough` covers one of the hosts.
+- A pause and standby change nothing. A kept run that comes back is a new run and counts from zero, as its minutes do.
+- `allow: {run.maxModelCalls: {max: 500}}` gives every run a limit of 500, and a project can only ask for less.
 
 The free-space values can only be raised. The floors (2 GB and 5 GB) are built in, so no
 policy can lower a safety limit.
@@ -357,6 +372,7 @@ keys apply to each agent id or server name.
 | `run.filesystem.volumes` | list, rule ceiling | `[]` |
 | `run.guest.user` | force, default, allow | `agent` |
 | `run.maxMinutes` | force, default, allow (max) | none |
+| `run.maxModelCalls` | force, default, allow (max) | none |
 | `run.network.allow` | list, rule ceiling | none |
 | `run.network.allowPrivate` | list, rule ceiling | `[]` |
 | `run.network.blockAddresses` | list, rule add | `[]` |

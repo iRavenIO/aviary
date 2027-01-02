@@ -116,6 +116,7 @@ func FuzzDecodeStop(f *testing.F)           { fuzzBody(f, TypeStop) }
 func FuzzDecodeBlockRanges(f *testing.F)    { fuzzBody(f, TypeBlockRanges) }
 func FuzzDecodeConnection(f *testing.F)     { fuzzBody(f, TypeConnection) }
 func FuzzDecodeExchange(f *testing.F)       { fuzzBody(f, TypeExchange) }
+func FuzzDecodeModelCallLimit(f *testing.F) { fuzzBody(f, TypeModelCallLimit) }
 func FuzzDecodeCloneLoginGone(f *testing.F) { fuzzBody(f, TypeCloneLoginGone) }
 func FuzzDecodeDropCounters(f *testing.F)   { fuzzBody(f, TypeDropCounters) }
 func FuzzDecodeAlert(f *testing.F)          { fuzzBody(f, TypeAlert) }

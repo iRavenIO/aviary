@@ -104,8 +104,8 @@ import Testing
                     + "  hint: rename it to `mode`, or remove it",
                 "F:6:3: error: run.colour: unknown key `colour`\n"
                     + "  hint: remove it; the keys allowed here are agent, changes, context, env, "
-                    + "filesystem, guest, image, keepRunning, maxMinutes, network, ports, profile, restart, "
-                    + "security, vm",
+                    + "filesystem, guest, image, keepRunning, maxMinutes, maxModelCalls, network, ports, profile, "
+                    + "restart, security, vm",
             ])
         #expect(
             try rendered("wrong-type").first

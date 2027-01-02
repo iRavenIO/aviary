@@ -227,7 +227,12 @@ type Start struct {
 	// Fold is how av-proxy folds the finished turns of a model request: one of FoldModes.
 	// Optional: empty, "off" or any other value does not fold (FoldModeOf).
 	Fold string `json:"fold,omitempty"`
+	// MaxModelCalls is how many calls to a model av-proxy lets pass in this run (run.maxModelCalls). 0 is no limit.
+	MaxModelCalls int `json:"maxModelCalls,omitempty"`
 }
+
+// MostModelCalls is the highest limit that a start can name.
+const MostModelCalls = 1_000_000
 
 // Type returns TypeStart.
 func (Start) Type() Type { return TypeStart }
@@ -245,6 +250,9 @@ func (m Start) Validate() error {
 	}
 	if err := checkRuleIDs("mcpRuleIds", m.McpRuleIDs, m.Policy.Rules, true); err != nil {
 		return err
+	}
+	if m.MaxModelCalls < 0 || m.MaxModelCalls > MostModelCalls {
+		return invalid("maxModelCalls", "not a limit from 1 to 1000000")
 	}
 	if m.RegistryPort != 0 && (m.RegistryPort < policy.MinLoopbackPort || m.RegistryPort > 65535) {
 		return invalid("registryPort", "not a loopback port of 1024 or above")

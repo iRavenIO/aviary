@@ -239,6 +239,33 @@ private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
         #expect(session.memoryBytes == 12 << 30)
     }
 
+    /// Security negative test, the same way for `run.maxModelCalls`.
+    @Test func theFilesAndThePolicyGiveTheLimitOfModelCalls() async throws {
+        let cases: [(project: String, policy: String?, calls: Int?)] = [
+            ("", nil, nil), ("run:\n  maxModelCalls: 9\n", nil, 9),
+            ("run:\n  maxModelCalls: 9\n", "force:\n  run:\n    maxModelCalls: 5\n", 5),
+            ("run:\n  maxModelCalls: 9\n", "allow:\n  run.maxModelCalls: {max: 6}\n", 6),
+            ("run:\n  maxModelCalls: 4\n", "allow:\n  run.maxModelCalls: {max: 6}\n", 4),
+            ("", "allow:\n  run.maxModelCalls: {max: 6}\n", 6),
+            ("", "allow:\n  run.maxModelCalls: {min: 2}\n", nil),
+        ]
+        for (project, policy, calls) in cases {
+            let made = try await resolved(nil, policy, .session, more: project)
+            #expect(made.maxModelCalls == calls, "\(project) \(policy ?? "")")
+        }
+    }
+
+    /// Security negative test: a limit that nobody could hold refuses the run.
+    @Test func aLimitBesideAnUnreadModelHostIsRefused() async throws {
+        let unread = "run:\n  network:\n    tlsPassthrough: [\"*.openai.com\"]\n"
+        #expect(try await resolved(nil, nil, .session, more: unread).maxModelCalls == nil)
+        await #expect(throws: AviaryError.self) {
+            try await resolved(nil, nil, .session, more: unread + "  maxModelCalls: 9\n")
+        }
+        let other = "run:\n  maxModelCalls: 9\n  network:\n    tlsPassthrough: [a.example.com]\n"
+        #expect(try await resolved(nil, nil, .session, more: other).maxModelCalls == 9)
+    }
+
     private func configured(
         _ project: Int?, _ policy: String?, _ life: RunLife
     ) async throws -> Int? {
@@ -246,7 +273,7 @@ private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
     }
 
     private func resolved(
-        _ project: Int?, _ policy: String?, _ life: RunLife
+        _ project: Int?, _ policy: String?, _ life: RunLife, more: String = ""
     ) async throws -> FrozenRunConfig {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-limit-\(UUID().uuidString)", isDirectory: true)
@@ -263,7 +290,7 @@ private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
         let limit = project.map { "run:\n  maxMinutes: \($0)\n" } ?? ""
         try
             ("schema: 1\nkind: Project\nproject:\n  id: work-a1b2c3\n  name: work\n  path: "
-            + work.path + "\n" + limit).write(
+            + work.path + "\n" + limit + more).write(
                 to: entry.appendingPathComponent(ConfigRoot.fileName), atomically: true,
                 encoding: .utf8)
         if let policy {

@@ -124,6 +124,19 @@ func TestAHelperIsLost(t *testing.T) {
 	}
 }
 
+// The proxy counts, and the run ends when it says that the limit is reached. No other helper can say so.
+func TestTheProxyReachesTheLimitOfModelCalls(t *testing.T) {
+	t.Parallel()
+	for name, why := range map[string]run.EndReason{"proxy": run.EndModelCalls, "netstack": run.EndKeeperLost} {
+		b := newBench(t, request, &guest{onStart: stays}, nil)
+		b.until(run.Running)
+		if err := pod.Send(b.h.ends[name].records, pod.ModelCallLimit{Limit: 3}); err != nil {
+			t.Error(err)
+		}
+		b.ends(run.Interrupted, why)
+	}
+}
+
 // The valve closes with the fault itself, not only when the driver has ended the run.
 func TestAFaultClosesTheValve(t *testing.T) {
 	t.Parallel()

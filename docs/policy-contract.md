@@ -259,7 +259,7 @@ A key that is not written compares as the value that holds when nothing is writt
 | Key | Not written means |
 |---|---|
 | `run.agent.mcp.allow` | Every server is loaded: the most open. An empty list loads none: the strictest |
-| `run.maxMinutes` | No limit: the most open |
+| `run.maxMinutes`, `run.maxModelCalls` | No limit: the most open |
 | `run.vm.cpus`, `run.vm.memory` | The size of the VM profile. Without that size the two cannot be compared |
 
 This is for comparing with nothing written. In a merge, a policy that does not name a key has no say, and
@@ -319,6 +319,7 @@ the value or limit of the other one holds, also when it is less strict than the 
 | `run.guest.user` | Both | run | No order | This version takes only agent, so nothing tells two values apart. |
 | `run.keepRunning` | Mac | run | `false`, `true` | Off: a restart ends the run. |
 | `run.maxMinutes` | Both | run | The lower | The run ends sooner. Without a value a session has no limit. |
+| `run.maxModelCalls` | Both | run | The lower | The run ends sooner. Without a value a run has no limit. |
 | `run.network.allow` | Both | run | No order | A rule opens a host in mode allowlist, but limits its host in mode open. |
 | `run.network.allowPrivate` | Both | run | Fewer entries | Private addresses are closed but for the listed ones. |
 | `run.network.blockAddresses` | Both | run | More entries | A listed address is never reached. |

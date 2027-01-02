@@ -273,7 +273,7 @@ x-aviary-run-moves:
   - { from: starting, to: interrupted, when: "Stopped, or the keeper was lost." }
   - { from: running, to: cut_off, when: "The log cannot be written, or the quota of the run is full." }
   - { from: cut_off, to: running, when: "The log can be written again, or somebody with the right raised the quota." }
-  - { from: running, to: ending, when: "The program ended, a stop, the time limit, idle, or the keeper was lost." }
+  - { from: running, to: ending, when: "The program ended, a stop, the time limit, the limit on model calls, idle, or the keeper was lost." }
   - { from: cut_off, to: ending, when: "The same as from `running`." }
   - { from: running, to: failed, when: "The machine was lost, so there is nothing left to collect." }
   - { from: cut_off, to: failed, when: "The machine was lost." }
@@ -1842,13 +1842,14 @@ components:
         | `exited` | `completed` | The program ended by itself, with any status or signal |
         | `stopped` | `interrupted` | Somebody called `stopRun` |
         | `time_limit` | `interrupted` | `run.maxMinutes` |
+        | `model_call_limit` | `interrupted` | `run.maxModelCalls` |
         | `idle` | `interrupted` | A session nobody used. Its state is saved |
         | `keeper_lost` | `interrupted` | A new keeper collected what was there |
         | `not_supplied` | `failed` | Files or secrets did not come in time |
         | `not_started` | `failed` | `failure` says why |
         | `machine_lost` | `failed` | Work since the last collected result is lost |
       type: string
-      enum: [exited, stopped, time_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
+      enum: [exited, stopped, time_limit, model_call_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
     Run:
       type: object
       required: [id, state, state_since, created_at, created_by, program, interaction, life, level, max_minutes]

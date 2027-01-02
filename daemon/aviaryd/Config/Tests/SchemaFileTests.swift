@@ -126,6 +126,8 @@ import Testing
         "run.restart": ["P", "R"],
         // The longest run.
         "run.maxMinutes": ["G", "P"],
+        // The most calls to a model.
+        "run.maxModelCalls": ["G", "P"],
     ]
 
     /// Keys of the key table fixture whose levels changed later, with their levels now.

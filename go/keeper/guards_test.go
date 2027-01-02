@@ -32,6 +32,35 @@ func folded(t *testing.T, cluster, client *run.PolicyDocument, set string) (run.
 	return settings{most: 90, cluster: cluster}.Fold(context.Background(), r)
 }
 
+func TestTheLowestLimitOfModelCallsHolds(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		cluster *run.PolicyDocument
+		set     string
+		calls   int
+	}{
+		"nobody names one":           {nil, ``, 0},
+		"the request names one":      {nil, `"run.maxModelCalls":3`, 3},
+		"the cluster forces one":     {forced("cluster", "{run: {maxModelCalls: 2}}"), ``, 2},
+		"the cluster has a highest":  {document("cluster", "allow: {run.maxModelCalls: {max: 5}}\n"), ``, 5},
+		"a request asks for less":    {document("cluster", "allow: {run.maxModelCalls: {max: 5}}\n"), `"run.maxModelCalls":4`, 4},
+		"a request asks for more":    {document("cluster", "allow: {run.maxModelCalls: {max: 5}}\n"), `"run.maxModelCalls":6`, -1},
+		"a request asks for nothing": {nil, `"run.maxModelCalls":0`, -1},
+	} {
+		terms, err := folded(t, c.cluster, nil, c.set)
+		if (err != nil) != (c.calls < 0) {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if m, err := startMessage(terms); err != nil || terms.MaxModelCalls != c.calls || m.MaxModelCalls != c.calls {
+			t.Errorf("%s: %d, the helpers get %d, %v", name, terms.MaxModelCalls, m.MaxModelCalls, err)
+		}
+	}
+}
+
 func TestTheFoldOfTwoPolicies(t *testing.T) {
 	t.Parallel()
 	low, high := "{run: {maxMinutes: 20}}", "{run: {maxMinutes: 30}}"

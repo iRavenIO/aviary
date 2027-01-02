@@ -115,6 +115,7 @@ func samples(t testing.TB) []Message {
 		DropCounters{Counters: []DropCounter{{Kind: "ipv6", Packets: 3, FirstTs: 1, LastTs: 2}}},
 		DropCounters{},
 		CloneLoginGone{},
+		ModelCallLimit{Limit: 3},
 		CloneLoginGone{Refused: "the id is in use"},
 		KeyQuestion{Ts: 1764633600000000, ID: 1, Slot: "github", Host: "api.github.com", Method: "GET", Path: "/user"},
 		KeyUse{Ts: 1764633600000000, Slot: "github", Host: "api.github.com"},

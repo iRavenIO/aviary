@@ -3086,6 +3086,9 @@ enum SchemaChecks {
             case "maxMinutes":
                 guard c.permits(entry, child, [.global, .project]) else { continue }
                 c.integer(entry.value, child, minimum: 1, maximum: 1440, hint: nil)
+            case "maxModelCalls":
+                guard c.permits(entry, child, [.global, .project]) else { continue }
+                c.integer(entry.value, child, minimum: 1, maximum: 1_000_000, hint: nil)
             case "network":
                 checkDefsRunNetwork(&c, entry.value, child, nil)
             case "ports":
@@ -3119,6 +3122,7 @@ enum SchemaChecks {
         "image",
         "keepRunning",
         "maxMinutes",
+        "maxModelCalls",
         "network",
         "ports",
         "profile",

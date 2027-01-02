@@ -152,3 +152,44 @@ import Testing
         #expect(!logs.withLock { $0.joined() }.contains("SessReal"))
     }
 }
+
+/// `run.maxModelCalls` between the daemon and `av-proxy`.
+@Suite struct ModelCallLimitWireTests {
+    private static func payload(_ body: String) -> [UInt8] {
+        Array(#"{"version":1,"type":"model-call-limit","body":\#(body)}"#.utf8)
+    }
+
+    @Test func theStartCarriesTheLimitOnlyWhenOneIsSet() throws {
+        func sent(_ most: Int?) throws -> String {
+            var start = GatewayStart(mode: .allowlist)
+            start.maxModelCalls = most
+            return String(
+                decoding: try GatewayWire.frame(.start(start)).bytes, as: UTF8.self)
+        }
+        #expect(try sent(7).contains(#""maxModelCalls":7"#))
+        #expect(try !sent(nil).contains("maxModelCalls"))
+    }
+
+    @Test func theWordOfTheProxyGoesToTheRunAndNotToTheTrace() throws {
+        let records = Mutex(0)
+        let told = Mutex(0)
+        let gateway = RunGateway(
+            runID: "run-01abc", log: { _ in }, records: { _ in records.withLock { $0 += 1 } },
+            onStopped: { _ in }, options: RunGatewayOptions(),
+            onModelCallLimit: { told.withLock { $0 += 1 } })
+        let message = try GatewayWire.decodeRecord(Self.payload(#"{"limit":3}"#))
+        #expect(message == .modelCallLimit(3))
+        gateway.readerEvent(.proxy, .record(message))
+        #expect(told.withLock { $0 } == 1)
+        #expect(records.withLock { $0 } == 0)
+    }
+
+    @Test(arguments: [
+        "{}", #"{"limit":0}"#, #"{"limit":1000001}"#, #"{"limit":3,"x":1}"#, #"{"limit":"3"}"#,
+    ])
+    func aBadWordIsRefused(body: String) {
+        #expect(throws: GatewayWireError.self) {
+            try GatewayWire.decodeRecord(Self.payload(body))
+        }
+    }
+}

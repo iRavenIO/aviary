@@ -183,7 +183,8 @@ type Server struct {
 	tap *tapper
 	// fold is Start.Fold: the finished turns of a model request may be
 	// folded.
-	fold atomic.Value // fold.Mode; unset or another value means off
+	fold  atomic.Value // fold.Mode; unset or another value means off
+	calls modelCalls   // of the run to a model
 	// foldRuns counts the fold decisions begun; tests read it to see that
 	// no fold code ran while the setting was off.
 	foldRuns atomic.Uint64
@@ -336,6 +337,7 @@ func (s *Server) readStart(cr *wire.Reader) error {
 		}
 		s.bypass = append([]string(nil), v.Policy.Bypass...)
 		s.fold.Store(fold.Mode(wire.FoldModeOf(v.Fold)))
+		s.calls.limit.Store(int64(v.MaxModelCalls))
 		s.pol.Store(p)
 		return nil
 	default:

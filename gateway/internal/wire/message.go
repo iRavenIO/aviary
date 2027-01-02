@@ -51,6 +51,9 @@ const (
 	// TypeCloneLoginGone says that av-injector has wiped the login of the run's
 	// own clone. Only a keeper on a cluster gives it one.
 	TypeCloneLoginGone Type = "clone-login-gone"
+	// TypeModelCallLimit says that av-proxy refused a call to a model because the run had made all that its limit
+	// allows. It is sent once, by av-proxy.
+	TypeModelCallLimit Type = "model-call-limit"
 	// TypeKeyQuestion asks whether a key of the person may go into a request.
 	// Only av-injector sends it.
 	TypeKeyQuestion Type = "key-question"
@@ -132,6 +135,7 @@ var registry = map[Type]entry{
 	TypeExchange:          {RecordChannel, decodePlain[Exchange]},
 	TypeDropCounters:      {RecordChannel, decodePlain[DropCounters]},
 	TypeCloneLoginGone:    {RecordChannel, decodePlain[CloneLoginGone]},
+	TypeModelCallLimit:    {RecordChannel, decodePlain[ModelCallLimit]},
 	TypeAlert:             {RecordChannel, decodePlain[Alert]},
 	TypeCACertificate:     {RecordChannel, decodePlain[CACertificate]},
 	TypeEvent:             {RecordChannel, decodePlain[Event]},

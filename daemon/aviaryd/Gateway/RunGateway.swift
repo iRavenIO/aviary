@@ -81,6 +81,10 @@ public struct GatewayPlan: Sendable {
     public var registryPort: Int = 0
     /// `run.agent.fold`: `off`, `rules` or `model`, in the start of av-proxy.
     public var fold: String = "off"
+    /// `run.maxModelCalls`, in the start of the helpers; nil is no limit.
+    public var maxModelCalls: Int?
+    /// Called once when the run asks for one more call to a model than that.
+    public var onModelCallLimit: (@Sendable () -> Void)?
 
     public init(
         runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -116,11 +120,13 @@ public struct GatewayPlan: Sendable {
         // The MCP ids the plan's rules do not hold are left out, as above.
         var mcp = modeRules.mcp(for: mode)
         mcp.ruleIds = mcp.ruleIds.filter { held.contains($0) }
-        return GatewayStart(
+        var start = GatewayStart(
             mode: mode, names: names,
             policy: GatewayPolicy(
                 rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass),
             agentRuleIds: agentRuleIds, mcp: mcp, registryPort: registryPort, fold: fold)
+        start.maxModelCalls = maxModelCalls
+        return start
     }
 
     public var injectorConfig: GatewayInjectorConfig {
@@ -243,13 +249,15 @@ public final class RunGateway: Sendable {
     /// Where `browser-cookie-seen` records go: the run's encrypted store. Nil drops them.
     private let cookieSink = Mutex<(@Sendable (GatewayBrowserCookieSeen) -> Void)?>(nil)
     private let onStopped: @Sendable (String) -> Void
+    private let onModelCallLimit: (@Sendable () -> Void)?
     private let options: RunGatewayOptions
 
     /// Internal for tests of the record routing (missing test 4).
     init(
         runID: String, log: @escaping @Sendable (String) -> Void,
         records: @escaping @Sendable (GatewayRecord) -> Void,
-        onStopped: @escaping @Sendable (String) -> Void, options: RunGatewayOptions
+        onStopped: @escaping @Sendable (String) -> Void, options: RunGatewayOptions,
+        onModelCallLimit: (@Sendable () -> Void)? = nil
     ) {
         self.runID = runID
         self.log = log
@@ -261,6 +269,7 @@ public final class RunGateway: Sendable {
             RecordRelease.$current.withValue(release) { records(record) }
         }
         self.onStopped = onStopped
+        self.onModelCallLimit = onModelCallLimit
         self.options = options
         self.supervisor = HelperSupervisor { line in
             log("\(line.helper)[\(line.pid)]: \(line.text)")
@@ -323,7 +332,8 @@ public final class RunGateway: Sendable {
                 .configInvalid, message: "The network plan of \(plan.runID) was refused: \(error)")
         }
         let gateway = RunGateway(
-            runID: plan.runID, log: log, records: records, onStopped: onStopped, options: options)
+            runID: plan.runID, log: log, records: records, onStopped: onStopped, options: options,
+            onModelCallLimit: plan.onModelCallLimit)
         gateway.state.withLock { state in
             state.rules = plan.start.policy.rules.map { LiveRule(rule: $0, addedDuringRun: false) }
             state.mode = plan.mode
@@ -1045,6 +1055,10 @@ public final class RunGateway: Sendable {
                 // sink only queues it, so a site cannot stall this reader.
                 let sink = cookieSink.withLock { $0 }
                 sink?(seen)
+                return
+            }
+            if case .modelCallLimit = message {
+                onModelCallLimit?()
                 return
             }
             records(GatewayRecord(helper: helper, message: message))

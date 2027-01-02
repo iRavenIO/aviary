@@ -242,6 +242,17 @@ func (c *claims) path() Path { return KeyPath(c.names...) }
 // row is the row of the table for the key.
 func (c *claims) row() Key { return *c.key }
 
+// first gives the first value that no other one is stricter than.
+func (c *claims) first() int {
+	row := c.row()
+	return max(0, slices.IndexFunc(c.values, func(v Value) bool {
+		return !slices.ContainsFunc(c.values, func(other Value) bool {
+			best, known := row.Stricter(v, other)
+			return known && !best.Equal(v)
+		})
+	}))
+}
+
 // strictest gives the value that is as strict as every other one. Without one it gives two layers whose
 // values have no order.
 func (c *claims) strictest() (v Value, between [2]int, ok bool) {
@@ -624,8 +635,9 @@ func (m *merger) presets(merged *limits) (Value, [][]string) {
 		}
 		v, _, ok := left.strictest()
 		if !ok {
-			v = left.values[0]
-			warn(c, fmt.Sprintf("the presets differ and none is known to be stricter; the one of %s holds", m.layers[left.by[0]].name()))
+			at := left.first()
+			v = left.values[at]
+			warn(c, fmt.Sprintf("the presets differ and none is known to be stricter; the one of %s holds", m.layers[left.by[at]].name()))
 		}
 		top.put(c.names, v)
 	}

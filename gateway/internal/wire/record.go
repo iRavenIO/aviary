@@ -266,6 +266,25 @@ type DropCounter struct {
 	LastTs  int64  `json:"lastTs,omitempty"`
 }
 
+// ModelCallLimit says that the run asked for one more call to a model than its limit allows.
+type ModelCallLimit struct {
+	// Limit is the number of calls that passed.
+	Limit int `json:"limit"`
+}
+
+// Type returns TypeModelCallLimit.
+func (ModelCallLimit) Type() Type { return TypeModelCallLimit }
+
+// Validate checks the message.
+func (m ModelCallLimit) Validate() error {
+	if m.Limit < 1 || m.Limit > MostModelCalls {
+		return invalid("limit", "not a limit from 1 to 1000000")
+	}
+	return nil
+}
+
+func (m ModelCallLimit) wireBody() any { return m }
+
 // CloneLoginGone says that no request gets the login of the run's own clone any
 // more: it is wiped.
 type CloneLoginGone struct {

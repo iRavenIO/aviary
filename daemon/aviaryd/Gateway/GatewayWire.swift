@@ -170,7 +170,7 @@ public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
         case .proxy:
             return [
                 "ca-certificate", "connection", "exchange", "alert", "event", "capture",
-                "ssh-stream", "ssh-session",
+                "ssh-stream", "ssh-session", "model-call-limit",
             ]
         case .injector:
             return ["connection", "alert", "browser-cookie-seen", "key-question", "key-use"]
@@ -272,6 +272,10 @@ public struct GatewayStart: Sendable, Equatable {
     /// The Go `wire.Start.Fold`: `off`, `rules` or `model`. Sent as `fold` only for `rules` and
     /// `model`; an absent field is `off`.
     public var fold: String
+    /// The Go `wire.MostModelCalls`, the highest limit.
+    static let mostModelCalls = 1_000_000
+    /// The Go `wire.Start.MaxModelCalls`, `run.maxModelCalls`: sent only when a limit is set.
+    public var maxModelCalls: Int?
 
     public init(
         mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy(),
@@ -625,6 +629,7 @@ extension GatewayWire {
                 sink.raw(",\"fold\":")
                 sink.string(start.fold)
             }
+            if let most = start.maxModelCalls { sink.raw(",\"maxModelCalls\":\(most)") }
             sink.raw("}")
         case .injectorConfig(let config):
             sink.raw("{\"credentials\":[")
@@ -1321,6 +1326,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
     case sshStream(GatewaySSHStream)
     /// The key exchange proof of an open SSH stream of `av-proxy`.
     case sshSession(GatewaySSHSession)
+    /// `av-proxy` refused a call to a model, because the run had made this many.
+    case modelCallLimit(Int)
     case exchange(GatewayExchange)
     case dropCounters([GatewayDropCounter])
     case alert(GatewayAlert)
@@ -1340,6 +1347,7 @@ public enum GatewayRecordMessage: Sendable, Equatable {
         case .connection: return "connection"
         case .sshStream: return "ssh-stream"
         case .sshSession: return "ssh-session"
+        case .modelCallLimit: return "model-call-limit"
         case .exchange: return "exchange"
         case .dropCounters: return "drop-counters"
         case .alert: return "alert"
@@ -1372,6 +1380,7 @@ extension GatewayWire {
     private static let recordTypes: Set<String> = [
         "connection", "exchange", "drop-counters", "alert", "ca-certificate", "event", "capture",
         "browser-cookie-seen", "ssh-stream", "ssh-session", "key-question", "key-use",
+        "model-call-limit",
     ]
 
     /// Decodes one record payload read on a record channel. Refuses everything the Go decoder
@@ -1416,6 +1425,8 @@ extension GatewayWire {
         case "connection": message = .connection(try RecordDecode.connection(&bodyReader))
         case "ssh-stream": message = .sshStream(try RecordDecode.sshStream(&bodyReader))
         case "ssh-session": message = .sshSession(try RecordDecode.sshSession(&bodyReader))
+        case "model-call-limit":
+            message = .modelCallLimit(try RecordDecode.modelCallLimit(&bodyReader))
         case "exchange": message = .exchange(try RecordDecode.exchange(&bodyReader))
         case "drop-counters": message = .dropCounters(try RecordDecode.dropCounters(&bodyReader))
         case "alert": message = .alert(try RecordDecode.alert(&bodyReader))
@@ -1713,6 +1724,23 @@ enum RecordDecode {
             throw GatewayWireError(.schema, "\(path): missing field \(name)")
         }
         return counter
+    }
+
+    static func modelCallLimit(_ r: inout StrictJSON) throws(GatewayWireError) -> Int {
+        var limit = 0
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            guard key == "limit" else {
+                throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+            limit = Int(clamping: try r.int("$.body.limit"))
+        }
+        guard (1...GatewayStart.mostModelCalls).contains(limit) else {
+            throw GatewayWireError(.schema, "$.body.limit: not a limit from 1 to 1000000")
+        }
+        return limit
     }
 
     static func alert(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayAlert {

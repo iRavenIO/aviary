@@ -239,6 +239,10 @@ final class FakeRecords: RunRecords, Sendable {
         log.add("records.timeLimit \(minutes)")
     }
 
+    func recordModelCallLimit(_ id: RunID, calls: Int) async {
+        log.add("records.modelCallLimit \(calls)")
+    }
+
     func setFailure(_ id: RunID, reason: String) async throws(AviaryError) {
         state.withLock { $0.failure[id] = reason }
     }

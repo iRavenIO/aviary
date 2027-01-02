@@ -98,6 +98,7 @@ type (
 	Exchange          = wire.Exchange
 	DropCounters      = wire.DropCounters
 	CloneLoginGone    = wire.CloneLoginGone
+	ModelCallLimit    = wire.ModelCallLimit
 	Alert             = wire.Alert
 	Event             = wire.Event
 	Capture           = wire.Capture
@@ -110,8 +111,10 @@ type (
 // Network modes, and the numbers of a BlockRanges.
 const (
 	ModeAllowlist = wire.ModeAllowlist
-	ModeOpen      = wire.ModeOpen
-	ModeBlocked   = wire.ModeBlocked
+	// MostModelCalls is the highest limit that a start can name.
+	MostModelCalls = wire.MostModelCalls
+	ModeOpen       = wire.ModeOpen
+	ModeBlocked    = wire.ModeBlocked
 
 	BlockReasonAddress     = wire.BlockReasonAddress
 	MaxBlockRangesPerFrame = wire.MaxBlockRangesPerFrame

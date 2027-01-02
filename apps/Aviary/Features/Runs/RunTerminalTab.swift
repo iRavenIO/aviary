@@ -411,6 +411,7 @@ struct TerminalStatus: Equatable {
             case .daemonRestarted: "The background service restarted."
             case .gatewayStopped: "The network gateway of this run ended."
             case .timeLimit: "The run reached its time limit."
+            case .modelCallLimit: "The run reached its limit of model calls."
             case .exited, .failed, .clientClosed, .interrupted, nil: nil
             }
         return words.map {

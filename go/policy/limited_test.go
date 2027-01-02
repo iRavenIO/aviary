@@ -21,6 +21,7 @@ var limitedKeys = []struct {
 	{path: "run.changes.apply", values: []string{"manual", "auto"}},
 	{path: "run.vm.cpus", number: true, values: []string{"1", "2", "4", "8"}},
 	{path: "run.maxMinutes", number: true, values: []string{"10", "30", "100"}},
+	{path: "run.maxModelCalls", number: true, values: []string{"10", "30", "100"}},
 }
 
 // nested writes a key with its value as a flow mapping, such as {run: {vm: {cpus: 2}}}.
@@ -130,6 +131,24 @@ func notLooser(t *testing.T, n int, merged *Policy, layers []Layer, texts []stri
 
 func standsIn(f Folded, path string) bool {
 	return slices.ContainsFunc(f.Refused, func(x Refused) bool { return x.ByPolicy && x.Path.String() == path })
+}
+
+// Two of three presets have no order, and the third is looser than one of them: it does not hold for being first.
+func TestALooserPresetDoesNotHoldForBeingFirst(t *testing.T) {
+	mode := func(id, mode string) Layer {
+		text := "schema: 1\nkind: Policy\nid: " + id + "\nversion: 1\ndefaults: {run: {network: {mode: " + mode + "}}}\n"
+		return Layer{Source: id, Policy: policyOf(t, &text), Sent: id != "a"}
+	}
+	merged, err := MergeLayers(mode("a", "open"), mode("b", "allowlist"), mode("c", "agent-mcp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := merged.Defaults().under("run", "network", "mode").Text(); got != "allowlist" {
+		t.Errorf("the preset is %s", got)
+	}
+	if w := merged.Warnings(); len(w) != 1 || !strings.Contains(w[0].Reason, "the one of b") {
+		t.Errorf("%v", w)
+	}
 }
 
 // TestALimitedKeyKeepsAValueInside folds generated documents, one or merged. A key that a limit refused

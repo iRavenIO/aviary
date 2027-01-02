@@ -392,6 +392,7 @@ import Testing
             (RunResult(exitStatus: 300, endReason: .exited), ExitStatus.failure),
             (RunResult(exitStatus: 143, signal: 15, endReason: .timeLimit), 124),
             (RunResult(endReason: .timeLimit), 124),
+            (RunResult(exitStatus: 143, signal: 15, endReason: .modelCallLimit), 123),
             (RunResult(exitStatus: 143, signal: 15, endReason: .stopped), 130),
             (RunResult(exitStatus: 0, endReason: .stopped), 130),
             (RunResult(endReason: .failed), ExitStatus.failure),
