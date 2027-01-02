@@ -26,6 +26,9 @@ const (
 	TypeRemoveRule Type = "remove-rule"
 	// TypeSetMode switches the network mode of the run.
 	TypeSetMode Type = "set-mode"
+	// TypeSetRules puts all rules of a live run in the place of the old ones (pod only), and TypeRulesSet answers it.
+	TypeSetRules Type = "set-rules"
+	TypeRulesSet Type = "rules-set"
 	// TypeSetCredential replaces the secret of one credential slot of
 	// av-injector during the run.
 	TypeSetCredential Type = "set-credential"
@@ -126,6 +129,8 @@ var registry = map[Type]entry{
 	TypeAllowRule:      {ControlChannel, decodePlain[AllowRule]},
 	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
 	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
+	TypeSetRules:       {ControlChannel, decodePlain[SetRules]},
+	TypeRulesSet:       {RecordChannel, decodePlain[RulesSet]},
 	TypeSetCredential:  {ControlChannel, decodeSetCredential},
 	TypeKeyAnswer:      {ControlChannel, decodePlain[KeyAnswer]},
 	TypeMakeSealingKey: {ControlChannel, decodePlain[MakeSealingKey]},

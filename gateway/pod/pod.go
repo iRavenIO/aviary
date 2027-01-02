@@ -92,12 +92,14 @@ type (
 	SetMode         = wire.SetMode
 	AllowRule       = wire.AllowRule
 	RemoveRule      = wire.RemoveRule
+	SetRules        = wire.SetRules
 	Stop            = wire.Stop
 
 	Connection        = wire.Connection
 	Exchange          = wire.Exchange
 	DropCounters      = wire.DropCounters
 	CloneLoginGone    = wire.CloneLoginGone
+	RulesSet          = wire.RulesSet
 	MakeSealingKey    = wire.MakeSealingKey
 	SealedSecret      = wire.SealedSecret
 	SealingKey        = wire.SealingKey
