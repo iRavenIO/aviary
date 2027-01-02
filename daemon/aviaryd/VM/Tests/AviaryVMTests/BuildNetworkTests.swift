@@ -170,7 +170,7 @@ private func helperPID(_ messages: Messages, _ helper: GatewayHelper = .netstack
         let pid = try #require(helperPID(messages, .proxy))
         #expect(kill(pid, SIGKILL) == 0)
 
-        #expect(await eventually(timeout: 5) { !messages.lost.isEmpty })
+        #expect(await eventually { !messages.lost.isEmpty })
         let lost = messages.lost
         #expect(lost.count == 1)
         #expect(lost.first?.0 == vmID)

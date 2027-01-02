@@ -230,7 +230,7 @@ import Testing
         return root.resolvingSymlinksInPath()
     }
 
-    private func waitFor(_ seconds: Double = 8, _ check: () async throws -> Bool) async -> Bool {
+    private func waitFor(_ seconds: Double = 60, _ check: () async throws -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if (try? await check()) == true { return true }

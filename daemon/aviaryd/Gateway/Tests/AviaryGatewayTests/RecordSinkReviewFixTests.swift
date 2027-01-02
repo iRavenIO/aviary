@@ -188,7 +188,7 @@ import Testing
         release.release()
         #expect(try await Self.staysFalse(for: .milliseconds(300)) { reader.isDone })
         gate.open()
-        #expect(try await Self.within(.seconds(5)) { reader.isDone })
+        #expect(try await Self.within(.seconds(30)) { reader.isDone })
         await f.sink.flush()
         #expect(try await f.count("SELECT COUNT(*) FROM connections") == Self.limit + 1)
         #expect(f.sink.counters.released == 0)

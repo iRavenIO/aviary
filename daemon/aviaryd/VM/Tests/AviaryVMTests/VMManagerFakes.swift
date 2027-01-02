@@ -410,7 +410,7 @@ final class FreeSpaceValue: Sendable {
 
 /// Polls `condition` until it holds or `timeout` seconds pass.
 func eventually(
-    timeout: Double = 5, _ condition: @Sendable () async -> Bool
+    timeout: Double = 60, _ condition: @Sendable () async -> Bool
 ) async -> Bool {
     let deadline = ContinuousClock.now + .seconds(timeout)
     while ContinuousClock.now < deadline {

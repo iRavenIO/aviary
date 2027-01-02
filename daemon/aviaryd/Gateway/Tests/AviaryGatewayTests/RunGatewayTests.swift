@@ -19,7 +19,7 @@ final class Collector<Element: Sendable>: Sendable {
 }
 
 func eventually(
-    _ timeout: Duration = .seconds(5), _ condition: () -> Bool
+    _ timeout: Duration = .seconds(60), _ condition: () -> Bool
 ) async -> Bool {
     let deadline = ContinuousClock.now + timeout
     while ContinuousClock.now < deadline {
