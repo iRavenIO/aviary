@@ -39,6 +39,7 @@ type guest struct {
 	onConfig   func(g *guest, c link.Configure)
 	onStart    func(g *guest, s link.Start)
 	files      func(g *guest, m link.Message, s *link.Stream)
+	resized    chan link.Size // what size the program got
 
 	mu      sync.Mutex
 	control *link.Stream
@@ -99,6 +100,8 @@ func (g *guest) serve(ctx context.Context) {
 			}
 			g.mu.Unlock()
 			g.onStart(g, v)
+		case link.Resize:
+			g.resized <- v.Size
 		case link.Signal:
 			g.mu.Lock()
 			g.signals++

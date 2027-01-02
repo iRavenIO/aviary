@@ -456,8 +456,7 @@ func TestNewRefusesWhatItCannotDo(t *testing.T) {
 	t.Parallel()
 	with := func(m string) string { return strings.TrimSuffix(request, "}") + "," + m + "}" }
 	for name, body := range map[string]string{
-		"a terminal": strings.Replace(request, `"none"`, `"terminal"`, 1),
-		"a secret":   with(`"secrets":[{"name":"a","use":{"hosts":["example.com"],"header":"x"}}]`),
+		"a secret": with(`"secrets":[{"name":"a","use":{"hosts":["example.com"],"header":"x"}}]`),
 	} {
 		req, _, err := run.ParseRequest([]byte(body))
 		if err != nil {

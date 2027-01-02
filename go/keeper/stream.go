@@ -368,7 +368,9 @@ func (v *viewer) take(b []byte) error {
 		if size.Columns < 1 || size.Columns > 1000 || size.Rows < 1 || size.Rows > 1000 {
 			return errFrame
 		}
-		if r, _ := v.calls.k.driver.Run(); r.State == run.Running && !v.l.over() {
+		if v.l == v.calls.main { // it can come before the program
+			v.calls.k.machine.resize(size)
+		} else if r, _ := v.calls.k.driver.Run(); r.State == run.Running && !v.l.over() {
 			_ = v.calls.k.machine.send(link.Resize{ID: v.l.id(), Size: size})
 		}
 		return nil

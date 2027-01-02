@@ -63,7 +63,8 @@ type machine struct {
 	}
 	sender *run.Actor // who sent the upload of the run, when the core knows it
 
-	kernel string // as the guest said it, checked
+	size   link.Size // of the terminal of the run's own program
+	kernel string    // as the guest said it, checked
 	root   atomic.Bool
 }
 
@@ -101,7 +102,7 @@ type machineConfig struct {
 
 func newMachine(l *link.Link, cfg machineConfig) *machine {
 	m := &machine{
-		link: l, cfg: cfg, lost: make(chan struct{}),
+		link: l, cfg: cfg, lost: make(chan struct{}), size: link.Size{Columns: 80, Rows: 24},
 		hello: make(chan link.Hello, 1), configured: make(chan link.Configured, 1), started: make(chan error, 1),
 		exited: make(chan struct{}), stopped: make(chan struct{}), streams: map[string]bool{},
 		out: newOutput(cfg.stdout, cfg.outputLost), err: newOutput(cfg.stderr, cfg.outputLost), execs: execs{all: map[string]*process{}}, files: cfg.files,
@@ -453,8 +454,7 @@ func (m *machine) serve(s *link.Stream, ch link.Channel, id string) error {
 	}
 	switch ch.Name {
 	case link.OutputChannel.Name, link.ErrorChannel.Name:
-		// No input was asked for, so an input stream falls through to the fault below.
-		if id != link.MainExec || !m.state.start || m.streams[ch.Name] {
+		if id != link.MainExec || !m.state.start || m.streams[ch.Name] || m.terminal() && ch.Name == link.ErrorChannel.Name {
 			break
 		}
 		m.streams[ch.Name] = true
@@ -463,6 +463,18 @@ func (m *machine) serve(s *link.Stream, ch link.Channel, id string) error {
 			o = m.err
 		}
 		receive(s, o)
+		return nil
+	case link.InputChannel.Name:
+		// Only a program with a terminal was given an input.
+		if id != link.MainExec || !m.state.start || m.streams[ch.Name] || !m.terminal() {
+			break
+		}
+		m.streams[ch.Name] = true
+		go func() {
+			_, _ = io.Copy(s, m.cfg.main.from)
+			_ = s.CloseWrite()
+			_ = m.cfg.main.from.CloseWithError(errNoInput) // the program takes no more
+		}()
 		return nil
 	case link.ReportsChannel.Name:
 		if m.reports {
@@ -617,10 +629,18 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 		}
 	}
 	env := m.environment()
+	msg := link.Start{ID: link.MainExec, Argv: p.Argv, Dir: p.Cwd, Root: m.root.Load()}
+	if m.terminal() {
+		msg.Input = true
+		close(m.err.ended) // a terminal has one output
+	}
 	m.mu.Lock()
 	m.state.start = true
+	size := m.size
 	m.mu.Unlock()
-	msg := link.Start{ID: link.MainExec, Argv: p.Argv, Dir: p.Cwd, Root: m.root.Load()}
+	if msg.Input {
+		msg.Terminal = &size
+	}
 	if msg.Dir == "" {
 		msg.Dir = DefaultDir
 	}
@@ -631,10 +651,36 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 		return err
 	}
 	answer, err := wait(ctx, m, m.started)
-	if err = errors.Join(err, answer); err == nil && m.cfg.checkpoints != nil {
+	if err = errors.Join(err, answer); err != nil {
+		return err
+	}
+	if now := m.wanted(); now != size {
+		m.resize(now)
+	}
+	if m.cfg.checkpoints != nil {
 		m.check()
 	}
-	return err
+	return nil
+}
+
+// terminal says whether the run's own program has one.
+func (m *machine) terminal() bool { return m.cfg.main != nil && m.cfg.main.terminal }
+
+func (m *machine) wanted() link.Size {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.size
+}
+
+// resize gives the terminal of the run's own program a size. One that comes before the program is the size of its start.
+func (m *machine) resize(size link.Size) {
+	m.mu.Lock()
+	m.size = size
+	runs := m.state.answered && !m.state.exited
+	m.mu.Unlock()
+	if runs {
+		_ = m.send(link.Resize{ID: link.MainExec, Size: size}) // a link that is gone ends the run elsewhere
+	}
 }
 
 // check makes checkpoints until the run ends or the machine is lost.
@@ -701,6 +747,7 @@ func (m *machine) Wait(ctx context.Context) (run.Exit, error) {
 		if e.Signal != "" {
 			why = endSignal
 		}
+		_ = m.cfg.main.from.CloseWithError(errNoInput)
 		m.cfg.main.finish(why, e)
 	}
 	return e, nil
