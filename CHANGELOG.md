@@ -6,8 +6,11 @@ What each version brings for a person who uses Aviary, newest first.
 
 - **A model gateway.** `run.agent.modelGateway.address` sends the model calls of a run to a server of your own, with a key of that
   server. The run then cannot reach the provider, and it ends with a clear reason when it reaches its ceiling there.
+- **Runs on a cluster in the app** (preview). Add a cluster with its place file, choose it in New Run under "Runs on", and follow the run
+  in the same window as a run on this Mac. Its terminal, questions, network rules and changes work as they do there. A second shell, the
+  agent's browser and containers are not there yet.
 - **A live copy of your project folder for a run on a cluster** (preview). `aviary-run create --live <folder>` keeps the folder on your Mac
-  and the one of the run the same while both change, with an undo. See [the guide](docs/live-copy.md).
+  and the one of the run the same while both change, with an undo. A file that can start a program on your Mac waits for your OK. See [the guide](docs/live-copy.md).
 - **The rules of a cluster change with the first upgrade too.** The first `helm upgrade` after an install kept the old `clusterPolicy` and
   said nothing. Later upgrades were right.
 
