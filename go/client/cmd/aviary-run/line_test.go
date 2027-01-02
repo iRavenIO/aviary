@@ -35,12 +35,12 @@ func TestALineNeedsItsKeyAndItsFile(t *testing.T) {
 		"no key in it":  {options{signWith: file("b", "hello world"), line: "x"}, false},
 		"nothing there": {options{signWith: filepath.Join(dir, "none"), line: "x"}, false},
 	} {
-		if k, err := one.o.wantsLine(); (err == nil) != one.good || one.good != (k != nil) {
+		if k, err := one.o.wantsLine(nil); (err == nil) != one.good || one.good != (k != nil) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 
-	k, err := (&options{signWith: good, line: filepath.Join(dir, "line")}).wantsLine()
+	k, err := (&options{signWith: good, line: filepath.Join(dir, "line")}).wantsLine(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

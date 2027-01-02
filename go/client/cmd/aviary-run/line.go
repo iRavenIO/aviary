@@ -26,33 +26,59 @@ type keeping struct {
 	own     tls.Certificate
 	asked   client.Line
 	signers []byte
+	model   *client.KeptModel
 }
 
 // wantsLine gives the line that the command line asks for, or nil.
-func (o *options) wantsLine() (*keeping, error) {
-	if o.signWith == "" && o.line == "" {
+func (o *options) wantsLine(model *client.KeptModel) (*keeping, error) {
+	if o.signWith == "" && o.line == "" && model == nil {
 		return nil, nil
 	}
-	if o.signWith == "" || o.line == "" {
-		return nil, wrongf("--sign-with and --line go together: the key that may sign, and the file for the key of the line")
+	if o.signWith == "" && model == nil || o.line == "" {
+		return nil, wrongf("--line names the file for the key of the line. It goes with --sign-with, the key that may sign, or with a --secret that is a sign-in of this machine")
 	}
-	text, err := small(o.signWith, mostLineFile)
-	if err != nil {
-		return nil, wrong{err}
+	out := &keeping{to: o.line, model: model}
+	var channels []line.Channel
+	var public string
+	if o.signWith != "" {
+		text, err := small(o.signWith, mostLineFile)
+		if err != nil {
+			return nil, wrong{err}
+		}
+		if bytes.Contains(text, []byte("PRIVATE KEY")) {
+			return nil, wrongf("--sign-with takes the public half of the key, the file that ends with .pub")
+		}
+		key, good := client.PublicKey(string(text))
+		if !good {
+			return nil, wrongf("--sign-with: there is no public SSH key in %s", o.signWith)
+		}
+		channels, out.signers, public = append(channels, line.Sign), key, strings.Join(strings.Fields(string(text))[:2], " ")
 	}
-	if bytes.Contains(text, []byte("PRIVATE KEY")) {
-		return nil, wrongf("--sign-with takes the public half of the key, the file that ends with .pub")
+	if model != nil {
+		channels = append(channels, line.Model)
 	}
-	key, good := client.PublicKey(string(text))
-	if !good {
-		return nil, wrongf("--sign-with: there is no public SSH key in %s", o.signWith)
-	}
-	own, asked, err := client.NewLine(line.Sign)
+	own, asked, err := client.NewLine(channels...)
 	if err != nil {
 		return nil, err
 	}
-	asked.SSHKey = strings.Join(strings.Fields(string(text))[:2], " ")
-	return &keeping{to: o.line, own: own, asked: *asked, signers: key}, nil
+	asked.SSHKey = public
+	out.own, out.asked = own, *asked
+	return out, nil
+}
+
+// wayOf finds the sign-in of this machine for a run, and reads it once, so that a person learns here and not in the run that there is
+// none.
+func (o *options) wayOf(ctx context.Context, model *client.KeptModel) (client.SignInWay, error) {
+	app := o.app
+	if app == "" {
+		app = client.AppFolder
+	}
+	way, err := client.ReadSignInWay(app, model.Agent, model.Slot, model.Choice)
+	if err != nil {
+		return way, err
+	}
+	_, err = way.Read(ctx)
+	return way, err
 }
 
 // save writes the file of the line. The first time it must not be there, so that no line of another run is lost.
@@ -61,7 +87,7 @@ func (k *keeping) save(run client.Run, first bool) error {
 	if err != nil {
 		return err
 	}
-	kept.SignWith = k.signers
+	kept.SignWith, kept.Model = k.signers, k.model
 	b, err := json.Marshal(kept)
 	if err != nil {
 		return err
@@ -94,31 +120,31 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 		return exitUsage, wrong{err}
 	}
 	var kept client.KeptLine
-	if err := json.Unmarshal(text, &kept); err != nil || !record.IsRunID(kept.Run) || len(kept.SignWith) == 0 {
+	if err := json.Unmarshal(text, &kept); err != nil || !record.IsRunID(kept.Run) || len(kept.SignWith) == 0 && kept.Model == nil {
 		return exitUsage, wrongf("%s is no file of a line, or its run was not made", args[0])
 	}
-	socket := os.Getenv("SSH_AUTH_SOCK")
-	if socket == "" {
-		return exitUsage, wrongf("there is no SSH agent: SSH_AUTH_SOCK is not set")
-	}
-	agent := client.SSHAgent(socket)
-	if reply, err := agent(ctx, sign.List()); err != nil {
-		return exitUnavailable, fmt.Errorf("the SSH agent does not answer: %w", err)
-	} else if keys, good := sign.Keys(reply); !good || !contains(keys, kept.SignWith) {
-		return exitUnavailable, fmt.Errorf("the SSH agent does not have the key %s: add it with ssh-add", sign.Fingerprint(kept.SignWith))
-	}
-	typed := make(chan string)
-	go func() {
-		defer close(typed)
-		in := bufio.NewScanner(c.in)
-		for in.Scan() {
-			typed <- in.Text()
+	answers := client.LineAnswers{}
+	if kept.SignWith != nil {
+		signer, code, err := c.signer(ctx, kept)
+		if err != nil {
+			return code, err
 		}
-	}()
-	signer := &client.Signer{Key: kept.SignWith, Agent: agent, Known: client.KnownHost, Ask: func(ctx context.Context, q client.SignQuestion) string {
-		return c.askToSign(ctx, kept.Run, q, typed)
-	}}
-	c.screen.say("run %s may ask for signatures with %s; stop this with Ctrl-C", kept.Run, sign.Fingerprint(kept.SignWith))
+		answers[line.Sign] = signer.Answer
+		c.screen.say("run %s may ask for signatures with %s; stop this with Ctrl-C", kept.Run, sign.Fingerprint(kept.SignWith))
+	}
+	if kept.Model != nil {
+		way, err := c.wayOf(ctx, kept.Model)
+		if err != nil && !errors.Is(err, client.ErrSignInOver) { // that one is said when a call needs it
+			return exitUnavailable, err
+		}
+		caller := &client.ModelCaller{Way: way, SignIn: way.Read, Told: func(call client.ModelCall) {
+			if call.Why != "" {
+				c.screen.say("run %s: %s %s: %s", kept.Run, call.Method, call.Path, call.Why)
+			}
+		}}
+		answers[line.Model] = caller.Answer
+		c.screen.say("the calls of run %s to its model use the sign-in %q; stop this with Ctrl-C, and the run stands still", kept.Run, way.Title)
+	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	over := make(chan string, 1)
@@ -129,7 +155,7 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 			stop()
 		}
 	}()
-	err = c.TakeUp(ctx, kept, client.LineAnswers{line.Sign: signer.Answer}, func(up bool) {
+	err = c.TakeUp(ctx, kept, answers, func(up bool) {
 		if up {
 			c.screen.say("the line stands")
 		} else if ctx.Err() == nil {
@@ -146,6 +172,31 @@ func (c *command) holdLine(ctx context.Context, args []string) (int, error) {
 		return exitGood, nil
 	}
 	return exitUnavailable, err
+}
+
+// signer signs with the key of the person, whom it asks each time.
+func (c *command) signer(ctx context.Context, kept client.KeptLine) (*client.Signer, int, error) {
+	socket := os.Getenv("SSH_AUTH_SOCK")
+	if socket == "" {
+		return nil, exitUsage, wrongf("there is no SSH agent: SSH_AUTH_SOCK is not set")
+	}
+	agent := client.SSHAgent(socket)
+	if reply, err := agent(ctx, sign.List()); err != nil {
+		return nil, exitUnavailable, fmt.Errorf("the SSH agent does not answer: %w", err)
+	} else if keys, good := sign.Keys(reply); !good || !contains(keys, kept.SignWith) {
+		return nil, exitUnavailable, fmt.Errorf("the SSH agent does not have the key %s: add it with ssh-add", sign.Fingerprint(kept.SignWith))
+	}
+	typed := make(chan string)
+	go func() {
+		defer close(typed)
+		in := bufio.NewScanner(c.in)
+		for in.Scan() {
+			typed <- in.Text()
+		}
+	}()
+	return &client.Signer{Key: kept.SignWith, Agent: agent, Known: client.KnownHost, Ask: func(ctx context.Context, q client.SignQuestion) string {
+		return c.askToSign(ctx, kept.Run, q, typed)
+	}}, exitGood, nil
 }
 
 func contains(keys [][]byte, key []byte) bool {

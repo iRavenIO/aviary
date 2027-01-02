@@ -72,7 +72,9 @@ create:
   --secret <what>         name=..,host=..,header=..[,format=..][,variable=..] or name=..,slot=..,choice=..
                           and then env=<NAME> or file=<path>, where the value is. Repeat host= for more.
                           Or from=<secret>, the key that secret set stored: then exactly one host=, a header=
-                          and a variable=, and a format= ends with {secret}
+                          and a variable=, and a format= ends with {secret}.
+                          Or slot= and choice= alone, for a sign-in that another program of this machine keeps: it stays
+                          here, and this machine makes the calls to the model. It needs --line
   --resumes <run>         an ended run of yours, with the same agent: this one goes on with its conversation and its files.
                           It takes no --files and no --clone
   --output <path>         a file or folder of the machine to collect at the end
@@ -84,14 +86,15 @@ create:
   --terminal              the program gets a terminal: see attach. Then a person can answer what it asks for
   --sign-with <file>      the public half (.pub) of the SSH key with which the run may ask for signatures. The key stays in the SSH
                           agent here. --line names a new file for the key of the line to this machine: see line
+  --app <folder>          the folder Resources of the Aviary app, which says which calls may have a sign-in of this machine
   --follow                stay, show the output, and end with the status of the program
 
 attach shows the terminal of a run that was made with --terminal, and types into it. Ctrl-] leaves, and the run goes on.
 It lets text, colours and the cursor through and nothing that reaches further; --raw gives every byte.
 
-line holds the line to a run that was made with --sign-with, until the run ends or Ctrl-C. Each signature is asked for here, with
+line holds the line to a run that was made with --line, until the run ends or Ctrl-C. Each signature is asked for here, with
 the server or Git as its use, and the SSH agent at SSH_AUTH_SOCK signs. This machine checks each question by itself. Without the
-line the program that asked waits. The file has the key of the line: remove it when the run is over.
+line the program that asked waits, and so does a call to the model with the sign-in of this machine. The file has the key of the line: remove it when the run is over.
 
 change gives a run that is going other network rules: run.network.mode, run.network.allow and run.network.deny, each with its
 whole new value. All of it holds at once or none, and a connection that the new rules forbid is closed. requests shows the
@@ -138,7 +141,7 @@ type options struct {
 	json, raw, force, staying, terminal                                      bool
 	paused                                                                   int
 	agent, prompt, files, clone, ref, cwd, image, level, title, key, resumes string
-	signWith, line                                                           string
+	signWith, line, app                                                      string
 	env, secrets, outputs, settings, labels                                  list
 }
 
@@ -192,7 +195,7 @@ func start(ctx context.Context, args []string, s *screen) (int, error) {
 	case "create":
 		for name, at := range map[string]*string{"agent": &o.agent, "prompt-file": &o.prompt, "files": &o.files, "clone": &o.clone,
 			"ref": &o.ref, "cwd": &o.cwd, "image": &o.image, "level": &o.level, "title": &o.title, "key": &o.key,
-			"resumes": &o.resumes, "sign-with": &o.signWith, "line": &o.line} {
+			"resumes": &o.resumes, "sign-with": &o.signWith, "line": &o.line, "app": &o.app} {
 			flags.StringVar(at, name, "", "")
 		}
 		for name, at := range map[string]*list{"env": &o.env, "secret": &o.secrets, "output": &o.outputs, "set": &o.settings, "label": &o.labels} {
@@ -301,6 +304,14 @@ func (c *command) create(ctx context.Context, args []string) (int, error) {
 		return exitUsage, err
 	}
 	defer what.wipe()
+	if what.model != nil {
+		way, err := c.wayOf(ctx, what.model)
+		if err != nil {
+			return exitUnavailable, err
+		}
+		c.screen.say("the sign-in %q of this machine pays for the calls of this run to its model, and stays here. The run stands still while "+
+			"`aviary-run line` does not run here", way.Title)
+	}
 	if what.line != nil {
 		if err := what.line.save(client.Run{}, true); err != nil {
 			return exitUsage, wrong{err}

@@ -14,6 +14,8 @@ output, takes the result and checks the log.
 | `client.go` | The calls, the tries after a break, files that are written |
 | `sign.go` | `Signer`: checks a question for a signature, asks the person, and lets the SSH agent of this machine sign |
 | `known.go` | What the person's list of servers says about the key of a host |
+| `model.go` | `ModelCaller`: makes a call of a run to its model with the sign-in of this machine, after it held the call against the rules of the app |
+| `signin.go` | Where that sign-in is, and how it is read: the Keychain of a Mac, or a file of the home |
 | `line.go` | `NewLine` and `Client.Line`: the line over which a run asks this Mac, after the check of the key at its other end |
 | `seal.go` | The check of the core's signature on a run's key, and the sealing of a secret |
 | `watch.go` | The check of the records and seals while they come |
@@ -70,7 +72,7 @@ A place with `key_file` is a core of a cluster, reached at `server` or through `
 ## Depends on, used by
 
 It needs Go 1.27 (`crypto/hpke`, `crypto/mldsa`), [`go/record`](../record/README.md) and
-[`go/core/session`](../core/session/README.md), and nothing from outside. The tests of
+[`go/core/session`](../core/session/README.md), [`go/agentdef`](../agentdef/README.md), and nothing from outside. The tests of
 [`aviary-core`](../core/cmd/aviary-core/README.md) run the program `aviary-run` against a real core.
 
 ## How to test it
