@@ -13,6 +13,10 @@
 ;;     -D HELPER_DIR=<folder that holds av-remote> -D FOLDER=<its own folder>
 ;;     -f remote.sb <HELPER> --socket-fd 3 --folder <FOLDER>
 ;; and, only for a relay on this Mac, -D RELAY=localhost:<its port>.
+;; The helper that holds the line of one run is another process. For a run with
+;; a live copy it also gets -D PROJECT=<the person's folder> and -D STATE=<the
+;; folder of that copy>; for one whose sign-in stays here,
+;; -D RESOURCES=<Resources of the app>.
 ;; All three must be real paths: the profile compares paths after symlinks are
 ;; resolved.
 ;;
@@ -110,6 +114,23 @@
 (allow file-read* file-write* (subpath (param "FOLDER")))
 ;; A link made there would lead a later reader of the folder elsewhere.
 (deny file-write-create (require-all (subpath (param "FOLDER")) (vnode-type SYMLINK)))
+
+;; ---- The folder that a run has a live copy of, and what that copy keeps.
+
+;; The run decides what is written here, by way of go/files/live, which follows
+;; no link out of the folder. This rule holds should it ever fail: a link that
+;; leads elsewhere opens nothing, since the real path is compared.
+(if (param "PROJECT")
+  (begin
+    (allow file-read* file-write* (subpath (param "PROJECT")))
+    (allow file-read-metadata (path-ancestors (param "PROJECT")))))
+(if (param "STATE")
+  (begin
+    (allow file-read* file-write* (subpath (param "STATE")))
+    (allow file-read-metadata (path-ancestors (param "STATE")))))
+;; Which calls of the model may have the sign-in of this Mac.
+(if (param "RESOURCES")
+  (allow file-read* (subpath (param "RESOURCES"))))
 
 ;; Stated for the reader; the default rule already refuses them. No
 ;; listening or inbound socket and no fork.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/aviary/go/client"
+	"github.com/iRavenIO/aviary/go/files/live"
 	"github.com/iRavenIO/aviary/go/record"
 )
 
@@ -60,6 +61,8 @@ type call struct {
 	base  uint64 // where the first pending byte of the input belongs
 	sent  int    // how many pending bytes were sent
 	given uint64 // input that the program took, from the beginning of the request
+
+	questions questions // of a line
 }
 
 // Serve answers until the daemon closes the connection. folder is the only place for files.
@@ -103,7 +106,7 @@ func serve(ctx context.Context, line io.ReadWriter, folder string, pause, write 
 }
 
 // messages are what the daemon says about a request that is open, and not requests of their own.
-var messages = map[string]bool{"taken": true, "type": true, "type-end": true, "resize": true, "cancel": true}
+var messages = map[string]bool{"taken": true, "type": true, "type-end": true, "resize": true, "cancel": true, "reply": true}
 
 func (s *Server) take(ctx context.Context, e envelope) error {
 	if messages[e.Type] {
@@ -160,7 +163,7 @@ func (s *Server) begin(ctx context.Context, e envelope) error {
 }
 
 // ownLine are the requests with a client of their own.
-var ownLine = map[string]bool{"follow": true, "attach": true, "input": true, "fetch": true, "export": true, "verify": true}
+var ownLine = map[string]bool{"follow": true, "attach": true, "input": true, "fetch": true, "export": true, "verify": true, "line": true}
 
 // room says whether one more request can begin. The caller holds the lock.
 func (s *Server) room(kind string, streams, long bool) error {
@@ -231,6 +234,21 @@ func (s *Server) request(e envelope) (do work, streams bool, err error) {
 			text, public, err := client.NewKey()
 			defer clear(text)
 			return newKey{string(text), public}, err
+		}, false, err
+	case "new-line":
+		var b newLine
+		err = read(e.Body, &b)
+		return func(ctx context.Context, _ *call) (any, error) { return s.newLine(ctx, b) }, false, err
+	case "choose":
+		var b choose
+		err = read(e.Body, &b)
+		return func(context.Context, *call) (any, error) { return none{}, live.Choose(b.Folder.State, b.Take, b.Paths) }, false, err
+	case "undo-folder":
+		var b undo
+		err = read(e.Body, &b)
+		return func(ctx context.Context, _ *call) (any, error) {
+			kept, err := b.Folder.Undo(ctx)
+			return undone{append([]string{}, kept[:min(len(kept), mostNamed)]...)}, err
 		}, false, err
 	case "open":
 		b := &open{}
@@ -327,6 +345,13 @@ func (s *Server) request(e envelope) (do work, streams bool, err error) {
 		return s.export(e.Body)
 	case "verify":
 		return s.verify(e.Body)
+	case "line":
+		var b holdLine
+		var kept client.KeptLine
+		if err = read(e.Body, &b); err == nil {
+			err = read(b.Kept, &kept)
+		}
+		return func(ctx context.Context, c *call) (any, error) { return c.line(ctx, b, kept) }, false, err
 	case "follow":
 		var b follow
 		if err = read(e.Body, &b); err == nil && b.After < 0 {
@@ -572,6 +597,15 @@ func (s *Server) more(e envelope) error {
 	case "cancel":
 		if err = read(e.Body, &none{}); err == nil && c != nil {
 			c.stop(nil)
+		}
+		return err
+	case "reply":
+		var b reply
+		if err = read(e.Body, &b); err == nil && c != nil {
+			if c.kind != "line" {
+				return errForm
+			}
+			c.replied(b)
 		}
 		return err
 	case "taken":

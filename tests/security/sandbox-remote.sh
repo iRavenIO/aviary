@@ -36,6 +36,20 @@ standard_denials "${P[@]}"
 expect_probe denied "reading a file beside its folder" "${P[@]}" -- read "$SCRATCH/build-probe.log"
 expect_probe denied "reading /Library/Keychains" "${P[@]}" -- read /Library/Keychains
 
+# The folder that a run has a live copy of, for the helper that holds the line of that run.
+PROJECT="$SCRATCH/project"
+mkdir "$PROJECT"
+echo "of the person" >"$PROJECT/in"
+ln -s /etc/hosts "$PROJECT/out-of-it"
+expect_probe denied "reading the folder of a run that this helper does not hold" "${P[@]}" -- read "$PROJECT/in"
+L=("${P[@]}" -D "PROJECT=$PROJECT" -D "STATE=$SCRATCH/state")
+mkdir "$SCRATCH/state"
+expect_probe allowed "reading the folder of the run" "${L[@]}" -- read "$PROJECT/in"
+expect_probe allowed "writing the folder of the run" "${L[@]}" -- write "$PROJECT/new"
+expect_probe allowed "writing what the copy keeps" "${L[@]}" -- write "$SCRATCH/state/new"
+expect_probe denied "reading through a link out of the folder" "${L[@]}" -- read "$PROJECT/out-of-it"
+expect_probe denied "reading beside the folder of the run" "${L[@]}" -- read "$SCRATCH/build-probe.log"
+
 # A link that the helper leaves behind would lead a later reader out of the folder.
 link() { "$SANDBOX_EXEC" -D HELPER=/bin/ln "${P[@]}" -f "$PROFILE" /bin/ln "$@" 2>/dev/null; }
 if link -s /etc/hosts "$FOLDER/link" || [ -L "$FOLDER/link" ]; then

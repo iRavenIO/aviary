@@ -9,6 +9,7 @@ with [`go/client`](../../README.md). [`SPEC.md`](SPEC.md) has the protocol.
 | `wire.go` | Frames, the form of each message, the limits |
 | `serve.go` | The requests, the files in the folder, the errors |
 | `streams.go` | `follow` and `attach`: limits, breaks, what was typed |
+| `line.go` | The line of a run to this Mac, with the daemon as the one that is asked |
 | `remote_test.go` | A daemon of the test against the [stand-in](../stand/README.md) of a place |
 | `vectors_test.go` | The frames in [`tests/fixtures/remote-vectors`](../../../../tests/fixtures/remote-vectors/README.md) |
 
@@ -33,7 +34,7 @@ cd go/client && GOWORK=off go test -race ./internal/remote
 
 ## Not finished
 
-- Shells and further programs (`createExec`), access requests, live settings and files in a running machine have no message yet.
+- Shells and further programs (`createExec`) and files in a running machine have no message yet. The core does not offer them either.
 - After a break the records since the last good seal come again. In a run with few seals that can be many.
 - Ten runs and terminals of one place can be open at once, since a core takes 16 connections with one key and one connection has
   one stream.

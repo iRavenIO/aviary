@@ -192,6 +192,132 @@
     "hex": "000000547b2276657273696f6e223a312c2274797065223a2272656e6577222c226964223a31392c22626f6479223a7b2272756e223a2272756e5f3031485a30303030303030303030303030303030303030303030227d7d"
   },
   {
+    "name": "a line for all that a run can ask",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"new-line\",\"id\":20,\"body\":{\"sign_with\":\"ssh-ed25519 AAAA\",\"model\":{\"agent\":\"codex\",\"slot\":\"openai-chatgpt\",\"choice\":\"chatgpt-mac\"},\"folder\":{\"dir\":\"/Users/a/project\",\"state\":\"/Users/a/state\"}}}",
+    "hex": "000000d57b2276657273696f6e223a312c2274797065223a226e65772d6c696e65222c226964223a32302c22626f6479223a7b227369676e5f77697468223a227373682d656432353531392041414141222c226d6f64656c223a7b226167656e74223a22636f646578222c22736c6f74223a226f70656e61692d63686174677074222c2263686f696365223a22636861746770742d6d6163227d2c22666f6c646572223a7b22646972223a222f55736572732f612f70726f6a656374222c227374617465223a222f55736572732f612f7374617465227d7d7d"
+  },
+  {
+    "name": "the line of a run is held",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"line\",\"id\":21,\"body\":{\"kept\":{\"own\":\"AA==\"},\"run\":\"run_01HZ0000000000000000000000\",\"request_digest\":\"sha384:54a59b9f22b0b80880d8427e548b7c23abd873486e1f035dce9cd697e85175033caa88e6d57bc35efae0b5afd3145f31\",\"resources\":\"/Applications/Aviary.app/Contents/Resources\"}}",
+    "hex": "0000011e7b2276657273696f6e223a312c2274797065223a226c696e65222c226964223a32312c22626f6479223a7b226b657074223a7b226f776e223a2241413d3d227d2c2272756e223a2272756e5f3031485a30303030303030303030303030303030303030303030222c22726571756573745f646967657374223a227368613338343a353461353962396632326230623830383830643834323765353438623763323361626438373334383665316630333564636539636436393765383531373530333363616138386536643537626333356566616530623561666433313435663331222c227265736f7572636573223a222f4170706c69636174696f6e732f4176696172792e6170702f436f6e74656e74732f5265736f7572636573227d7d"
+  },
+  {
+    "name": "a server that the person knows",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":1,\"known\":\"same\"}}",
+    "hex": "000000497b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a312c226b6e6f776e223a2273616d65227d7d"
+  },
+  {
+    "name": "the answer of the person",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":2,\"answer\":\"once\"}}",
+    "hex": "0000004a7b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a322c22616e73776572223a226f6e6365227d7d"
+  },
+  {
+    "name": "what the SSH agent said",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":3,\"data\":\"BQ==\"}}",
+    "hex": "000000487b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a332c2264617461223a2242513d3d227d7d"
+  },
+  {
+    "name": "the sign-in of this Mac",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":4,\"token\":\"not a secret\",\"account\":\"account\"}}",
+    "hex": "000000657b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a342c22746f6b656e223a226e6f74206120736563726574222c226163636f756e74223a226163636f756e74227d7d"
+  },
+  {
+    "name": "a sign-in that ran out",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":5,\"over\":true}}",
+    "hex": "000000467b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a352c226f766572223a747275657d7d"
+  },
+  {
+    "name": "a question without an answer",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"reply\",\"id\":21,\"body\":{\"question\":6,\"failed\":true}}",
+    "hex": "000000487b2276657273696f6e223a312c2274797065223a227265706c79222c226964223a32312c22626f6479223a7b227175657374696f6e223a362c226661696c6564223a747275657d7d"
+  },
+  {
+    "name": "the version of the run",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"choose\",\"id\":22,\"body\":{\"folder\":{\"dir\":\"/Users/a/project\",\"state\":\"/Users/a/state\"},\"take\":\"run\",\"paths\":[\"a.txt\"]}}",
+    "hex": "0000008a7b2276657273696f6e223a312c2274797065223a2263686f6f7365222c226964223a32322c22626f6479223a7b22666f6c646572223a7b22646972223a222f55736572732f612f70726f6a656374222c227374617465223a222f55736572732f612f7374617465227d2c2274616b65223a2272756e222c227061746873223a5b22612e747874225d7d7d"
+  },
+  {
+    "name": "the folder as it was",
+    "from": "daemon",
+    "message": "{\"version\":1,\"type\":\"undo-folder\",\"id\":23,\"body\":{\"folder\":{\"dir\":\"/Users/a/project\",\"state\":\"/Users/a/state\"}}}",
+    "hex": "000000707b2276657273696f6e223a312c2274797065223a22756e646f2d666f6c646572222c226964223a32332c22626f6479223a7b22666f6c646572223a7b22646972223a222f55736572732f612f70726f6a656374222c227374617465223a222f55736572732f612f7374617465227d7d7d"
+  },
+  {
+    "name": "the line stands",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"line\",\"id\":21,\"body\":{\"up\":true}}",
+    "hex": "000000367b2276657273696f6e223a312c2274797065223a226c696e65222c226964223a32312c22626f6479223a7b227570223a747275657d7d"
+  },
+  {
+    "name": "the key of a server",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"ask-host\",\"id\":21,\"body\":{\"question\":1,\"host\":\"git.example.com\",\"key\":\"AQ==\"}}",
+    "hex": "000000637b2276657273696f6e223a312c2274797065223a2261736b2d686f7374222c226964223a32312c22626f6479223a7b227175657374696f6e223a312c22686f7374223a226769742e6578616d706c652e636f6d222c226b6579223a2241513d3d227d7d"
+  },
+  {
+    "name": "a sign-in at a server",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"ask-sign\",\"id\":21,\"body\":{\"question\":2,\"key\":\"SHA256:a\",\"git\":false,\"user\":\"git\",\"host\":\"git.example.com\",\"host_key\":\"SHA256:b\",\"host_checked\":true,\"host_elsewhere\":false,\"once_only\":false}}",
+    "hex": "000000d37b2276657273696f6e223a312c2274797065223a2261736b2d7369676e222c226964223a32312c22626f6479223a7b227175657374696f6e223a322c226b6579223a225348413235363a61222c22676974223a66616c73652c2275736572223a22676974222c22686f7374223a226769742e6578616d706c652e636f6d222c22686f73745f6b6579223a225348413235363a62222c22686f73745f636865636b6564223a747275652c22686f73745f656c73657768657265223a66616c73652c226f6e63655f6f6e6c79223a66616c73657d7d"
+  },
+  {
+    "name": "a commit",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"ask-sign\",\"id\":21,\"body\":{\"question\":2,\"key\":\"SHA256:a\",\"git\":true,\"host_checked\":false,\"host_elsewhere\":false,\"once_only\":true}}",
+    "hex": "000000967b2276657273696f6e223a312c2274797065223a2261736b2d7369676e222c226964223a32312c22626f6479223a7b227175657374696f6e223a322c226b6579223a225348413235363a61222c22676974223a747275652c22686f73745f636865636b6564223a66616c73652c22686f73745f656c73657768657265223a66616c73652c226f6e63655f6f6e6c79223a747275657d7d"
+  },
+  {
+    "name": "a message for the SSH agent",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"ask-agent\",\"id\":21,\"body\":{\"question\":3,\"message\":\"DQ==\"}}",
+    "hex": "0000004f7b2276657273696f6e223a312c2274797065223a2261736b2d6167656e74222c226964223a32312c22626f6479223a7b227175657374696f6e223a332c226d657373616765223a2244513d3d227d7d"
+  },
+  {
+    "name": "the sign-in is needed",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"ask-sign-in\",\"id\":21,\"body\":{\"question\":4}}",
+    "hex": "000000407b2276657273696f6e223a312c2274797065223a2261736b2d7369676e2d696e222c226964223a32312c22626f6479223a7b227175657374696f6e223a347d7d"
+  },
+  {
+    "name": "nobody needs the answer any more",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"question-over\",\"id\":21,\"body\":{\"question\":2}}",
+    "hex": "000000427b2276657273696f6e223a312c2274797065223a227175657374696f6e2d6f766572222c226964223a32312c22626f6479223a7b227175657374696f6e223a327d7d"
+  },
+  {
+    "name": "a call of the model",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"model-call\",\"id\":21,\"body\":{\"method\":\"POST\",\"path\":\"/v1/messages\",\"status\":200}}",
+    "hex": "000000657b2276657273696f6e223a312c2274797065223a226d6f64656c2d63616c6c222c226964223a32312c22626f6479223a7b226d6574686f64223a22504f5354222c2270617468223a222f76312f6d65737361676573222c22737461747573223a3230307d7d"
+  },
+  {
+    "name": "the state of a folder",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"folder\",\"id\":21,\"body\":{\"at\":\"0001-01-01T00:00:00Z\",\"files\":3,\"took\":1,\"gave\":0,\"conflicts\":[\"a.txt\"],\"left\":{\".env\":\"it often holds a secret\"},\"done\":false,\"waiting\":1,\"stays\":1}}",
+    "hex": "000000c97b2276657273696f6e223a312c2274797065223a22666f6c646572222c226964223a32312c22626f6479223a7b226174223a22303030312d30312d30315430303a30303a30305a222c2266696c6573223a332c22746f6f6b223a312c2267617665223a302c22636f6e666c69637473223a5b22612e747874225d2c226c656674223a7b222e656e76223a226974206f6674656e20686f6c6473206120736563726574227d2c22646f6e65223a66616c73652c2277616974696e67223a312c227374617973223a317d7d"
+  },
+  {
+    "name": "a line that was made",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"answer\",\"id\":20,\"body\":{\"line\":{\"pin\":\"sha384:54a59b9f22b0b80880d8427e548b7c23abd873486e1f035dce9cd697e85175033caa88e6d57bc35efae0b5afd3145f31\",\"channels\":[\"sign\"]},\"kept\":{\"own\":\"AA==\"}}}",
+    "hex": "000000d17b2276657273696f6e223a312c2274797065223a22616e73776572222c226964223a32302c22626f6479223a7b226c696e65223a7b2270696e223a227368613338343a353461353962396632326230623830383830643834323765353438623763323361626438373334383665316630333564636539636436393765383531373530333363616138386536643537626333356566616530623561666433313435663331222c226368616e6e656c73223a5b227369676e225d7d2c226b657074223a7b226f776e223a2241413d3d227d7d7d"
+  },
+  {
+    "name": "what the person changed later stays",
+    "from": "helper",
+    "message": "{\"version\":1,\"type\":\"answer\",\"id\":23,\"body\":{\"kept\":[\"a.txt\"]}}",
+    "hex": "0000003f7b2276657273696f6e223a312c2274797065223a22616e73776572222c226964223a32332c22626f6479223a7b226b657074223a5b22612e747874225d7d7d"
+  },
+  {
     "name": "the first message",
     "from": "helper",
     "message": "{\"version\":1,\"type\":\"hello\",\"id\":0,\"body\":{\"protocol\":1}}",
@@ -367,12 +493,6 @@
     "refused": true
   },
   {
-    "name": "no byte",
-    "from": "daemon",
-    "hex": "00000000",
-    "refused": true
-  },
-  {
     "name": "larger than a frame may be",
     "from": "daemon",
     "hex": "00100001",
@@ -382,6 +502,12 @@
     "name": "cut off",
     "from": "daemon",
     "hex": "000000057b",
+    "refused": true
+  },
+  {
+    "name": "no byte",
+    "from": "daemon",
+    "hex": "00000000",
     "refused": true
   }
 ]

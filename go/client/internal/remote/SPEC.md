@@ -58,6 +58,10 @@ before anything but `new-key` is sent.
 | `verify` | `run`, and `file` for a log that was exported before | `good`, `deleted`, `records`, `sealed_through`, `faults`, `warnings`, `losses` |
 | `remove` | `run`, `reason` | The answer of the API |
 | `renew` | `run`, of a cluster | `{}` |
+| `new-line` | What the run may ask this Mac for, at least one: `sign_with` (the public half of an SSH key), `model` (`agent`, `slot`, `choice`), `folder` (`dir`, `state`, `exclude`) | `line`: the member of the request. `kept`: for the Keychain, with the private key of the line |
+| `line` | `kept`, `run`, `request_digest`, and for `model` the folder `resources` of the app | `{}`, only when the line ends. See 4.3 |
+| `choose` | `folder`, `take` (`mac` or `run`), `paths`; without one all that waits | `{}` |
+| `undo-folder` | `folder` | `kept`: what stays since the person changed it later, 200 names at most |
 
 - **`place`** has `server` or `relay`, `fingerprint`, `identity`, and if needed `ca` and `created_by`. `ca` and `identity` are texts
   and not paths. The meaning is that of the file of a place in [`aviary-run`](../../cmd/aviary-run/README.md). `fingerprint` and
@@ -124,7 +128,27 @@ bytes and deliver them later, whatever the place shows. Everything that was type
 in `unsure`, which comes before it. The person decides. After `attached` send the size again. A position that moved in between
 can end the request with an error of the place; then `attach` again.
 
-### 4.3 Limits
+### 4.3 `line`
+
+The line of a run to this Mac ([ADR 0025](../../../../docs/adr/0025-the-mac-line.md)). The helper checks what the run asks, holds each
+call of the model against the rules, and keeps the folder the same. It has no SSH agent, no Keychain and no person: it asks the
+daemon. Each line has a helper of its own, since the sandbox opens one folder for one run.
+
+| From the helper | Body | The daemon's `reply` |
+|---|---|---|
+| `line` | `up` | |
+| `ask-host` | `question`, `host`, `key` | `known`: `same`, `other`, `elsewhere` or `unknown`. Anything else counts as `other`, and nothing is signed |
+| `ask-sign` | `question`, `key`, `git`, `user`, `host`, `host_key`, `host_checked`, `host_elsewhere`, `once_only` | `answer`: `deny`, `once` or `session`. Anything else is no answer |
+| `ask-agent` | `question`, `message`: one message for the SSH agent | `data`: what it said |
+| `ask-sign-in` | `question` | `token` and `account`, or `over` when the sign-in ran out |
+| `question-over` | `question` | None. Nobody needs the answer any more: take the dialog away |
+| `model-call` | `method`, `path`, `status`, and `why` when it was refused | |
+| `folder` | The state of the live copy. Of each list the first 200 names, and `waiting` and `stays` count all | |
+
+A `reply` has the `id` of the request and the `question`. `failed` says that the daemon has no answer. The daemon signs only with the key
+of the line, and only after it showed the question of that signature.
+
+### 4.4 Limits
 
 Every `event`, `output` and `gap` counts with its data and 256 bytes until the daemon has taken it. At 1 MiB of a `follow` and
 1.5 MiB of an `attach` the helper reads no more from this stream, and a place may send 1 MiB of each output beyond what was taken.

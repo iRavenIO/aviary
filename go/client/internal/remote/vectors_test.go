@@ -15,6 +15,7 @@ import (
 
 	"github.com/iRavenIO/aviary/go/client"
 	"github.com/iRavenIO/aviary/go/client/internal/stand"
+	"github.com/iRavenIO/aviary/go/files/live"
 )
 
 var write = flag.Bool("write", false, "write the vectors anew")
@@ -38,9 +39,12 @@ var bodies = map[string]map[string]any{
 	"daemon": {"open": open{}, "new-key": none{}, "token": token{}, "create": create{}, "input": input{}, "secrets": secrets{}, "get": aRun{}, "stop": aRun{},
 		"result": aRun{}, "list": list{}, "follow": follow{}, "attach": attach{}, "taken": taken{}, "type": typed{}, "type-end": none{}, "resize": resize{},
 		"cancel": none{}, "signal": signal{}, "fetch": fetch{}, "export": export{}, "verify": verify{}, "remove": remove{}, "renew": aRun{},
-		"change-settings": change{}, "control": control{}, "access-requests": aRun{}, "answer-access": answerAccess{}},
+		"change-settings": change{}, "control": control{}, "access-requests": aRun{}, "answer-access": answerAccess{},
+		"new-line": newLine{}, "line": holdLine{}, "reply": reply{}, "choose": choose{}, "undo-folder": undo{}},
 	"helper": {"hello": hello{}, "answer": nil, "error": failure{}, "event": event{}, "waiting": waiting{}, "attached": client.Attached{}, "output": output{},
-		"gap": gap{}, "accepted": accepted{}, "unsure": unsure{}},
+		"gap": gap{}, "accepted": accepted{}, "unsure": unsure{},
+		"line": lineUp{}, "ask-host": askHost{}, "ask-sign": askSign{}, "ask-agent": askAgent{}, "ask-sign-in": askSignIn{}, "question-over": closeQuestion{},
+		"model-call": modelCall{}, "folder": folderStatus{}},
 }
 
 func samples(t *testing.T) (out []vector) {
@@ -92,6 +96,29 @@ func samples(t *testing.T) (out []vector) {
 	add("daemon", "the end of the records", "remove", 18, remove{Run: run, Reason: "The project ended"})
 	add("daemon", "another day of access to a run of a cluster", "renew", 19, aRun{run})
 
+	folder := client.KeptFolder{Dir: "/Users/a/project", State: "/Users/a/state"}
+	add("daemon", "a line for all that a run can ask", "new-line", 20, newLine{SignWith: "ssh-ed25519 AAAA", Model: &client.KeptModel{Agent: "codex", Slot: "openai-chatgpt", Choice: "chatgpt-mac"}, Folder: &folder})
+	add("daemon", "the line of a run is held", "line", 21, holdLine{Kept: jsontext.Value(`{"own":"AA=="}`), Run: run, RequestDigest: sum, Resources: "/Applications/Aviary.app/Contents/Resources"})
+	add("daemon", "a server that the person knows", "reply", 21, reply{Question: 1, Known: "same"})
+	add("daemon", "the answer of the person", "reply", 21, reply{Question: 2, Answer: "once"})
+	add("daemon", "what the SSH agent said", "reply", 21, reply{Question: 3, Data: []byte{5}})
+	add("daemon", "the sign-in of this Mac", "reply", 21, reply{Question: 4, Token: "not a secret", Account: "account"})
+	add("daemon", "a sign-in that ran out", "reply", 21, reply{Question: 5, Over: true})
+	add("daemon", "a question without an answer", "reply", 21, reply{Question: 6, Failed: true})
+	add("daemon", "the version of the run", "choose", 22, choose{Folder: folder, Take: "run", Paths: []string{"a.txt"}})
+	add("daemon", "the folder as it was", "undo-folder", 23, undo{Folder: folder})
+
+	add("helper", "the line stands", "line", 21, lineUp{true})
+	add("helper", "the key of a server", "ask-host", 21, askHost{1, "git.example.com", []byte{1}})
+	add("helper", "a sign-in at a server", "ask-sign", 21, askSign{Question: 2, Key: "SHA256:a", User: "git", Host: "git.example.com", HostKey: "SHA256:b", HostChecked: true})
+	add("helper", "a commit", "ask-sign", 21, askSign{Question: 2, Key: "SHA256:a", Git: true, OnceOnly: true})
+	add("helper", "a message for the SSH agent", "ask-agent", 21, askAgent{3, []byte{13}})
+	add("helper", "the sign-in is needed", "ask-sign-in", 21, askSignIn{4})
+	add("helper", "nobody needs the answer any more", "question-over", 21, closeQuestion{2})
+	add("helper", "a call of the model", "model-call", 21, modelCall{Method: "POST", Path: "/v1/messages", Status: 200})
+	add("helper", "the state of a folder", "folder", 21, folderStatus{Status: live.Status{Files: 3, Took: 1, Conflicts: []string{"a.txt"}, Left: map[string]string{".env": "it often holds a secret"}}, Waiting: 1, Stays: 1})
+	add("helper", "a line that was made", "answer", 20, madeLine{Line: client.Line{Pin: sum, Channels: []string{"sign"}}, Kept: jsontext.Value(`{"own":"AA=="}`)})
+	add("helper", "what the person changed later stays", "answer", 23, undone{[]string{"a.txt"}})
 	add("helper", "the first message", "hello", 0, hello{version})
 	add("helper", "nothing to say but that it is done", "answer", 1, none{})
 	add("helper", "a new key", "answer", 1, newKey{Key: "PEM", PublicKey: "BASE64"})
