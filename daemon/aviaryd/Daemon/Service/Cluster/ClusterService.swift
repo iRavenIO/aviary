@@ -207,6 +207,7 @@ final class ClusterService: ClusterServing {
             throw AviaryError(
                 .configInvalid, message: "The agent \(request.agentId) is turned off.")
         }
+        if place.liveFolder == true { try await mayWriteTheFolder(request, project.path) }
         let agent = try parts.agents.launch(agentId: request.agentId)
         let ways = RunModelGateway.ways(agent.credentials, through: config.modelGateway)
         try RunSignIn.check(config.agentSignIn, credentials: ways, policy: config.policy)
@@ -272,6 +273,20 @@ final class ClusterService: ClusterServing {
         return RunLaunch(
             runId: id, banner: "\(agent.displayName) on \(run.placeName)", warnings: warnings,
             terminal: nil)
+    }
+
+    /// A live folder changes the files of the person without a review, as the Direct mount does. So a
+    /// policy that closes the one closes the other.
+    private func mayWriteTheFolder(
+        _ request: StartRunRequest, _ folder: String
+    ) async throws(AviaryError) {
+        var direct = request
+        direct.filesystemMode = .direct
+        let mode = try await parts.config.resolve(direct, projectFolder: folder).filesystemMode
+        guard mode == .direct else {
+            throw AviaryError(
+                .configInvalid, message: "A policy of this Mac does not allow a live folder.")
+        }
     }
 
     /// The sign-in of this run. One that a program of this Mac keeps stays here, and the line gives

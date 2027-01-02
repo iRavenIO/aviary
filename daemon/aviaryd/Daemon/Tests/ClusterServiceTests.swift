@@ -21,11 +21,15 @@ private struct OneProject: RunProjectResolving {
 }
 
 private struct OneConfig: RunConfigResolving {
+    /// False: a policy holds the files at a copy, as for a run on this Mac.
+    var direct = true
+
     func resolve(_ request: StartRunRequest, projectFolder: String) async throws(AviaryError)
         -> FrozenRunConfig
     {
         var config = FrozenRunConfig(configHash: "h")
         config.exclude = ["private.txt"]
+        config.filesystemMode = direct ? request.filesystemMode ?? .isolated : .isolated
         config.environment = ["NAME": "value"]
         config.effectiveConfig = .object([
             "run": .object([
@@ -71,7 +75,7 @@ private final class Bench: Sendable {
     static let helper = repository + "/.build/go/av-diff"
     static var helperBuilt: Bool { FileManager.default.isExecutableFile(atPath: helper) }
 
-    init(policy: PolicyDocument? = nil) async throws {
+    init(policy: PolicyDocument? = nil, direct: Bool = true) async throws {
         fixture = try ServeFixture()
         let root = place.root.resolvingSymlinksInPath()
         project = root.appendingPathComponent("project")
@@ -95,7 +99,7 @@ private final class Bench: Sendable {
         let place = place
         service = ClusterService(
             parts: .init(
-                projects: OneProject(path: project.path), config: OneConfig(), agents: OneAgent(),
+                projects: OneProject(path: project.path), config: OneConfig(direct: direct), agents: OneAgent(),
                 data: data, database: database, forbidden: forbidden,
                 checkpoints: helper.map {
                     FinalCheckpoints(
@@ -326,6 +330,13 @@ private func encode<T: Encodable>(_ value: T) -> Data { try! XPCEnvelope.encode(
                 try await bench.service.start(request) { _ in }
             }
         }
+        // A policy that closes the Direct mount closes the live folder too.
+        let held = try await Bench(direct: false)
+        await #expect(throws: AviaryError.self) {
+            try await held.service.start(held.request(live: true)) { _ in }
+        }
+        #expect(held.place.bodies("create").isEmpty && held.place.bodies("new-line").isEmpty)
+        await held.close()
         #expect(bench.place.bodies("create").isEmpty)
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: bench.data.root.path + "/runs")
