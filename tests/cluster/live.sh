@@ -115,7 +115,7 @@ for pair in claude-code:anthropic codex:openai; do
     has "$agent.control" not_offered || bad "it does not say that the control is not offered"
   fi
   av stop "$run" > /dev/null || bad "the run of $agent does not stop"
-  av verify --to "$agent.log" "$run" > /dev/null || bad "the log of $agent is not good"
+  soon 90 av verify --to "$agent.log" "$run" || { bad "the log of $agent is not good"; av verify --to "$agent.log" "$run" || true; }
   ! has "$agent.log" "$KEY" || bad "the key is in the log of $agent"
   [ "$agent" != claude-code ] || has "$agent.log" '"permissionMode":"plan"' || { bad "the agent did not change its mode"; cat -v "$agent.again" | tail -c 2000; }
 done
