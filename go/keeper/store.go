@@ -63,6 +63,10 @@ type store struct {
 	short  bool   // the output of the program could not be written
 	inputs map[run.InputName][]byte
 	drops  map[string]uint64
+	modes  struct { // of the agent, as its hook said
+		last string
+		told int
+	}
 }
 
 type owed struct {

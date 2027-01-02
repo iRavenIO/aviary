@@ -162,13 +162,13 @@ func TestTheSignInOfAnAgent(t *testing.T) {
 	if u := got[0].Use; !slices.Equal(u.Hosts, []string{"api.openai.com"}) || u.Header != "authorization" || u.Format != "Bearer {secret}" || u.Variable != "OPENAI_API_KEY" || u.Slot != "" {
 		t.Errorf("%+v", u)
 	}
-	if err := a.take(map[string]any{}); err != nil {
+	if err := a.take(map[string]any{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if s, err := a.start("", nil); err != nil || !slices.Contains(s.Argv, `model_provider="aviary"`) {
 		t.Errorf("without the arguments of the sign-in: %q %v", s.Argv, err)
 	}
-	if err := a.take(map[string]any{keyAgentSignIn: "chatgpt-mac"}); err == nil {
+	if err := a.take(map[string]any{keyAgentSignIn: "chatgpt-mac"}, nil); err == nil {
 		t.Error("two ways to sign in were taken")
 	}
 	for name, one := range map[string][2]string{

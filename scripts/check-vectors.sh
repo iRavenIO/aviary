@@ -13,9 +13,9 @@ go=${GO:-/opt/homebrew/bin/go}
 log=.build/logs/vectors-swift.log
 # A new set of vectors is added here, and in the Makefile when `vectors-write` writes it.
 suites=(AviaryCLITests.RecordVectorTests AviaryConfigTests.PolicyVectorTests AviaryRunsTests.AgentStartGoldenTests
-  AviaryRunsTests.RunStartPlanVectorTests
+  AviaryRunsTests.RunStartPlanVectorTests AviaryRunsTests.AgentFilesVectorTests
   AviaryConfigTests.DefaultsVectorTests AviaryGatewayTests.EventVectorTests)
-modules=(record policy defaults events)
+modules=(record policy defaults events agentdef)
 failed=()
 
 check_go() {

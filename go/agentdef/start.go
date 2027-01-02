@@ -120,14 +120,38 @@ func (d *Definition) Start(c Choices) (Start, error) {
 	return Start{Argv: argv, Environment: env}, nil
 }
 
-// HomeForm is what the guest must know of the agent's home, as JSON. It is empty for an agent that needs nothing there.
-func (d *Definition) HomeForm() ([]byte, error) {
-	if len(d.Home) == 0 {
-		return nil, nil
+// guestHooks is what the hooks in the guest must know of the agent.
+type guestHooks struct {
+	BeforeTool   string                       `json:"beforeTool,omitempty"`
+	AfterTool    string                       `json:"afterTool,omitempty"`
+	Tools        DefinitionHooksTools         `json:"tools"`
+	Payload      DefinitionHooksPayload       `json:"payload"`
+	NeverAsks    string                       `json:"neverAsks,omitempty"`
+	CommandRules *DefinitionHooksCommandRules `json:"commandRules,omitempty"`
+}
+
+// Form is what the guest must know of the agent, as JSON: the files of its home, its hooks and its subagents. It is that of
+// the Mac (GuestAgentForm.swift), and `{}` for an agent with nothing to say.
+func (d *Definition) Form() ([]byte, error) {
+	out := struct {
+		Home         []DefinitionHomeItem `json:"home,omitempty"`
+		Hooks        *guestHooks          `json:"hooks,omitempty"`
+		Subagents    string               `json:"subagents,omitempty"`
+		OwnSubagents string               `json:"ownSubagents,omitempty"`
+	}{Home: d.Home}
+	if h := d.Hooks; h != nil {
+		out.Hooks = &guestHooks{BeforeTool: h.Moments.BeforeTool, AfterTool: h.Moments.AfterTool, NeverAsks: h.NeverAsks, CommandRules: h.CommandRules}
+		if h.Tools != nil {
+			out.Hooks.Tools = *h.Tools
+		}
+		if h.Payload != nil {
+			out.Hooks.Payload = *h.Payload
+		}
 	}
-	return json.Marshal(struct {
-		Home []DefinitionHomeItem `json:"home"`
-	}{d.Home})
+	if f := d.Files; f != nil {
+		out.Subagents, out.OwnSubagents = f.Subagents, f.OwnSubagents
+	}
+	return json.Marshal(out)
 }
 
 // SignIn finds a way to sign in by its id.

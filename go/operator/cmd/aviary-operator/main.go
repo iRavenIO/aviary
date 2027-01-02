@@ -58,6 +58,7 @@ func options(args []string) (runs.Config, error) {
 	}
 	flags.Func("cluster-range", "a range of the cluster itself that no run reaches: pods, services, nodes (repeat)", into(&cfg.Ranges))
 	flags.Func("api-server-range", "an address of the API server, which no exception opens (repeat)", into(&cfg.APIServer))
+	flags.StringVar(&cfg.Agents, "agents", "/usr/local/share/aviary/agents", "the folder of the agents' definitions")
 	pullFile := flags.String("pull-login-file", "", "the login of a private registry (.dockerconfigjson), for the pods of the runs; empty: none")
 	if err := flags.Parse(args); err != nil {
 		return cfg, err

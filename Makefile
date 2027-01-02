@@ -216,6 +216,8 @@ AGENT_START_SUITE := '^AviaryRunsTests\.AgentStartGoldenTests/'
 
 # The built-in values (shared/defaults, go/defaults) and the rows of the events (go/events).
 START_PLAN_SUITE := '^AviaryRunsTests\.RunStartPlanVectorTests/'
+# The files of root of an agent (go/agentdef).
+AGENT_FILES_SUITE := '^AviaryRunsTests\.AgentFilesVectorTests/'
 DEFAULTS_VECTOR_SUITE := '^AviaryConfigTests\.DefaultsVectorTests/'
 EVENT_VECTOR_SUITE := '^AviaryGatewayTests\.EventVectorTests/'
 
@@ -227,6 +229,7 @@ vectors-write:
 		--filter $(POLICY_VECTOR_SUITE)theCodeStillWritesTheVectors \
 		--filter $(AGENT_START_SUITE)theCodeStillWritesTheVectors \
 		--filter $(START_PLAN_SUITE)theCodeStillWritesTheVectors \
+		--filter $(AGENT_FILES_SUITE) \
 		--filter $(DEFAULTS_VECTOR_SUITE)the --filter $(EVENT_VECTOR_SUITE)
 	cd go/record && AVIARY_WRITE_VECTORS=1 GOWORK=off $(GO) test -count=1 -run '^TestVectorsOfThisModule$$' .
 	scripts/check-vectors.sh

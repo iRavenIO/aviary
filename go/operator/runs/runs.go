@@ -254,7 +254,11 @@ func (r *Runs) live(ctx context.Context, run *v1alpha1.Run, ns string) (ctrl.Res
 				return ctrl.Result{}, refuse("not_offered", "The ClusterPolicy no longer gives root.")
 			}
 		}
-		if err := r.createOnce(ctx, AgentPod(r.Config, keeper, run.Status, started, nodes)); err != nil {
+		folders, err := foldersOf(r.Config.Agents, run.Spec.Program)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.createOnce(ctx, AgentPod(r.Config, keeper, run.Status, started, nodes, folders...)); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: lookAgain}, nil

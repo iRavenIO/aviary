@@ -29,6 +29,9 @@ RUN --network=none test -n "$VERSION"
 RUN --network=none mkdir -p /out/system /out/keeper
 # The folders of the end images. A COPY with --chmod gives a folder it has to make the mode of the file, and nobody could enter it.
 RUN --network=none mkdir -p /tree/usr/local/bin /tree/usr/local/share/aviary/rules /tree/usr/local/share/aviary/agents /tree/usr/share/licenses/aviary && chmod -R 0755 /tree
+# The hook sets, a folder for each agent that has some.
+COPY apps/Aviary/Resources/hook-sets/ /hook-sets/
+RUN --network=none find /hook-sets -name README.md -delete && chmod -R u=rwX,go=rX /hook-sets
 RUN --network=none cd go/operator && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
     -o /out/system/ ./cmd/aviary-operator ./cmd/aviary-relay ./cmd/aviary-netcheck
 RUN --network=none cd go/core && GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w -buildid= -X main.version=$VERSION" \
@@ -43,6 +46,8 @@ ARG VERSION
 COPY --from=build --chown=0:0 /tree/ /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
+# The operator reads which folders of root the agent of a run needs.
+COPY --chmod=0444 apps/Aviary/Resources/agents/*.json /usr/local/share/aviary/agents/
 COPY --from=build --chown=0:0 --chmod=0755 /out/system/ /usr/local/bin/
 LABEL org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.licenses="Apache-2.0"
@@ -57,6 +62,7 @@ COPY --chmod=0444 LICENSE NOTICE /usr/share/licenses/aviary/
 COPY --chmod=0444 apps/Aviary/Resources/rules/*.json /usr/local/share/aviary/rules/
 # The definitions of the agents, which say how each one starts.
 COPY --chmod=0444 apps/Aviary/Resources/agents/*.json /usr/local/share/aviary/agents/
+COPY --from=build --chown=0:0 /hook-sets/ /usr/local/share/aviary/hook-sets/
 # The country table (NOTICE names its source and licence), for run.network.blockCountries.
 COPY --chmod=0444 apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin /usr/local/share/aviary/geoip.bin
 COPY --from=build --chown=0:0 --chmod=0755 /out/keeper/ /usr/local/bin/
