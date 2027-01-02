@@ -3,7 +3,7 @@ name: Pod tests
 # A run in a throwaway cluster, with the images of this commit. Nothing is pushed.
 on:
   push:
-    branches: [pod-tests]
+    branches: [live-runs]
 
 permissions:
   contents: read
@@ -48,12 +48,25 @@ jobs:
             docker buildx build . -f images/services.Dockerfile --target "$target" --platform linux/amd64 --provenance=false --sbom=false \
               --build-arg "VERSION=$VERSION" --output "type=oci,dest=out/$target,tar=false"
           done
+          (cd gateway && GOWORK=off CGO_ENABLED=0 go build -trimpath -tags aviary_standin -o ../out/injector/av-injector ./cmd/av-injector)
+          skopeo inspect --format '{{.Digest}}' oci:out/keeper > out/digests/keeper
+          docker buildx build . -f tests/cluster/keeper.Dockerfile --platform linux/amd64 --provenance=false --sbom=false \
+            --build-context "oci.invalid/aviary-keeper=oci-layout://$PWD/out/keeper@$(cat out/digests/keeper)" --build-context injector=out/injector \
+            --output type=oci,dest=out/double,tar=false
           wait "$base"
-          for name in base system keeper; do skopeo inspect --format '{{.Digest}}' "oci:out/$name" > "out/digests/$name"; done
+          skopeo inspect --format '{{.Digest}}' oci:out/base > out/digests/base
+          python3 -I images/prepare.py --arch amd64 --layer agents --out out/prep-agents
+          docker buildx build . -f images/agents.Dockerfile --platform linux/amd64 --provenance=false --sbom=false \
+            --build-context prep=out/prep-agents --build-context "oci.invalid/aviary-base=oci-layout://$PWD/out/base@$(cat out/digests/base)" \
+            --build-arg BASE_REF=oci.invalid/aviary-base --build-arg IMAGE_ID=aviary-agents-test \
+            --label "com.iraven.aviary.image.agents=$(cat out/prep-agents/agents.label)" --output type=oci,dest=out/agents,tar=false
+          for name in base agents system keeper double; do skopeo inspect --format '{{.Digest}}' "oci:out/$name" > "out/digests/$name"; done
       - name: Make the cluster and install Aviary
         run: tests/cluster/up.sh out "$RUNNER_TEMP/place"
       - name: Runs in pods
         run: tests/cluster/run.sh "$RUNNER_TEMP/place"
+      - name: Agents in pods
+        run: tests/cluster/agents.sh "$RUNNER_TEMP/place"
       - name: What the cluster says
         if: failure()
         run: |

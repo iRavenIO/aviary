@@ -3,7 +3,7 @@
 #
 #   tests/cluster/up.sh <images> <folder>
 #
-# <images> is what the image workflow leaves in out/: an OCI folder for base, system and keeper, and digests/.
+# <images> has an OCI folder for base, agents, system, keeper and double (keeper.Dockerfile), and digests/.
 # <folder> is new. It gets place.json and the program aviary-run. Needs docker, kind, kubectl, helm, skopeo and Go.
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: up.sh <images> <folder>" >&2; exit 2; }
@@ -26,7 +26,7 @@ for node in $(kind get nodes --name aviary); do
     <<< '[host."http://aviary-images:5000"]'
 done
 at() { echo "aviary-images:5000/aviary-$1@$(cat "$images/digests/$1")"; }
-for name in system keeper base; do
+for name in system keeper base agents double; do
   skopeo copy -q --preserve-digests --dest-tls-verify=false "oci:$images/$name" "docker://127.0.0.1:5001/aviary-$name:test"
 done
 
@@ -51,9 +51,12 @@ clusterPolicy:
   outsideTarget: "1.1.1.1:443"
   levels: [{name: container}]
   secrets: sealed
-  images: [{name: base, reference: "$(at base)", for: [command]}]
+  images:
+    - {name: base, reference: "$(at base)", for: [command]}
+    - {name: agents, reference: "$(at agents)", for: [claude-code, codex]}
 clients: [{kind: ServiceAccount, name: tester, namespace: team}]
 VALUES
+at double > "$to/double.image"
 helm install aviary "$root/chart" --namespace aviary-system --values "$to/values.yaml" --wait --timeout 5m
 kubectl apply -f - <<'RIGHTS'
 kind: Role
