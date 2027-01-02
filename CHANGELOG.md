@@ -2,6 +2,36 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## 0.15.0
+
+After this version has opened your data, an older Aviary cannot open it any more.
+
+### On your Mac
+
+- **One lock in the window.** Deleting a run and going on from an older log ask for a password once, not each time. The
+  lock stays open for the minutes you set (0 asks each time) and closes with the screen, with sleep or with a click.
+- **A key stays out of the machine.** A key you give a run is a placeholder inside it. One SSH key serves the runs, and
+  Aviary asks before a run uses a key for the first time.
+- **Clearer states.** An interrupted run says why it ended, and a queued one that its image is being built.
+- **A subagent in the background** stays in the session panel until it has ended.
+- **Straight lines in the terminal.** Frames and lines stand in the same columns as the text.
+- The gateway reads requests that a program compressed with gzip, zstd or brotli.
+
+### Policies
+
+- `run.maxModelCalls` ends a run at a number of calls to a model.
+- The app asks the server for the rules of your company every 15 minutes.
+- Aviary warns about a limit that can make a value looser.
+- Of three presets that apply together, the strictest holds, also when two of them cannot be compared.
+
+### On a cluster (experimental)
+
+- A person can give a run a key of their own. Only the gateway of that run opens it.
+- The changes of a run are saved every five minutes, so a lost machine costs minutes of work.
+- A run can be told to start only once, or not after a time.
+- A task can end as "paused" when it waits for a person.
+- The countries that a policy closes stay closed there too.
+
 ## 0.14.3
 
 If you use a policy with limits, please update.
