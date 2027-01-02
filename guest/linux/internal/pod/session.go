@@ -92,6 +92,9 @@ type Guest struct {
 	gone error         // the result of stop
 	over chan struct{} // closed when no process of the program is left
 
+	standMu sync.Mutex    // held while processes are made to stand still or to go on
+	goesOn  chan struct{} // closed when they go on; nil while they do; under mu
+
 	halt    context.Context // ends when nothing may start any more
 	haltNow context.CancelFunc
 }
@@ -333,6 +336,8 @@ func (s *session) read() {
 			if p != nil {
 				p.resize(m.Size)
 			}
+		case link.Halt:
+			g.standStill(m.On)
 		case link.Stop:
 			go s.stop(time.Duration(m.GraceSeconds) * time.Second)
 		default:
@@ -501,6 +506,7 @@ func (s *session) run(m link.Start, p *program) {
 		}
 	}
 	if err == nil {
+		g.untilItGoesOn()
 		if proc, err = g.cfg.Machine.Start(g.halt, m); err != nil {
 			opened.reset()
 		}
@@ -571,9 +577,73 @@ func (g *Guest) end(grace time.Duration) error {
 	return g.gone
 }
 
+// standStill stops every process of the run, or lets all go on. One that was made while the others were stopped is found at the
+// next look.
+func (g *Guest) standStill(on bool) {
+	g.standMu.Lock()
+	defer g.standMu.Unlock()
+	g.mu.Lock()
+	stands := g.goesOn != nil
+	if on == stands || on && g.stopping {
+		g.mu.Unlock()
+		return
+	}
+	if !on {
+		close(g.goesOn)
+		g.goesOn = nil
+		g.mu.Unlock()
+		if err := g.cfg.Machine.Halt(false); err != nil {
+			g.cfg.Logf("the processes do not go on: %v", err)
+		}
+		return
+	}
+	until := make(chan struct{})
+	g.goesOn = until
+	g.mu.Unlock()
+	if err := g.cfg.Machine.Halt(true); err != nil {
+		g.cfg.Logf("a process does not stand still: %v", err)
+	}
+	go func() {
+		t := time.NewTicker(standLook)
+		defer t.Stop()
+		for {
+			select {
+			case <-until:
+				return
+			case <-t.C:
+			}
+			g.standMu.Lock()
+			select {
+			case <-until:
+			default:
+				_ = g.cfg.Machine.Halt(true)
+			}
+			g.standMu.Unlock()
+		}
+	}()
+}
+
+// standLook is the time between two looks for processes that do not stand still yet.
+const standLook = time.Second
+
+// untilItGoesOn waits while the run stands still, or until nothing may start any more.
+func (g *Guest) untilItGoesOn() {
+	g.mu.Lock()
+	until := g.goesOn
+	g.mu.Unlock()
+	if until != nil {
+		select {
+		case <-until:
+		case <-g.halt.Done():
+		}
+	}
+}
+
 func (g *Guest) endAll() error {
 	none := func(sig syscall.Signal) bool { return errors.Is(g.cfg.Machine.SignalAll(sig), syscall.ESRCH) }
-	if none(syscall.SIGTERM) {
+	gone := none(syscall.SIGTERM)
+	g.standStill(false) // what stands still takes the signal only when it goes on
+	if gone {
 		return nil
 	}
 	const look = 20 * time.Millisecond

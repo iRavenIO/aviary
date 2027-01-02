@@ -179,6 +179,7 @@ const (
 	kindSignal     kind = 0x03
 	kindResize     kind = 0x04
 	kindStop       kind = 0x05
+	kindHalt       kind = 0x06
 	kindHello      kind = 0x41
 	kindConfigured kind = 0x42
 	kindStarted    kind = 0x43
@@ -329,6 +330,12 @@ type Signal struct {
 // Signals are the names that Signal knows.
 var Signals = []string{"SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGKILL", "SIGUSR1", "SIGUSR2"}
 
+// Halt makes every process of the run stand still, or go on. None ends, and what starts meanwhile waits. The requests about
+// files are answered as before.
+type Halt struct {
+	On bool `json:"on"`
+}
+
 // Resize gives the terminal of a program another size.
 type Resize struct {
 	ID   string `json:"id"`
@@ -375,6 +382,7 @@ func (Started) kind() kind    { return kindStarted }
 func (NotStarted) kind() kind { return kindNotStarted }
 func (Signal) kind() kind     { return kindSignal }
 func (Resize) kind() kind     { return kindResize }
+func (Halt) kind() kind       { return kindHalt }
 func (Exited) kind() kind     { return kindExited }
 func (Stop) kind() kind       { return kindStop }
 func (Stopped) kind() kind    { return kindStopped }
@@ -484,6 +492,7 @@ func (m Signal) check() error {
 	return must(ValidID(m.ID) && slices.Contains(Signals, m.Signal), "signal")
 }
 
+func (Halt) check() error     { return nil }
 func (m Resize) check() error { return must(ValidID(m.ID) && m.Size.valid(), "resize") }
 
 func (m Exited) check() error {
@@ -608,6 +617,8 @@ func decodeMessage(k kind, b []byte) (Message, error) {
 		return strictly[Signal](b)
 	case kindResize:
 		return strictly[Resize](b)
+	case kindHalt:
+		return strictly[Halt](b)
 	case kindExited:
 		return strictly[Exited](b)
 	case kindStop:

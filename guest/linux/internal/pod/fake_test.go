@@ -184,6 +184,15 @@ func (m *fakeMachine) SignalAll(sig syscall.Signal) error {
 	return nil
 }
 
+func (m *fakeMachine) Halt(on bool) error {
+	sig := syscall.SIGCONT
+	if on {
+		sig = syscall.SIGSTOP
+	}
+	_ = m.SignalAll(sig)
+	return nil
+}
+
 // waitedFiles is how many processes for files ended and were waited for.
 func (m *fakeMachine) waitedFiles() int {
 	m.mu.Lock()
