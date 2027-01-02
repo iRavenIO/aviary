@@ -46,7 +46,7 @@ soon 20 test -s provider.pem
 # line <name>: holds the line of a run until it is over, in the background. Its calls go to the stand-in.
 line() {
   HOME=$PWD/home HTTPS_PROXY=http://127.0.0.1:18443 SSL_CERT_FILE=$PWD/provider.pem \
-    ../aviary-run line --place ../place.json --app app "$1.line" >> "$1.said" 2>&1 < /dev/null &
+    ../aviary-run line --place ../place.json "$1.line" >> "$1.said" 2>&1 < /dev/null &
 }
 box() { # the namespace and the name of the pod of a run
   kubectl get runs.aviary.iraven.io -A -o json | jq -r --arg run "$1" '.items[] | select(.status.id == $run) | .status.namespace' | head -1
@@ -116,13 +116,13 @@ asked() { grep -qa "\"host\":\"$(hostOf "$1")\",\"path\":\"[^\"]*\",\"answer\":\
 hostOf() { case $1 in codex) echo chatgpt.com ;; *) echo api.anthropic.com ;; esac; }
 
 say "two agents, each with a line that is cut until the run stands still, and with a sign-in that is renewed in a run"
-for case in "slow SPIKE-SLOW forty-two" "sleep SPIKE-SLEEP SPIKE-DONE"; do # the cluster has room for two runs
+for case in "slow SPIKE-SLOW forty-two" "sleep SPIKE-SLEEP SPIKE-DONE"; do
   read -r name word want <<< "$case"
   for what in "claude-code anthropic claude-code-mac" "codex openai-chatgpt chatgpt-mac"; do
     read -r agent slot choice <<< "$what"
-    one "$agent" "$slot" "$choice" "$word" "$want" > "$agent.$name.txt" 2>&1 || echo "::error::$agent.$name stopped" >> "$agent.$name.txt" &
+    # One after the other: two at once take so much that the cluster itself stops answering.
+    one "$agent" "$slot" "$choice" "$word" "$want" > "$agent.$name.txt" 2>&1 || echo "::error::$agent.$name stopped" >> "$agent.$name.txt"
   done
-  while [ "$(jobs -rp | wc -l)" -gt 1 ]; do sleep 2; done # the provider stays
 done
 cat ./*.slow.txt ./*.sleep.txt
 ! grep -q '^::error::' ./*.slow.txt ./*.sleep.txt || fault=1

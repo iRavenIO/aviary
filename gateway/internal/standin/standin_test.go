@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -159,6 +160,44 @@ func TestHasBrowserTools(t *testing.T) {
 	} {
 		if got := hasBrowserTools([]byte(body)); got != want {
 			t.Errorf("%s: %v", body, got)
+		}
+	}
+}
+
+// The model gateway answers as the provider does, and takes no call without the key, the run and its ceiling.
+func TestTheModelGateway(t *testing.T) {
+	c := client(t)
+	ask := func(path, body string, head map[string]string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, GatewayAddress+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range head {
+			req.Header.Set(name, value)
+		}
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		out, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(out)
+	}
+	whole := map[string]string{"Authorization": "Bearer " + Key, "Odin-Tag-Run": "run_1", "Odin-Run-Ceiling": GatewayCeiling}
+	for _, path := range []string{"/v1/messages", "/v1/responses"} {
+		if status, out := ask(path, `{"input":"SPIKE-TEXT","messages":"SPIKE-TEXT"}`, whole); status != 200 || !strings.Contains(out, Answer) {
+			t.Errorf("%s: %d %s", path, status, out)
+		}
+		if status, out := ask(path, `{"input":"SPIKE-CEILING"}`, whole); status != 429 || !strings.Contains(out, "ceiling_reached") {
+			t.Errorf("%s over the ceiling: %d %s", path, status, out)
+		}
+		for name := range whole {
+			less := maps.Clone(whole)
+			delete(less, name)
+			if status, _ := ask(path, `{"input":"SPIKE-TEXT"}`, less); status != 401 && status != 403 {
+				t.Errorf("%s without %s: %d", path, name, status)
+			}
 		}
 	}
 }

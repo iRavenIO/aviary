@@ -20,6 +20,7 @@ the other libraries. It is the library `AviaryRuns`.
 | `ChosenSSHAgent.swift` | The chosen SSH key, loaded into a short-lived agent for one signature |
 | `RunKeys.swift` | The keys of the person in a run: their rules, variables and Git settings |
 | `RunSignIn.swift`, `RunCredentialRefresh.swift`, `RunHostFile.swift`, `RunHostKeychain.swift`, `RunSignInFile.swift` | Sign-in of the agent |
+| `RunModelGateway.swift` | `run.agent.modelGateway`: the agent signs in at that gateway, its rules lead there, and its provider is closed |
 | `RunBrowser.swift`, `BrowserData.swift`, `RunContainers.swift`, `RunInbox.swift`, `DesktopRun.swift`, `SSHKeyPair.swift`, `SSHSlotConnection.swift` | Browser, containers, files, desktop and SSH |
 | `ContextAnswers.swift`, `ContextReadGate.swift`, `RunSiftSums.swift`, `StandbyClock.swift`, `RunBanner.swift` | Context lists, Sift sums, standby, banner |
 | `SSHAgentWire.swift`, `MacSSHAgent.swift`, `RunSSHAgent.swift`, `SSHSessionProof.swift` | The SSH agent socket of a run: strict message parsing, the client of the Mac's own agent, and the relay that asks the person before each signature. It signs only for a session id that the server of one open stream is proven to have signed. Tests use a fake agent, never the Mac's. The guide names the socket only when the run has the relay. A run gets the socket only when the agent lists a key at the start |

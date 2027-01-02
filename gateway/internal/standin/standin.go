@@ -25,9 +25,16 @@ import (
 	"github.com/iRavenIO/aviary/gateway/internal/netcheck"
 )
 
+// The model gateway at GatewayAddress takes a call only with the key, the id of a run and the ceiling GatewayCeiling.
+const (
+	GatewayHost    = "models.example.com"
+	GatewayAddress = "https://" + GatewayHost + "/huginn"
+	GatewayCeiling = "500"
+)
+
 // Hosts are the names the stand-in has a certificate for. A dial for any
 // other name ends in a failed handshake.
-var Hosts = []string{"api.anthropic.com", "api.openai.com", "chatgpt.com"}
+var Hosts = []string{"api.anthropic.com", "api.openai.com", "chatgpt.com", GatewayHost}
 
 // Server is the stand-in and the upstream side of the injector that uses it:
 // the dial, the resolver and the certificate roots.
