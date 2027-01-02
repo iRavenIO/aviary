@@ -43,11 +43,12 @@ jobs:
           python3 -I images/prepare.py --arch amd64 --layer base --out out/prep-base
           docker buildx build . -f images/base.Dockerfile --platform linux/amd64 --provenance=false --sbom=false \
             --build-context prep=out/prep-base --build-arg "VERSION=$VERSION" --build-arg IMAGE_ID=aviary-base-test \
-            --output type=oci,dest=out/base,tar=false
+            --output type=oci,dest=out/base,tar=false & base=$!
           for target in system keeper; do
             docker buildx build . -f images/services.Dockerfile --target "$target" --platform linux/amd64 --provenance=false --sbom=false \
               --build-arg "VERSION=$VERSION" --output "type=oci,dest=out/$target,tar=false"
           done
+          wait "$base"
           for name in base system keeper; do skopeo inspect --format '{{.Digest}}' "oci:out/$name" > "out/digests/$name"; done
       - name: Make the cluster and install Aviary
         run: tests/cluster/up.sh out "$RUNNER_TEMP/place"
