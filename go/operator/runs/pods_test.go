@@ -187,6 +187,13 @@ func TestAgentPod(t *testing.T) {
 	if keeperPod(Config{}, runNS, "run_x", "keeper-run-x", "keeper-link-x", firstKeeper, false).Spec.Affinity == nil || keeperPod(Config{}, runNS, "run_x", "keeper-run-x", "keeper-link-x", firstKeeper, true).Spec.Affinity != nil {
 		t.Error("a keeper goes where a shared kernel is, or asks for a second node that is not there")
 	}
+	// It goes first to the nodes that the container of a run cannot have, and waits for none of them.
+	near := keeperPod(Config{System: system}, runNS, "run_x", "keeper-run-x", "keeper-link-x", firstKeeper, false).Spec.Affinity.PodAffinity
+	if len(near.RequiredDuringSchedulingIgnoredDuringExecution) != 0 || len(near.PreferredDuringSchedulingIgnoredDuringExecution) != 2 ||
+		asJSON(near.PreferredDuringSchedulingIgnoredDuringExecution[0].PodAffinityTerm) != asJSON(p.Spec.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution[0]) ||
+		asJSON(near.PreferredDuringSchedulingIgnoredDuringExecution[1].PodAffinityTerm) != asJSON(p.Spec.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution[1]) {
+		t.Errorf("%+v", near)
+	}
 	spec.SharedNode = true
 	if AgentPod(Config{System: system}, someKeeper(), run, spec, nil).Spec.Affinity != nil {
 		t.Error("the one node of the cluster is refused although the policy accepts it")
