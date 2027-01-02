@@ -60,7 +60,9 @@ import Testing
         guard let data = try? Data(contentsOf: url),
             let cases = try? JSONDecoder().decode([Case].self, from: data)
         else { return [] }
-        return cases.map { Row(name: $0.name, input: bytes($0.input), expected: bytes($0.expected)) }
+        return cases.map {
+            Row(name: $0.name, input: bytes($0.input), expected: bytes($0.expected))
+        }
     }()
 
     static func bytes(_ hex: String) -> [UInt8] {
