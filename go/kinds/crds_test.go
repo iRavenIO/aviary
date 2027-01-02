@@ -156,6 +156,8 @@ func TestRun(t *testing.T) {
 		"agent, no prompt":        {run("  program: {kind: agent, agent: coder}\n  interaction: none\n  life: task\n"), "needs a prompt"},
 		"agent, session":          {run("  program: {kind: agent, agent: coder}\n  interaction: none\n  life: session\n  inputs: {prompt: {kubernetesSecret: {name: a, key: b}}}\n"), "needs a prompt"},
 		"command with prompt":     {run(command + "  inputs: {prompt: {kubernetesSecret: {name: a, key: b}}}\n"), "takes no prompt"},
+		"paused session":          {run("  program: {kind: command, argv: [sh]}\n  interaction: terminal\n  life: session\n  pausedStatus: 75\n"), "only a task"},
+		"paused with 0":           {run(command + "  pausedStatus: 0\n"), "pausedStatus"},
 		"idle task":               {run(command + "  idleMinutes: 5\n"), "only a session"},
 		"both programs":           {run("  program: {kind: command, argv: [a], agent: coder}\n  interaction: none\n  life: task\n"), "a command has argv"},
 		"path with ..":            {run("  program: {kind: command, argv: [a], cwd: /work/../etc}\n  interaction: none\n  life: task\n"), "no part of a path"},

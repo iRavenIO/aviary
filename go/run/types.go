@@ -80,6 +80,7 @@ type Request struct {
 	Interaction  string            `json:"interaction"`
 	Life         string            `json:"life"`
 	IdleMinutes  int               `json:"idle_minutes,omitempty"`
+	PausedStatus int               `json:"paused_status,omitempty"`
 	Level        string            `json:"level,omitempty"`
 	Image        string            `json:"image,omitempty"`
 	Inputs       *Inputs           `json:"inputs,omitempty"`

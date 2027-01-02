@@ -205,6 +205,7 @@ func TestWrongCommandLines(t *testing.T) {
 		{"create"}, {"create", "--agent", "x"}, {"create", "--agent", "x", "--prompt-file", "/none", "--", "a"}, {"create", "--ref", "main", "--", "a"},
 		{"create", "--set", "a=b", "--", "a"}, {"create", "--label", "a", "--", "a"}, {"create", "--env", "NO_SUCH_VARIABLE_HERE", "--", "a"},
 		{"create", "--files", t.TempDir(), "--", "a"},
+		{"create", "--paused-status", "0", "--", "a"}, {"create", "--paused-status", "256", "--", "a"}, {"create", "--paused-status", "x", "--", "a"},
 		{"create", "--secret", secret + "value=hunter2", "--", "a"}, {"create", "--secret", secret + "hunter2", "--", "a"},
 		{"create", "--secret", secret + "env=NO_SUCH_VARIABLE_HERE", "--", "a"}, {"create", "--secret", secret + "env=HOME,file=/etc/hosts", "--", "a"},
 		{"create", "--secret", secret + "slot=x,choice=y,env=HOME", "--", "a"}, {"create", "--secret", "name=a,env=HOME", "--", "a"},

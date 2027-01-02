@@ -52,7 +52,7 @@ type Run struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// +required
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus) && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
 	Spec RunSpec `json:"spec"`
 	// +optional
 	Status RunStatus `json:"status,omitempty"`
@@ -72,6 +72,7 @@ type RunList struct {
 // +kubebuilder:validation:XValidation:rule="!(self.program.kind == 'agent' && self.interaction == 'none') || (self.life == 'task' && has(self.inputs) && has(self.inputs.prompt))",message="an agent with nobody there needs a prompt and is a task"
 // +kubebuilder:validation:XValidation:rule="self.program.kind != 'command' || !has(self.inputs) || !has(self.inputs.prompt)",message="a command takes no prompt"
 // +kubebuilder:validation:XValidation:rule="self.life == 'session' || !has(self.idleMinutes)",message="only a session has an idle time"
+// +kubebuilder:validation:XValidation:rule="self.life == 'task' || !has(self.pausedStatus)",message="only a task has a status for a pause"
 type RunSpec struct {
 	// CreatedBy is the name of whoever creates the object, as the API server knows it. A client writes its
 	// own name here, and the admission part refuses any other.
@@ -118,6 +119,14 @@ type RunSpec struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=1440
 	IdleMinutes *int32 `json:"idleMinutes,omitempty"`
+
+	// PausedStatus is the exit status with which the program of a task says that it waits for a person. The run then
+	// ends with the reason `paused`. It changes nothing else.
+	//
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=255
+	PausedStatus *int32 `json:"pausedStatus,omitempty"`
 
 	// Level is what the run must have. Without it, `vm`. A level that the cluster lacks refuses the run.
 	//
@@ -421,12 +430,13 @@ func (s RunState) Ended() bool {
 
 // EndReason says why a run ended. The words are those of the run API.
 //
-// +kubebuilder:validation:Enum=exited;stopped;time_limit;model_call_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
+// +kubebuilder:validation:Enum=exited;paused;stopped;time_limit;model_call_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
 type EndReason string
 
 // The reasons of an end.
 const (
 	EndExited      EndReason = "exited"
+	EndPaused      EndReason = "paused"
 	EndStopped     EndReason = "stopped"
 	EndTimeLimit   EndReason = "time_limit"
 	EndModelCalls  EndReason = "model_call_limit"

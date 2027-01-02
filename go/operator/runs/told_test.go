@@ -26,7 +26,7 @@ import (
 
 // fullRun asks for all that the keepers of this version can do.
 func fullRun(r *v1alpha1.Run) {
-	r.Spec.CreatedBy, r.Spec.Title = "system:serviceaccount:ci:build", "A build"
+	r.Spec.CreatedBy, r.Spec.Title, r.Spec.PausedStatus = "system:serviceaccount:ci:build", "A build", new(int32(75))
 	r.Spec.Labels = map[string]v1alpha1.LabelValue{"team": "a"}
 	r.Spec.Program = v1alpha1.Program{Kind: "command", Argv: []v1alpha1.Argument{"make", "-j4"}, CWD: "/workspace/src"}
 	r.Spec.Settings = map[string]apiextensionsv1.JSON{

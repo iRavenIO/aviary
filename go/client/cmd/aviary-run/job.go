@@ -62,6 +62,7 @@ func (o *options) job(args []string) (_ *job, err error) {
 		}
 	}()
 	r := &j.request
+	r.PausedStatus = o.paused
 	r.Title, r.Level, r.Image, r.Interaction, r.Life = o.title, o.level, o.image, "none", "task"
 	in := &client.Inputs{}
 	switch {

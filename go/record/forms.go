@@ -71,7 +71,7 @@ func endAttrs(state, reason string) Value {
 // log has them with a hyphen, as `time-limit`, which is the only one that a Mac writes.
 func IsEndReason(reason string) bool {
 	switch reason {
-	case "exited", "stopped", "time_limit", "model_call_limit", "idle", "keeper_lost", "not_supplied", "not_started", "machine_lost":
+	case "exited", "paused", "stopped", "time_limit", "model_call_limit", "idle", "keeper_lost", "not_supplied", "not_started", "machine_lost":
 		return true
 	}
 	return false

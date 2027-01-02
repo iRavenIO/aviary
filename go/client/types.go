@@ -9,19 +9,21 @@ import (
 
 // Request is the body of createRun, as far as this client offers it.
 type Request struct {
-	Title       string                     `json:"title,omitempty"`
-	Labels      map[string]string          `json:"labels,omitempty"`
-	Program     Program                    `json:"program"`
-	Interaction string                     `json:"interaction"`
-	Life        string                     `json:"life"`
-	IdleMinutes int                        `json:"idle_minutes,omitempty"`
-	Level       string                     `json:"level,omitempty"`
-	Image       string                     `json:"image,omitempty"`
-	Inputs      *Inputs                    `json:"inputs,omitempty"`
-	Secrets     []Secret                   `json:"secrets,omitempty"`
-	Settings    map[string]json.RawMessage `json:"settings,omitempty"`
-	Results     *Results                   `json:"results,omitempty"`
-	Policy      *Policy                    `json:"policy,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Program     Program           `json:"program"`
+	Interaction string            `json:"interaction"`
+	Life        string            `json:"life"`
+	IdleMinutes int               `json:"idle_minutes,omitempty"`
+	// PausedStatus is the exit status of a task that waits for a person. Its end has the reason paused.
+	PausedStatus int                        `json:"paused_status,omitempty"`
+	Level        string                     `json:"level,omitempty"`
+	Image        string                     `json:"image,omitempty"`
+	Inputs       *Inputs                    `json:"inputs,omitempty"`
+	Secrets      []Secret                   `json:"secrets,omitempty"`
+	Settings     map[string]json.RawMessage `json:"settings,omitempty"`
+	Results      *Results                   `json:"results,omitempty"`
+	Policy       *Policy                    `json:"policy,omitempty"`
 }
 
 // Policy is the policy of the client. It can only tighten.

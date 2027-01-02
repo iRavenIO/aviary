@@ -214,6 +214,9 @@ func requestOf(s v1alpha1.RunSpec) (run.Request, []byte, error) {
 	if s.IdleMinutes != nil {
 		r.IdleMinutes = int(*s.IdleMinutes)
 	}
+	if s.PausedStatus != nil {
+		r.PausedStatus = int(*s.PausedStatus)
+	}
 	if len(s.Labels) > 0 {
 		r.Labels = map[string]string{}
 		for k, v := range s.Labels {

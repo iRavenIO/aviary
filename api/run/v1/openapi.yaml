@@ -1462,6 +1462,14 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
+        paused_status:
+          description: >-
+            Only for a `task`. The exit status with which the program says that it waits for a person. Such an end has
+            the reason `paused`. It changes nothing else: the result is collected, and nothing goes on by itself. A
+            new run goes on with the result of this one.
+          type: integer
+          minimum: 1
+          maximum: 255
         level: { $ref: "#/components/schemas/Level" }
         image:
           description: The name of an image the place offers. Without it, the place's own choice for the program.
@@ -1529,6 +1537,12 @@ components:
             properties: { life: { const: task } }
           then:
             properties: { idle_minutes: false }
+        - description: Only a task has a status for a pause.
+          if:
+            required: [life]
+            properties: { life: { const: session } }
+          then:
+            properties: { paused_status: false }
 
     Program:
       oneOf:
@@ -1840,6 +1854,7 @@ components:
         | Reason | State | Meaning |
         |---|---|---|
         | `exited` | `completed` | The program ended by itself, with any status or signal |
+        | `paused` | `completed` | The program ended by itself with the `paused_status` of the request: it waits for a person |
         | `stopped` | `interrupted` | Somebody called `stopRun` |
         | `time_limit` | `interrupted` | `run.maxMinutes` |
         | `model_call_limit` | `interrupted` | `run.maxModelCalls` |
@@ -1849,7 +1864,7 @@ components:
         | `not_started` | `failed` | `failure` says why |
         | `machine_lost` | `failed` | Work since the last collected result is lost |
       type: string
-      enum: [exited, stopped, time_limit, model_call_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
+      enum: [exited, paused, stopped, time_limit, model_call_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
     Run:
       type: object
       required: [id, state, state_since, created_at, created_by, program, interaction, life, level, max_minutes]

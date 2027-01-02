@@ -269,6 +269,14 @@ spec:
                 - task
                 - session
                 type: string
+              pausedStatus:
+                description: |-
+                  PausedStatus is the exit status with which the program of a task says that it waits for a person. The run then
+                  ends with the reason `paused`. It changes nothing else.
+                format: int32
+                maximum: 255
+                minimum: 1
+                type: integer
               policy:
                 description: Policy is the policy of the client, for example of a
                   Mac. It can only tighten.
@@ -503,11 +511,12 @@ spec:
                 || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title)
                 && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes)
                 == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes
-                == oldSelf.idleMinutes) && has(self.level) == has(oldSelf.level) &&
-                (!has(self.level) || self.level == oldSelf.level) && has(self.image)
-                == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image)
-                && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes)
-                || self.resumes == oldSelf.resumes))
+                == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus)
+                && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus)
+                && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level
+                == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image)
+                || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes)
+                && (!has(self.resumes) || self.resumes == oldSelf.resumes))
             - message: an agent with nobody there needs a prompt and is a task
               rule: '!(self.program.kind == ''agent'' && self.interaction == ''none'')
                 || (self.life == ''task'' && has(self.inputs) && has(self.inputs.prompt))'
@@ -515,6 +524,8 @@ spec:
               rule: self.program.kind != 'command' || !has(self.inputs) || !has(self.inputs.prompt)
             - message: only a session has an idle time
               rule: self.life == 'session' || !has(self.idleMinutes)
+            - message: only a task has a status for a pause
+              rule: self.life == 'task' || !has(self.pausedStatus)
           status:
             description: RunStatus is what the operator knows. Only the operator can
               write it.
@@ -596,6 +607,7 @@ spec:
                       of the run API.
                     enum:
                     - exited
+                    - paused
                     - stopped
                     - time_limit
                     - model_call_limit

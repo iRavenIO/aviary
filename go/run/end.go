@@ -17,6 +17,16 @@ var reasons = map[Cause]EndReason{
 	NotSupplied: EndNotSupplied, StartFailed: EndNotStarted, MachineLost: EndMachineLost,
 }
 
+// reason gives the reason of an end. A task that ended by itself with the status that its request names waits for a
+// person. That is the program's own word, so it changes nothing else.
+func (d *Driver) reason(why Cause) EndReason {
+	paused := d.cfg.Request.PausedStatus
+	if why == Exited && paused != 0 && d.exit != nil && d.exit.Signal == "" && d.exit.Status == paused {
+		return EndPaused
+	}
+	return reasons[why]
+}
+
 // endedBy returns the actor of an end: who stopped the run, or Aviary for a rule of its own. A program
 // that ended by itself has none.
 func (d *Driver) endedBy(why Cause) *Actor {
@@ -156,7 +166,7 @@ func (d *Driver) startEnding(why Cause) Cause {
 func (d *Driver) settle(on, why Cause, failure *Failure) {
 	d.move(on, func(r *Run) {
 		r.EndedAt = r.StateSince
-		r.End = &End{Reason: reasons[why]}
+		r.End = &End{Reason: d.reason(why)}
 		if d.exit != nil {
 			status := d.exit.Status
 			r.End.ExitStatus, r.End.Signal = &status, d.exit.Signal
@@ -270,7 +280,10 @@ func (d *Driver) recordExit(ctx context.Context, why Cause, by *Actor) error {
 
 // recordEnd writes the end marker.
 func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
-	reason := reasons[why]
+	reason, text := d.reason(why), endText(why)
+	if reason == EndPaused {
+		text = "Run ended: its program waits for a person"
+	}
 	if to == Failed && why == KeeperLost {
 		reason = EndNotStarted // as in abandon
 	}
@@ -281,7 +294,7 @@ func (d *Driver) recordEnd(ctx context.Context, why Cause, to State) error {
 		attrs["modelCallLimit"] = d.calls
 	}
 	return d.insist(ctx, func(ctx context.Context) error {
-		return d.record(ctx, Record{ID: "end", Kind: "lifecycle", Outcome: "ok", Summary: endText(why), Actor: by, Attrs: attrs})
+		return d.record(ctx, Record{ID: "end", Kind: "lifecycle", Outcome: "ok", Summary: text, Actor: by, Attrs: attrs})
 	})
 }
 
