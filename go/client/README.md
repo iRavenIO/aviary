@@ -14,7 +14,8 @@ output, takes the result and checks the log.
 | `client.go` | The calls, the tries after a break, files that are written |
 | `seal.go` | The check of the core's signature on a run's key, and the sealing of a secret |
 | `watch.go` | The check of the records and seals while they come |
-| `live.go` | The log as it grows, a program with input, list, remove and signal |
+| `live.go` | The log as it grows, a program with input, list, remove and signal; the rules, the questions and the controls of a live run |
+| `screen.go` | The filter for the output of a terminal: what could act on the person's own terminal does not pass |
 | `output.go` | The stream of the program's output, over a WebSocket |
 | `clean.go` | Text of a program, made safe for a terminal |
 | `types.go` | Requests and answers |
@@ -84,5 +85,5 @@ cluster and read no kubeconfig.
   program, `stop`, inputs and secrets: the keeper has those, and this client has no session with a keeper. A run of a
   cluster is written through [`front`](../core/front/README.md), when the place names `api` and `namespace`.
 - Through the Kubernetes API of a real cluster it was tried on one only, with small programs.
-- Not offered: input to a program, further programs in a run, answers to access requests, a list of runs.
+- Not offered: single files, a list of runs.
 - It does not remember the number of a keeper from one call to the next, so it does not see a lower one.

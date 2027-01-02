@@ -104,6 +104,11 @@
             "subagentId": "agent_id", "subagentType": "agent_type"
         }
     },
+    "controls": {
+        "mode": { "key": "shift+tab", "values": ["default", "acceptEdits", "plan", "bypassPermissions"], "withSkip": ["bypassPermissions"] },
+        "model": { "line": "/model {value}" },
+        "effort": { "line": "/effort {value}" }
+    },
     "turnEnd": ["gateway", "hook:Stop"],
     "configFiles": [
         { "path": "/etc/claude-code/managed-settings.json", "template": "claude-code-managed.json", "owner": "root", "mode": "0644" }

@@ -64,6 +64,7 @@ type store struct {
 	inputs map[run.InputName][]byte
 	drops  map[string]uint64
 	modes  struct { // of the agent, as its hook said
+		now  string // also when it is not recorded any more
 		last string
 		told int
 	}
@@ -368,6 +369,13 @@ func (s *store) tellLoss() {
 	defer s.mu.Unlock()
 	lost.Count += s.missed.Count
 	s.missed = lost
+}
+
+// modeNow is the mode that the agent told last, empty as long as it told none.
+func (s *store) modeNow() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.modes.now
 }
 
 // helper writes what a helper reports.

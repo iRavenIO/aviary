@@ -289,6 +289,9 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
     public var configFiles: [ConfigAgentDefinition.ConfigFilesItem]?
     /// What Aviary knows of the agent's context window and its files.
     public var context: ConfigAgentDefinition.Context?
+    /// What a person can change in a live run on a cluster, and what Aviary types into the agent's
+    /// terminal for it. Without a member the agent does not have that control.
+    public var controls: ConfigAgentDefinition.Controls?
     /// The agent's credentials. They are alternatives: a run signs in with one.
     public var credentials: [ConfigAgentDefinition.CredentialsItem]?
     /// The decoder the gateway uses for the agent's model traffic.
@@ -336,6 +339,7 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
         command: String? = nil,
         configFiles: [ConfigAgentDefinition.ConfigFilesItem]? = nil,
         context: ConfigAgentDefinition.Context? = nil,
+        controls: ConfigAgentDefinition.Controls? = nil,
         credentials: [ConfigAgentDefinition.CredentialsItem]? = nil,
         decoder: String? = nil,
         files: ConfigAgentDefinition.Files? = nil,
@@ -360,6 +364,7 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
         self.command = command
         self.configFiles = configFiles
         self.context = context
+        self.controls = controls
         self.credentials = credentials
         self.decoder = decoder
         self.files = files
@@ -505,6 +510,88 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
                 self.autoCompact = autoCompact
                 self.model = model
                 self.tokens = tokens
+            }
+        }
+    }
+
+    /// What a person can change in a live run on a cluster, and what Aviary types into the agent's
+    /// terminal for it. Without a member the agent does not have that control.
+    ///
+    /// Schema: agent-definition-v1.schema.json#/properties/controls.
+    public struct Controls: Codable, Sendable, Equatable, Hashable {
+        /// The effort level.
+        public var effort: ConfigAgentDefinition.Controls.Effort?
+        /// The permission mode.
+        public var mode: ConfigAgentDefinition.Controls.Mode?
+        /// The model.
+        public var model: ConfigAgentDefinition.Controls.Model?
+
+        public init(
+            effort: ConfigAgentDefinition.Controls.Effort? = nil,
+            mode: ConfigAgentDefinition.Controls.Mode? = nil,
+            model: ConfigAgentDefinition.Controls.Model? = nil
+        ) {
+            self.effort = effort
+            self.mode = mode
+            self.model = model
+        }
+
+        /// The effort level.
+        ///
+        /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/effort.
+        public struct Effort: Codable, Sendable, Equatable, Hashable {
+            /// The line that a person would type; {value} is the new value.
+            public var line: String?
+
+            public init(
+                line: String? = nil
+            ) {
+                self.line = line
+            }
+        }
+
+        /// The permission mode.
+        ///
+        /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/mode.
+        public struct Mode: Codable, Sendable, Equatable, Hashable {
+            /// The key that goes to the next mode.
+            public var key: ConfigAgentDefinition.Controls.Mode.Key?
+            /// The modes in the order of the key, in the words of the agent's hook.
+            public var values: [String]?
+            /// The modes that are there only when the agent started with
+            /// launch.skipPermissionsArgs.
+            public var withSkip: [String]?
+
+            public init(
+                key: ConfigAgentDefinition.Controls.Mode.Key? = nil,
+                values: [String]? = nil,
+                withSkip: [String]? = nil
+            ) {
+                self.key = key
+                self.values = values
+                self.withSkip = withSkip
+            }
+
+            /// The key that goes to the next mode.
+            ///
+            /// Schema:
+            /// agent-definition-v1.schema.json#/properties/controls/properties/mode/properties/key.
+            public enum Key: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+                case shiftTab = "shift+tab"
+            }
+        }
+
+        /// The model.
+        ///
+        /// Schema: agent-definition-v1.schema.json#/properties/controls/properties/model.
+        public struct Model: Codable, Sendable, Equatable, Hashable {
+            /// The line that a person would type; {value} is the new value.
+            public var line: String?
+
+            public init(
+                line: String? = nil
+            ) {
+                self.line = line
             }
         }
     }

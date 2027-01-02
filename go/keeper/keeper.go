@@ -96,19 +96,20 @@ type Config struct {
 
 // Keeper drives one run.
 type Keeper struct {
-	cfg     Config
-	driver  *run.Driver
-	link    *link.Link
-	machine *machine
-	walls   *Walls
-	gateway *gateway
-	store   *store
-	sender  *sender
-	calls   *calls
-	policy  settings
-	rules   *rules
-	quiet   context.CancelFunc // ends the sender
-	files   []io.Closer
+	cfg      Config
+	driver   *run.Driver
+	link     *link.Link
+	machine  *machine
+	walls    *Walls
+	gateway  *gateway
+	store    *store
+	sender   *sender
+	calls    *calls
+	policy   settings
+	rules    *rules
+	controls *controls
+	quiet    context.CancelFunc // ends the sender
+	files    []io.Closer
 }
 
 // check refuses what this keeper cannot do yet, before anything is made.
@@ -231,10 +232,11 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if k.link, err = link.Keeper(link.Config{Identity: cfg.Identity, Peer: cfg.Guest, Resume: cfg.Resume}); err != nil {
 		return nil, err
 	}
-	k.rules = newRules(k)
+	k.rules, k.controls = newRules(k), &controls{k: k, agent: program}
 	k.gateway = newGateway(cfg.Connect, cfg.Blocked, k.walls, func(helper string, m pod.Message) {
 		k.store.helper(helper, m)
 		k.rules.saw(helper, m)
+		k.controls.saw(m)
 	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost

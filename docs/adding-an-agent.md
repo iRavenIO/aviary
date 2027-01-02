@@ -55,7 +55,8 @@ for any definition the app ships.
    the shared memory, a subagent, a skill and the MCP servers go; a part that is missing is a file
    the run does not get. `hooks` names the agent's moments and tools in its own words, and its hooks
    file when it has one (`daemon/aviaryd/Images/AgentDefinitionFiles.swift`). `turnEnd` says what
-   ends a turn. `launch.environment` sets variables in every run; the person's own win.
+   ends a turn. `controls` says what a person can change in a live run on a cluster and what is typed for it;
+   it needs `hooks.payload.mode` for the mode. `launch.environment` sets variables in every run; the person's own win.
 10. **Its context block** (`context`, `daemon/aviaryd/Images/AgentDefinitionContext.swift`).
    Each key is optional; the app shows only what the agent offers.
    - `windows`, `sizeArgs`, `sizeRange`, `compactCommand`, `clearCommand`, `mcpArgs`:

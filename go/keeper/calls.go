@@ -77,7 +77,7 @@ func newCalls(k *Keeper) *calls {
 	}
 	c.main = newLive(run.Exec{ID: link.MainExec, Kind: run.KindExec, Argv: argv, Cwd: k.cfg.Request.Program.Cwd, State: "running", OpenedBy: r.CreatedBy}, r.CreatedBy, terminal, terminal)
 	c.main.touch = func() { k.driver.Touch() }
-	c.main.starting = c.launch
+	c.main.starting, c.main.sent = c.launch, k.controls.sent
 	c.server = &http.Server{
 		Handler: c, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
@@ -192,7 +192,6 @@ func missing(what string) error {
 // notYet are the calls that this keeper does not serve, with the reason.
 var notYet = map[string]string{
 	"PUT files": "This keeper moves no single files yet.", "GET files": "This keeper moves no single files yet.",
-	"POST controls": "The program of this run has no controls.",
 }
 
 func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
@@ -250,6 +249,16 @@ func (c *calls) call(w http.ResponseWriter, r *http.Request) (int, any, error) {
 		}
 		now, err := c.k.rules.settings(r.Context(), by, in.Settings)
 		return http.StatusOK, map[string]any{"settings": now}, err
+	case key == "POST controls" && len(rest) == 0:
+		var in run.Control
+		if err := body(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		if err := forPeople(by); err != nil {
+			return 0, nil, err
+		}
+		now, err := c.k.controls.set(r.Context(), by, in)
+		return http.StatusOK, now, err
 	case key == "GET access-requests" && len(rest) == 0:
 		return http.StatusOK, map[string]any{"access_requests": c.k.rules.open()}, nil
 	case key == "POST access-requests" && len(rest) == 2 && rest[1] == "answer":

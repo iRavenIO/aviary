@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -27,6 +28,8 @@ type live struct {
 	touch func() // is told of each output: a session is not idle then
 	// starting is called before the program starts. Only the run's own program has one.
 	starting func(context.Context) error
+	// sent is called after input with a whole line. Only the run's own program has one.
+	sent func()
 
 	gate chan struct{} // held by the one who gives input
 	in   *io.PipeWriter
@@ -36,6 +39,7 @@ type live struct {
 	about    run.Exec
 	out      [3]tail       // by the number of the stream; 0 is not used
 	given    int64         // bytes of input that the program got
+	unsent   bool          // a line of the terminal is half written
 	attached bool          // the owner had a stream
 	dropped  bool          // nobody can find it any more, so nothing of it is kept
 	changed  chan struct{} // closed with each change
@@ -161,9 +165,45 @@ func (l *live) give(ctx context.Context, b []byte, last bool) error {
 	if last {
 		return l.in.Close()
 	}
+	if l.terminal && changesLine(b) { // before the program has it, so that a control sees no moment between
+		end := b[len(b)-1]
+		l.change(func() { l.unsent = end != '\r' && end != '\n' })
+	}
+	if l.sent != nil && bytes.ContainsAny(b, "\r\n") {
+		l.sent()
+	}
 	if _, err := l.in.Write(b); err != nil {
 		return errNoInput
 	}
 	l.change(func() { l.given += int64(len(b)) })
+	return nil
+}
+
+// typed hands the program keys that no person typed. keys is asked when nobody else can type and no line is half written.
+func (l *live) typed(ctx context.Context, keys func() ([][]byte, error)) error {
+	select {
+	case l.gate <- struct{}{}:
+		defer func() { <-l.gate }()
+	case <-ctx.Done():
+		return later("Somebody is typing into the terminal.")
+	}
+	l.mu.Lock()
+	unsent := l.unsent
+	l.mu.Unlock()
+	if unsent {
+		return later("A line in the terminal is half written. Send or delete it first.")
+	}
+	all, err := keys()
+	if err != nil {
+		return err
+	}
+	for i, b := range all {
+		if i > 0 {
+			time.Sleep(keyWait)
+		}
+		if _, err := l.in.Write(b); err != nil {
+			return later("The program takes no keys any more.")
+		}
+	}
 	return nil
 }
