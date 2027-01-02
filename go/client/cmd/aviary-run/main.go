@@ -35,6 +35,7 @@ const usage = `aviary-run starts a run at a place and gets back what came out.
 
   aviary-run create [options] -- <program> [argument]...
   aviary-run create --agent <name> --prompt-file <path> [options]
+  aviary-run create --agent <name> --terminal [options]
   aviary-run status  [--json] <run>
   aviary-run follow  [--json] [--raw] <run>
   aviary-run attach  [--raw] <run>
