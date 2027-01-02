@@ -34,11 +34,13 @@ const (
 var lineLink = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
 type macLine struct {
-	asked   *run.LineRequest // nil: the run has no line
-	keys    chan pod.LineKey
-	up      atomic.Bool
-	every   time.Duration
-	signing *signing
+	asked *run.LineRequest // nil: the run has no line
+	keys  chan pod.LineKey
+	up    atomic.Bool
+	every time.Duration
+	// How long the line may be broken before the program stands still, and the time between two looks.
+	patience, look time.Duration
+	signing        *signing
 
 	mu     sync.Mutex
 	conns  int
@@ -46,7 +48,7 @@ type macLine struct {
 }
 
 func newMacLine(asked *run.LineRequest) *macLine {
-	return &macLine{asked: asked, keys: make(chan pod.LineKey), every: lineRecordEvery, signing: newSigning()}
+	return &macLine{asked: asked, keys: make(chan pod.LineKey), every: lineRecordEvery, patience: standbyAfter, look: standbyLook, signing: newSigning()}
 }
 
 // lineKey gives the public key of av-line. It is made at the first call.

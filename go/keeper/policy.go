@@ -108,7 +108,11 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 	if err != nil {
 		return run.Terms{}, askRules{}, err
 	}
-	base, err := tree(map[string]any{keyMinutes: min(defaultMinutes, s.most), keyMode: pod.ModeAllowlist})
+	minutes := min(defaultMinutes, s.most)
+	if r.Line != nil {
+		minutes = s.most // it can wait for a Mac that sleeps, and its time runs on meanwhile
+	}
+	base, err := tree(map[string]any{keyMinutes: minutes, keyMode: pod.ModeAllowlist})
 	if err != nil {
 		return run.Terms{}, askRules{}, err
 	}

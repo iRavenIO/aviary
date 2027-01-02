@@ -46,6 +46,7 @@ type guest struct {
 	config  link.Configure
 	start   *link.Start
 	stops   int
+	halts   []bool
 	signals int
 	over    bool
 }
@@ -102,6 +103,10 @@ func (g *guest) serve(ctx context.Context) {
 			g.onStart(g, v)
 		case link.Resize:
 			g.resized <- v.Size
+		case link.Halt:
+			g.mu.Lock()
+			g.halts = append(g.halts, v.On)
+			g.mu.Unlock()
 		case link.Signal:
 			g.mu.Lock()
 			g.signals++

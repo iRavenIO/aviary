@@ -713,6 +713,10 @@ are known `listener` (the address that was reached) and `visitor` (who came). It
 | `allowed` | `channels`: an array of `sign`, `model`, `files` | At the start: what the run may ask the Mac of its person for. Actor: who made the run |
 | `up`, `down` | | The line stands, or is broken. No actor. At most one record in 5 seconds, so a shorter break is not in the log |
 
+A run that needs its Mac for all that it does (`model`, `files`) stands still when the line was broken for 30 seconds. Its
+records have `note` = `standby`, the kind `system` and no actor. `step` = `begun` has `since`, when the line broke, and says that
+every process of the program was stopped and none was ended. `step` = `over` says that they go on.
+
 Each question for a signature is a `note` = `access-request` with `kind` = `ssh`, as in 7.3, with the steps `raised`, `answered`,
 `expired` and `dropped` (the program that asked is gone). `target` is `user@host` or `a commit or a tag`. It has `fingerprint`, the
 key of the person, and for a connection `hostKey`, the key that the server proved. Each signature is one `answered` with `once` or

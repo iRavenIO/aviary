@@ -930,7 +930,7 @@
     },
     "LineRequest": {
      "additionalProperties": false,
-     "description": "The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine` ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.",
+     "description": "The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine` ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for. Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole (`standby`). Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.",
      "properties": {
       "channels": {
        "items": {
@@ -1487,6 +1487,20 @@
       {
        "else": {
         "properties": {
+         "standby": false
+        }
+       },
+       "if": {
+        "properties": {
+         "state": {
+          "const": "running"
+         }
+        }
+       }
+      },
+      {
+       "else": {
+        "properties": {
          "cut_off": false
         }
        },
@@ -1680,6 +1694,26 @@
       },
       "resumes": {
        "$ref": "#/components/schemas/RunId"
+      },
+      "standby": {
+       "additionalProperties": false,
+       "description": "The program stands still, and no part of it has ended. Only in `running`, and only for a run with `line`: it needs its Mac for all that it does, and the line has been broken for 30 seconds. It goes on by itself when the line stands. The time limit runs on, and the time of a question does not.",
+       "properties": {
+        "reason": {
+         "enum": [
+          "line"
+         ],
+         "type": "string"
+        },
+        "since": {
+         "$ref": "#/components/schemas/Time"
+        }
+       },
+       "required": [
+        "reason",
+        "since"
+       ],
+       "type": "object"
       },
       "started_at": {
        "$ref": "#/components/schemas/Time"
@@ -4640,5 +4674,5 @@
    }
   }
  },
- "source_sha384": "b89c75bac0eda6758e802ed4e8c5b2bbeddac11705271514ebb7306cddc54af6bb9122cbad16e1e5f01538b0fbd2bbc9"
+ "source_sha384": "c8c3565984898fc9fbe8d7851aece3de39b3fd49db2995a3398bee9f6959eeb33ed578df59c23a2f9dd3d50f4058aa24"
 }

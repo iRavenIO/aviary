@@ -219,6 +219,20 @@ func (d *Driver) Hold() (release func()) {
 	})
 }
 
+// Standby says that the program stands still, or with nil that it goes on. It says whether that could be: only a run that is running
+// stands still. The session is not idle meanwhile.
+func (d *Driver) Standby(s *Standby) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s != nil && d.run.State != Running || (s == nil) == (d.run.Standby == nil) {
+		return false
+	}
+	d.run.Standby = s
+	d.lastUse = d.cfg.Clock.Now()
+	d.changedLocked()
+	return true
+}
+
 // Touch says that a program wrote something, so the session is not idle now.
 func (d *Driver) Touch() {
 	d.mu.Lock()
@@ -252,7 +266,7 @@ func (d *Driver) moveLocked(on Cause, also func(*Run)) {
 		panic(fmt.Sprintf("run: no move from %s on %s", d.run.State, on))
 	}
 	d.run.State, d.run.StateSince = to, timeOf(d.cfg.Clock.Now())
-	d.run.WaitingFor, d.run.CutOff = nil, nil
+	d.run.WaitingFor, d.run.CutOff, d.run.Standby = nil, nil, nil
 	if also != nil {
 		also(&d.run)
 	}
@@ -805,7 +819,7 @@ func (d *Driver) deadlinesLocked(now time.Time) (limit, idle time.Time) {
 	if d.run.MaxMinutes != nil {
 		limit = d.run.StartedAt.Add(time.Duration(*d.run.MaxMinutes) * time.Minute)
 	}
-	if d.cfg.Request.Life == LifeSession && d.run.IdleMinutes > 0 && d.holds == 0 {
+	if d.cfg.Request.Life == LifeSession && d.run.IdleMinutes > 0 && d.holds == 0 && d.run.Standby == nil {
 		idle = d.lastUse.Add(time.Duration(d.run.IdleMinutes) * time.Minute)
 	}
 	return limit, idle

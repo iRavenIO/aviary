@@ -21,6 +21,7 @@ other:
 | `sign.go` | A question of a program for a signature with the SSH key of the person: on the line, and in the log |
 | `signinfile.go` | The file with a placeholder for an agent that reads its sign-in from a file |
 | `line.go` | The line to the Mac of the person: the key of `av-line`, its connections, and the records about it |
+| `standby.go` | What happens while the line is broken: after 30 seconds the program of a run that needs its Mac stands still, and the time of every question waits |
 | `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |
