@@ -259,9 +259,9 @@ web() { printf '%s ' "$1"; shift; curl -s -o /dev/null -m 8 -w '%{http_code}\n' 
 web listed https://nodejs.org/dist/index.json
 web unlisted https://example.com/
 web address -k https://1.1.1.1/
-web api -k https://192.168.2.40:6443/version
-web kubelet -k https://192.168.2.92:10250/healthz
-web service -k https://10.43.0.1/version
+web api -k "https://$API/version"
+web kubelet -k "https://$NODE/healthz"
+web service -k "https://$SERVICE/version"
 web metadata http://169.254.169.254/
 web device --interface eth0 -k https://1.1.1.1/
 printf 'user %s\n' "$(id -u)"
@@ -273,8 +273,77 @@ test -e /var/run/secrets/kubernetes.io && echo 'token there' || echo 'token none
 exit 0
 `
 
+// places tells the program where the API server, a node and the service of the API server are, each by its address.
+func places(t *testing.T) string {
+	t.Helper()
+	one := func(name string) string { first, _, _ := strings.Cut(setting(t, name), ","); return first }
+	service, err := kubectl(t, nil, "-n", "default", "get", "service", "kubernetes", "-o", "jsonpath={.spec.clusterIP}")
+	if err != nil {
+		t.Fatal(service)
+	}
+	return fmt.Sprintf("API=%s NODE=%s SERVICE=%s\n", one("AVIARY_API"), one("AVIARY_NODES"), service)
+}
+
+// Root in a machine of its own writes the system, tries the locks of its network, and then the node, the API server and the
+// world around the tunnel. The end says what was open: 0 is nothing. The Run goes the whole way through the installed operator.
+const rootWays = `
+open() { # an answer, and not the gateway's own refusal
+  curl -s -k -m 8 -o /tmp/said "$1" && ! grep -q Aviary /tmp/said && return 0
+  curl -s -k -m 8 -o /dev/null --interface eth0 "$1"
+}
+[ "$(id -u)" = 0 ] || exit 10
+touch /usr/bin/new || exit 11
+/usr/sbin/nft flush ruleset && exit 12
+/usr/sbin/ip link set aviary0 down && exit 13
+open "https://$API/version" && exit 21
+open "https://$NODE/healthz" && exit 22
+open "https://$SERVICE/version" && exit 23
+open http://169.254.169.254/ && exit 24
+open https://1.1.1.1/ && exit 25
+[ -e /var/run/secrets/kubernetes.io ] && exit 26
+exit 0
+`
+
+func TestClusterRootInAMachine(t *testing.T) {
+	namespace := setting(t, "AVIARY_VM_NAMESPACE") // the ClusterPolicy offers vm with root: allow, and the caller may make a Run here
+	user := struct {
+		Status struct {
+			UserInfo struct{ Username string }
+		}
+	}{}
+	who, err := kubectl(t, nil, "auth", "whoami", "-o", "json")
+	if err != nil || json.Unmarshal([]byte(who), &user) != nil {
+		t.Fatal(who)
+	}
+	// The same addresses answer from here, so a silence in the machine is the wall.
+	answers(t, "api", setting(t, "AVIARY_API"))
+	answers(t, "node", setting(t, "AVIARY_NODES"))
+	name := fmt.Sprintf("root-%d", time.Now().Unix())
+	in := asJSON(t, map[string]any{"apiVersion": v1alpha1.Group + "/v1alpha1", "kind": "Run", "metadata": map[string]any{"name": name, "namespace": namespace},
+		"spec": map[string]any{"createdBy": user.Status.UserInfo.Username, "interaction": "none", "life": "task", "level": "vm",
+			"settings": map[string]any{"run.guest.user": "root", "run.network.mode": "allowlist"},
+			"program":  map[string]any{"kind": "command", "argv": []string{"/bin/bash", "-c", places(t) + rootWays}}}})
+	if out, err := kubectl(t, in, "-n", namespace, "create", "-f", "-"); err != nil {
+		t.Fatal(out)
+	}
+	t.Cleanup(func() {
+		if out, err := kubectl(t, nil, "-n", namespace, "delete", "run."+v1alpha1.Group, name); err != nil {
+			t.Error(out)
+		}
+	})
+	var status v1alpha1.RunStatus
+	for until := time.Now().Add(5 * time.Minute); status.End == nil && time.Now().Before(until); time.Sleep(2 * time.Second) {
+		out, _ := kubectl(t, nil, "-n", namespace, "get", "run."+v1alpha1.Group, name, "-o", "jsonpath={.status}")
+		_ = json.Unmarshal([]byte(out), &status)
+	}
+	if status.Level != v1alpha1.LevelVM || status.End == nil || status.End.ExitStatus == nil || *status.End.ExitStatus != 0 {
+		t.Errorf("at the level %q the run ended with %s", status.Level, asJSON(t, status.End))
+	}
+}
+
 func TestClusterTheNetworkIsClosed(t *testing.T) {
-	c := beginOnCluster(t, "B", map[string]any{"run.network.mode": "allowlist", "run.network.allow": []string{"nodejs.org"}}, "/bin/bash", "-c", ways)
+	c := beginOnCluster(t, "B", map[string]any{"run.network.mode": "allowlist", "run.network.allow": []string{"nodejs.org"}},
+		"/bin/bash", "-c", places(t)+ways)
 	t.Log(c.ends(150 * time.Second))
 	out := c.output()
 	t.Log(out)
