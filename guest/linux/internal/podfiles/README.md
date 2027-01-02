@@ -13,7 +13,6 @@ result as changed files or as a patch. The messages are those of section 9 of th
 | `open_linux.go`, `open_other.go` | The flag for a folder that can be entered and not read |
 | `put.go` | Takes files into a folder beside their place, and moves them there when all have come |
 | `clone.go` | The Git clone, and all that is switched off for it |
-| `exclude.go` | The files a clone names since they often hold secrets: the rules of the Mac's copy |
 | `base.go` | `Base`: the copy at the start of a run, and the comparison with the tree at the end |
 | `podfiles_test.go`, `clone_test.go` | The tests. Those of the clone and the patch use the `git` of the system |
 
@@ -29,7 +28,7 @@ cd guest/linux && go doc ./internal/podfiles
 
 ## Depends on / used by
 
-- Uses [`go/files/patch`](../../../../go/files/patch/README.md) for the patch, [`go/link`](../../../../go/link/README.md), `golang.org/x/sys/unix`, and `/usr/bin/git` for a clone.
+- Uses [`go/files/exclude`](../../../../go/files/exclude/README.md) for the files that a clone names, [`go/files/patch`](../../../../go/files/patch/README.md) for the patch, [`go/link`](../../../../go/link/README.md), `golang.org/x/sys/unix`, and `/usr/bin/git` for a clone.
 - Used by [`pod`](../pod/README.md) and [`cmd/aviary-guest`](../../cmd/aviary-guest/README.md).
 
 ## Rules here

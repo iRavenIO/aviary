@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -288,20 +287,6 @@ func TestACloneNamesTheExcludedFiles(t *testing.T) {
 	done, notes, code = s.clone(link.Clone{Path: dir + "/many", Depth: 1})
 	if code != "" || len(notes) != 0 || !done.NoList || done.Excluded <= mostExcluded {
 		t.Errorf("%+v, %d notes, %q", done, len(notes), code)
-	}
-}
-
-func TestATokenFileThatCannotBeReadCounts(t *testing.T) {
-	x, err := newExcludes(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if x.reason("a/.npmrc", func() (io.ReadCloser, error) { return nil, os.ErrPermission }) == "" {
-		t.Error("it does not count")
-	}
-	big := strings.NewReader(strings.Repeat("a", 1<<20+1))
-	if x.reason(".pypirc", func() (io.ReadCloser, error) { return io.NopCloser(big), nil }) == "" {
-		t.Error("a large one does not count")
 	}
 }
 

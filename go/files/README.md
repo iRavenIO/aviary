@@ -8,6 +8,8 @@ The Go module is for programs of this repository and of others.
 | Path | Content |
 |---|---|
 | [`archive/`](archive/README.md) | Unpacks a tar safely, with and without gzip, and packs one |
+| [`exclude/`](exclude/README.md) | Which files of a project a run never gets |
+| [`live/`](live/README.md) | The live copy of a project folder between a Mac and a run |
 | [`patch/`](patch/README.md) | Writes what differs between two trees in the form that `git apply` takes, without running Git |
 
 ## How to use it

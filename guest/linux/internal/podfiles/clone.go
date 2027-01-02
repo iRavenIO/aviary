@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iRavenIO/aviary/go/files/exclude"
 	"github.com/iRavenIO/aviary/go/link"
 	"golang.org/x/sys/unix"
 )
@@ -91,9 +92,9 @@ func (c *capped) Write(p []byte) (int, error) {
 // it made and nothing else: the folder was empty, and nothing but a clone writes there at this time. more is for
 // the test, whose server has a certificate of its own.
 func clone(ctx context.Context, m link.Clone, out io.Writer, more []string) error {
-	x, err := newExcludes(m.Exclude)
+	x, err := exclude.New(m.Exclude)
 	if err != nil {
-		return err
+		return fail(link.FailedRefused, "an exclude pattern that cannot be read")
 	}
 	there := existing(m.Path)
 	root, err := openFolder(m.Path, true)
@@ -161,7 +162,7 @@ func (d folder) empty() {
 	}
 }
 
-func cloneHere(ctx context.Context, m link.Clone, root folder, x excludes, out io.Writer, more []string) error {
+func cloneHere(ctx context.Context, m link.Clone, root folder, x exclude.List, out io.Writer, more []string) error {
 	ctx, cancel := context.WithTimeout(ctx, cloneTime)
 	defer cancel()
 	// Git works in no folder of another user unless it is named, and the volume of a pod belongs to root. It is
@@ -210,7 +211,7 @@ func cloneHere(ctx context.Context, m link.Clone, root folder, x excludes, out i
 	return tellExcluded(ctx, root, x, commit, out, more)
 }
 
-func tellExcluded(ctx context.Context, root folder, x excludes, commit string, out io.Writer, more []string) error {
+func tellExcluded(ctx context.Context, root folder, x exclude.List, commit string, out io.Writer, more []string) error {
 	names, err := git(ctx, more, "ls-files", "-z")
 	if err != nil {
 		return err
@@ -221,7 +222,7 @@ func tellExcluded(ctx context.Context, root folder, x excludes, commit string, o
 		if name == "" {
 			continue
 		}
-		why := x.reason(name, func() (io.ReadCloser, error) { return root.openFile(name) })
+		why := x.Reason(name, func() (io.ReadCloser, error) { return root.openFile(name) })
 		if why == "" {
 			continue
 		}
