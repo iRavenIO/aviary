@@ -931,7 +931,7 @@
     },
     "LineRequest": {
      "additionalProperties": false,
-     "description": "The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine` ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for. Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole (`standby`). Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.",
+     "description": "The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine` ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for. Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole (`standby`). With `files` the folder of the run is a live copy of one of the caller ([ADR 0026](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0026-a-live-copy-of-the-project-folder.md)): the setting `run.filesystem.mode` is `direct` then, and the request names no files, no clone and no `resumes`. Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.",
      "properties": {
       "channels": {
        "items": {
@@ -4686,5 +4686,5 @@
    }
   }
  },
- "source_sha384": "524f086dbb237c2187b7fa1d3a389d152025dbcec74aef71ecd0219f6ad6011c335304eb0a24ef946c45faeb45edeeda"
+ "source_sha384": "cd28222f1d90c2ad90a13e33f5e439c51394712d9d3ce5eeabb2d6cc7a0a8633d8ec971f19f51ef38a3ceaa30fbf1911"
 }

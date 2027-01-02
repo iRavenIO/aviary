@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -101,6 +102,9 @@ type LineRequest struct {
 	Channels []string `json:"channels"`
 	SSHKey   string   `json:"ssh_key,omitempty"`
 }
+
+// copies says whether the folder of the run is a live copy of one of the person.
+func (r Request) copies() bool { return r.Line != nil && slices.Contains(r.Line.Channels, "files") }
 
 // Program is what a run starts: a command with Argv and Cwd, or an agent.
 type Program struct {

@@ -23,6 +23,7 @@ other:
 | `signinfile.go` | The file with a placeholder for an agent that reads its sign-in from a file |
 | `line.go` | The line to the Mac of the person: the key of `av-line`, its connections, and the records about it |
 | `standby.go` | What happens while the line is broken: after 30 seconds the program of a run that needs its Mac stands still, and the time of every question waits |
+| `livefolder.go` | The live copy of a folder on the Mac: before the program, beside it, and after its end |
 | `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |

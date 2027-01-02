@@ -2127,7 +2127,9 @@ components:
         ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the
         public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.
         Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole
-        (`standby`). Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.
+        (`standby`). With `files` the folder of the run is a live copy of one of the caller
+        ([ADR 0026](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0026-a-live-copy-of-the-project-folder.md)):
+        the setting `run.filesystem.mode` is `direct` then, and the request names no files, no clone and no `resumes`. Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.
       type: object
       required: [pin, channels]
       additionalProperties: false

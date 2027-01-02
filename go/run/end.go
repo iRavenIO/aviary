@@ -98,6 +98,9 @@ func (d *Driver) end(ctx context.Context, why Cause) (Run, error) {
 				grace = 0 // what the program left behind must not change the files that are collected
 			}
 			problems = append(problems, d.endProgram(ctx, grace))
+			if d.cfg.Copy != nil && !lost() {
+				problems = append(problems, d.finish(ctx, d.cfg.Limits.Collect, func(ctx context.Context) error { return d.cfg.Copy(ctx, true) }))
+			}
 		}
 	}
 	problems = append(problems, d.closeGateway(ctx))
@@ -337,7 +340,7 @@ func Wanted(r Request) ResultRequest {
 	if r.Results != nil && r.Results.Changes != nil {
 		*want.Changes = *r.Results.Changes
 	} else {
-		*want.Changes = r.Inputs != nil && r.Inputs.Files != nil || r.Resumes != ""
+		*want.Changes = r.Inputs != nil && r.Inputs.Files != nil || r.Resumes != "" || r.copies()
 	}
 	return want
 }

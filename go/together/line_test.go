@@ -64,7 +64,7 @@ var buildLine = sync.OnceValues(func() (string, error) {
 // key, another request and another person do not.
 func TestTheMacLineOfARun(t *testing.T) {
 	t.Parallel()
-	own, asked, err := aviary.NewLine(line.Sign, line.Files)
+	own, asked, err := aviary.NewLine(line.Sign, line.Model)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestTheMacLineOfARun(t *testing.T) {
 	eventually(t, "a run that is running", func() bool { return look().State == run.Running })
 
 	nothing := func(context.Context, *line.Request) error { return nil }
-	answers := aviary.LineAnswers{line.Sign: nothing, line.Files: nothing}
+	answers := aviary.LineAnswers{line.Sign: nothing, line.Model: nothing}
 	person := must[*aviary.Client](t)(must[aviary.Place](t)(aviary.ReadPlace(p.core.place("alice"))).Open())
 	try := func(r aviary.Run, key tls.Certificate, wait time.Duration) (stood bool, err error) {
 		ctx, stop := context.WithTimeout(context.Background(), wait)

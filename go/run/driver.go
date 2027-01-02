@@ -37,6 +37,9 @@ type Config struct {
 	// Restore puts the saved state that the request names into the machine, before the other inputs. Nil: the driver refuses
 	// such a request.
 	Restore func(ctx context.Context) error
+	// Copy keeps the folder of the run the same as one of the person. It is called before the first program, which waits for
+	// the files, and with last once its end is known, before the gateway closes. Nil is no such folder.
+	Copy func(ctx context.Context, last bool) error
 	// Keep saves the state of a run whose program was started, after its result. why is what the run ends for; the machine
 	// is gone when it is MachineLost. Nil keeps none. What it gives back is a fault of the log alone.
 	Keep func(ctx context.Context, why Cause) error
@@ -107,6 +110,8 @@ func drivable(r Request, given, agents, restores bool) error {
 		return notOffered("resumes", "This driver does not go on from a saved state.")
 	case r.Resumes != "" && r.Inputs != nil && r.Inputs.Files != nil:
 		return notOffered("inputs.files", "A run that goes on takes its files from the saved state.")
+	case r.copies() && (r.Resumes != "" || r.Inputs != nil && r.Inputs.Files != nil):
+		return notOffered("line.channels", "A run with a live copy of a folder takes its files from there alone.")
 	case !given && slices.ContainsFunc(r.Secrets, func(s SecretRequest) bool { return s.Source != nil }):
 		return notOffered("secrets", "This driver takes no Kubernetes Secret. Send the value sealed.")
 	case r.Inputs != nil && r.Inputs.Environment != nil && r.Inputs.Environment.KubernetesSecret != nil:
@@ -493,6 +498,9 @@ func (d *Driver) begin(ctx context.Context) (Cause, *Failure) {
 		steps = append(steps, step{inputs, nil, files, func(ctx context.Context) error { return d.giveInput(ctx, p.name) }})
 	}
 	steps = append(steps, step{inputs, nil, each, d.cfg.Store.DropInputs})
+	if d.cfg.Copy != nil {
+		steps = append(steps, step{"The folder on the Mac did not come.", nil, files, func(ctx context.Context) error { return d.cfg.Copy(ctx, false) }})
+	}
 	if *Wanted(r).Changes {
 		steps = append(steps, step{"The files could not be kept for a comparison.", nil, files, d.cfg.Guest.Base})
 	}

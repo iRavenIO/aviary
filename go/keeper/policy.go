@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/iRavenIO/aviary/gateway/pod"
+	"github.com/iRavenIO/aviary/go/line"
 	"github.com/iRavenIO/aviary/go/policy"
 	"github.com/iRavenIO/aviary/go/run"
 )
@@ -58,6 +59,7 @@ var asIs = map[string]any{
 	"run.changes.protectedDefaults":         true, // nothing is put into a folder of a person here
 	"run.changes.review":                    "run-end",
 	"run.env":                               map[string]any{},
+	"run.filesystem.direct.snapshot":        true, // the Mac keeps what was there, see livefolder.go
 	"run.filesystem.mode":                   "isolated",
 	"run.guest.user":                        "agent",
 	"run.network.allowPrivate":              []any{},
@@ -136,7 +138,7 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 	if len(bad) > 0 {
 		return run.Terms{}, askRules{}, forbidden(p, bad[0].Path.String(), "The policy gives a value that no run can start with.")
 	}
-	c := carrier{root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, natural: s.agent.natural(), asked: r.Settings, out: map[string]any{}, raw: map[string]policy.Value{}}
+	c := carrier{copies: r.Line != nil && slices.Contains(r.Line.Channels, string(line.Files)), root: s.root, command: r.Program.Kind == run.KindCommand, most: s.most, there: map[string]bool{}, natural: s.agent.natural(), asked: r.Settings, out: map[string]any{}, raw: map[string]policy.Value{}}
 	if err := c.walk(folded.Tree, nil); err != nil {
 		return run.Terms{}, askRules{}, err
 	}
@@ -389,6 +391,7 @@ func keysOf(m map[string]bool) func(func(string) bool) {
 
 // carrier looks at the settings that came out of a fold: each is carried out, or holds as it is, or the run is refused.
 type carrier struct {
+	copies  bool // the folder of the run is a live copy of one on the Mac
 	root    bool // see settings.root
 	command bool
 	most    int
@@ -399,6 +402,16 @@ type carrier struct {
 	raw     map[string]policy.Value // the keys about questions
 	minutes int
 	calls   int
+}
+
+// only is the one value that a key has here, see asIs. A live copy is what direct means for a run on a cluster, so a policy
+// that forbids the one forbids the other.
+func (c *carrier) only(name string) (v any, known bool) {
+	if name == "run.filesystem.mode" && c.copies {
+		return "direct", true
+	}
+	v, known = asIs[name]
+	return v, known
 }
 
 func (c *carrier) walk(v policy.Value, names []string) error {
@@ -538,7 +551,7 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 			return notHere(name, fmt.Sprintf("a heartbeat comes every %d seconds here", beatSeconds))
 		}
 	default:
-		is, known := asIs[name]
+		is, known := c.only(name)
 		if !known {
 			return notHere(name, "this place does not carry out the key")
 		}
@@ -563,7 +576,7 @@ func (c *carrier) limits(p *policy.Policy) error {
 			c.out[name] = json.Number(strconv.Itoa(c.calls))
 			continue
 		}
-		v, known := asIs[name]
+		v, known := c.only(name)
 		if own, is := c.natural[name]; is {
 			v, known = own, true
 		}

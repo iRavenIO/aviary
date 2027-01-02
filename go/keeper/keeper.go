@@ -307,12 +307,16 @@ func New(cfg Config) (_ *Keeper, err error) {
 			restoreState = states.restore
 		}
 	}
+	var copyFolder func(context.Context, bool) error
+	if k.gateway.line.copies() {
+		copyFolder = (&liveFolder{k: k}).copy
+	}
 	k.policy = settings{
 		most: cfg.MostMinutes, cluster: cfg.ClusterPolicy, root: giveRoot != nil, agent: program, countries: cfg.Countries,
 		level: sharedNodeRule(cfg.Run.Level, cfg.SharedNode, cfg.OwnNode, k.walls.machineNode), began: k.rules.began,
 	}
 	k.driver, err = run.New(run.Config{
-		Keep: keepState, Restore: restoreState,
+		Keep: keepState, Restore: restoreState, Copy: copyFolder,
 		GiveRoot: giveRoot,
 		Agents:   program != nil,
 		Given:    true, // av-injector reads the values of secrets of the cluster itself

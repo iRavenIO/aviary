@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	lineAsked  = strings.TrimSuffix(request, "}") + `,"line":{"pin":"sha384:` + strings.Repeat("ab", 48) + `","channels":["sign","files"]}}`
+	lineAsked  = strings.TrimSuffix(request, "}") + `,"line":{"pin":"sha384:` + strings.Repeat("ab", 48) + `","channels":["sign","model"]}}`
 	linePublic = base64.StdEncoding.EncodeToString(append(make([]byte, 95), 1))
 )
 
@@ -130,7 +130,7 @@ func TestTheLineToTheMac(t *testing.T) {
 	if kinds := e.kinds(); kinds != "line-config stop" {
 		t.Error("av-line got", kinds)
 	}
-	if text := b.core.text(); !strings.Contains(text, `"channels":["sign","files"],"note":"line","step":"allowed"`) {
+	if text := b.core.text(); !strings.Contains(text, `"channels":["sign","model"],"note":"line","step":"allowed"`) {
 		t.Error("the record of the start does not name the channels")
 	}
 }
