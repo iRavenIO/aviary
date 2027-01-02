@@ -1,0 +1,29 @@
+{
+  "agents": {
+    "claude-code": {
+      "Version": "2.1.358",
+      "BinaryURL": "https://downloads.claude.ai/claude-code-releases/2.1.358/linux-x64/claude",
+      "BinarySHA256": "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
+    },
+    "codex": {
+      "Version": "0.180.0",
+      "URL": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.tar.gz",
+      "SHA256": "5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008",
+      "Member": "codex-x86_64-unknown-linux-musl",
+      "BinaryPath": "/usr/local/bin/codex",
+      "Host": {
+        "URL": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
+        "SHA256": "2de8c46ca180946201e04e0ccbdadc595c859b95a4530310ae07b9e6a9636c98",
+        "Member": "codex-code-mode-host-x86_64-unknown-linux-musl",
+        "BinaryPath": "/usr/local/bin/codex-code-mode-host"
+      }
+    }
+  },
+  "shared": {
+    "node": {
+      "Version": "26.15.1",
+      "TarballURL": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz",
+      "SHA256": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae"
+    }
+  }
+}

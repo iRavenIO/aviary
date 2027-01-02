@@ -41,7 +41,7 @@ No script calls `sudo`. "Signs" means it needs a Developer ID identity in the lo
 | `check-injector.sh` | Refuses an `av-injector` that is not the product's build; `make-package.sh` and `make-dmg.sh` run it first | Nothing | None |
 | `lib/sign-app.sh` | Signing functions that `make-dmg.sh` sources ([more](lib/README.md)) | The staging folder | Signs |
 | `test-go-tags.sh` | Fetches and builds each Go module in an empty project, from a copy of the last commit with the tags of `go-tags.sh` | Nothing; works in a temporary folder | Network for modules that are not in the cache |
-| `update-pins.py` | Brings the downloads of the base image to their newest versions, each checked by signature or digest; `--check` only compares. `release.sh` refuses old ones, and the release workflow checks in its first job. `GITHUB_TOKEN`, when set, goes to `api.github.com` only; tests: `test_update_pins.py` | `pins.go`, `pins.json`, `source.go`, the agent files, `chromium.go` | Network |
+| `update-pins.py` | Brings the downloads of the base image, and those of the container images for amd64, to their newest versions, each checked by signature or digest; `--check` only compares. `release.sh` refuses old ones, and the release workflow checks in its first job. `GITHUB_TOKEN`, when set, goes to `api.github.com` only; tests: `test_update_pins.py` | `pins.go`, `pins.json`, `source.go`, the agent files, `chromium.go` | Network |
 
 ## How to use it
 

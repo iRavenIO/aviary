@@ -38,6 +38,7 @@ of these files.
 | `/etc/ssl/certs/ca-certificates.crt` | The certificate store |
 | `/etc/aviary/image.json` | `{"imageId": "..."}` |
 | `/usr/local/bin/<agent>` | With kind `agents`, one program for each name in the label |
+| `/usr/share/licenses/<agent id>/` | With kind `agents`, in an image for everybody: the licence of each program |
 
 Every program above, and each folder over it, belongs to root and nobody else can write it.
 

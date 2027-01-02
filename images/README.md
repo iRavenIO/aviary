@@ -1,7 +1,7 @@
 # images
 
 The container images of a cluster: those of a run and those of the chart's
-services. They are built for arm64.
+services. They are built for arm64 and amd64.
 
 ## What is here
 
@@ -16,7 +16,10 @@ services. They are built for arm64.
 | `install-base.sh` | What the base image build runs as root |
 | `agents.Dockerfile` | The agents layer over a base that is named by digest |
 | `install-agents.sh` | What the agents layer build runs as root |
-| `test_build.py` | Tests of `prepare.py`, the build files and their shell code |
+| `pins-amd64.json` | The pinned downloads for amd64. Written by `scripts/update-pins.py` |
+| `licenses/` | The licences of the agents that everybody may be given, a folder for each |
+| `chart-values.py` | Writes the published images into the values of a chart folder, by digest |
+| `test_build.py` | Tests of `prepare.py`, `chart-values.py`, the build files and their shell code |
 
 ## How to use it
 
@@ -36,9 +39,9 @@ nothing: no shell, a user that is not root, the licence in `/usr/share/licenses/
 Both ways of `check.py` (`--modules` for `base.Dockerfile`) refuse a Dockerfile that does not copy a module which a
 `go.mod` replaces by a folder.
 
-## The images were not built
+## Build one by hand
 
-No image was built, pulled or pushed with these files. On a machine with BuildKit, with both
+On a machine with BuildKit, with both
 images named by digest (`crane digest <name>` prints one):
 
 ```sh
@@ -58,15 +61,22 @@ and add the program as a layer with `crane append`.
 
 ## Build from a tag
 
-A build from a tag is not part of this repository. What such a build relies on in this folder: `prepare.py`,
-`check.py --digest-out` (the digest of what was checked), `check.digest_of`, the three Dockerfiles and, for the chart,
-[`scripts/chart-release.sh`](../scripts/README.md).
+[`images.yml`](../.github/workflows/images.yml) builds the four images for arm64 and amd64, each on a machine of that processor, holds
+them to the contract and starts each once. It runs for a pull request that changes this folder and pushes nothing then. For a tag the
+release calls it, and it pushes `aviary-system`, `aviary-keeper`, `aviary-base` and `aviary-agents` to `ghcr.io/iravenio`, each under the
+version, with an attestation. The chart of the release names them by digest (`chart-values.py`). They are a preview, like the cluster edition.
+
+## What may be in an image for everybody
+
+`prepare.py --layer agents --public` takes an agent only when `licenses/<id>/LICENSE` is there, and puts that folder into the image.
+Claude Code has none: its licence does not let others give it on. Whoever needs it in a cluster builds the layer without `--public` for
+a registry of their own. Before you add a folder, read the licence of the agent's release and copy its `LICENSE` and `NOTICE`.
 
 ## Where the values come from
 
 | Value | Read from |
 |---|---|
-| Node.js version, address and sum | `imagebuilder/templates/pins.json` |
+| Node.js version, address and sum | `imagebuilder/templates/pins.json`, for amd64 `pins-amd64.json` |
 | Package list, sudo front, download function, SSH settings | `imagebuilder/templates/base-user-data.tmpl`; the VM-only packages are left out |
 | Ubuntu release | `imagebuilder/internal/fetch/source.go` |
 
@@ -79,14 +89,10 @@ program's download from the pins; the version must be the one the definition ask
 The definitions say nothing yet about settings files for a cluster: the image holds no agent
 settings. The install script repeats the checks of the VM's install scripts; one install script is planned.
 
-## amd64 is not built
+## The pins of amd64
 
-Only arm64 is built. A missing amd64 pin stops no arm64 build.
-
-The repository pins downloads for arm64 only. `prepare.py --arch amd64` stops and names the
-missing file, `imagebuilder/templates/pins-amd64.json` (same shape as `pins.json`). If the pins
-are put elsewhere, change `PINS` in
-`prepare.py`.
+The VM images are for arm64, so the pins of the image builder are too. Those of amd64 serve only the images here and stand in
+`pins-amd64.json`, in the same form. `scripts/update-pins.py` writes both, and a test compares their versions.
 
 ## What is not reproducible
 
