@@ -36,7 +36,7 @@ jobs:
       - name: Test
         run: |
           result=0
-          for package in helpers/av-diff/internal/textdiff helpers/av-diff/internal/tree gateway/internal/sniff \
+          for package in helpers/av-diff/internal/textdiff gateway/internal/sniff \
             guest/linux/cmd/aviary-a1probe/probe; do
             (cd "$package" && go test -count=1 -v .) >> "$RUNNER_TEMP/go.log" 2>&1 || result=1
           done
@@ -53,6 +53,34 @@ jobs:
           { echo '```'; grep -E '^(ok|FAIL)|^ *--- |token_test.go' "$RUNNER_TEMP/token.log"; echo '```'; } |
             tee -a "$GITHUB_STEP_SUMMARY"
           exit "$result"
+      - name: A download through the gateway, at rest and on a busy machine
+        if: success() || failure()
+        run: |
+          cd go/together
+          GOWORK=off go test -c -o "$RUNNER_TEMP/together.test" .
+          result=0
+          { echo "At rest:"; "$RUNNER_TEMP/together.test" -test.v -test.run 'TestADownload$' || result=1; } > "$RUNNER_TEMP/speed.log" 2>&1
+          busy=()
+          for _ in $(seq $((6 * $(nproc)))); do (while :; do :; done) & busy+=($!); done
+          { echo "With six busy programs for each core:"
+            "$RUNNER_TEMP/together.test" -test.v -test.timeout 12m -test.run 'TestADownload$' || result=1; } >> "$RUNNER_TEMP/speed.log" 2>&1
+          kill "${busy[@]}"
+          { echo '```'; grep -E 'speed_test.go|:$|^--- ' "$RUNNER_TEMP/speed.log"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+      - name: A test of the whole path 200 times, on all cores at once
+        if: success() || failure()
+        run: |
+          cd go/together
+          GOWORK=off go test -c -o "$RUNNER_TEMP/together.test" .
+          copies=$(nproc); result=0; began=()
+          for copy in $(seq "$copies"); do
+            "$RUNNER_TEMP/together.test" -test.timeout 15m -test.failfast -test.count=$((200 / copies)) \
+              -test.run TestAHostOnTheListAndOneThatIsNot > "$RUNNER_TEMP/repeat-$copy.log" 2>&1 & began+=($!)
+          done
+          for copy in "${began[@]}"; do wait "$copy" || result=1; done
+          { echo '```'; tail -qn 1 "$RUNNER_TEMP"/repeat-*.log; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$result" = 0 ] || cat "$RUNNER_TEMP"/repeat-*.log
+          exit "$result"
 
   swift:
     name: Swift (macOS)
@@ -64,7 +92,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: helpers/av-diff/go.sum
+      - name: The tree of a folder, which av-diff reads on a Mac only
+        run: (cd helpers/av-diff && go test -count=1 -v ./internal/tree) | grep -E '^(ok|FAIL)|--- FAIL| took |compared in'
       - name: Build
+        if: success() || failure()
         run: swift build --build-tests
       - name: Test
         run: |

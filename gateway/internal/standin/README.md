@@ -45,7 +45,8 @@ AVIARY_ALLOW_VM=1 make test-integration SCENARIO=run-task
 - No product build links this package. `TestProductBuildHasNoStandIn` checks it.
 - It opens no connection and listens on no port: a dial gets one end of a socket pair.
 - Its certificate is made at the start and stays in memory. It names the two model hosts only.
-- It answers only a request that carries its fake key, so an answer shows that the injector put the
+- `GET /big` on any host gives 300 MB without a key, to measure a download.
+- A model's address answers only a request that carries its fake key, so an answer shows that the injector put the
   key in.
 - It logs every name it is asked to resolve, every dial, every TLS name and every request (host, path
   and kind of answer), with the run's id, and never a header or a body. So a host that is missing in
