@@ -369,6 +369,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 				s.log.Error("set-mode refused", "reason", err.Error())
 				return fmt.Errorf("%w: set-mode: %w", ErrControlFrame, err)
 			}
+		case wire.SetRules:
+			if err := s.setRules(v); err != nil {
+				s.log.Error("set-rules refused", "reason", err.Error())
+				return fmt.Errorf("%w: set-rules: %w", ErrControlFrame, err)
+			}
 		case wire.SetCredential:
 			err := s.setCredential(v)
 			v.Wipe()
@@ -721,6 +726,35 @@ func (s *Server) setMode(m wire.SetMode) error {
 	if old.pol.Mode == policy.ModeAgentMcp {
 		s.closeLoopbacks(next)
 	}
+	return nil
+}
+
+// setRules puts the rules of a pod's live run in the place of the old ones, in one swap, and answers. The slot hosts are
+// those of the start: a rule can take a credential away or give it back, and never send it to another host.
+func (s *Server) setRules(m wire.SetRules) error {
+	old := s.st.Load()
+	if old.pol.Mode != policy.ModeAllowlist && old.pol.Mode != policy.ModeBlocked {
+		return errors.New("the network mode is " + string(old.pol.Mode))
+	}
+	next := old.pol
+	next.Mode, next.AgentRuleIDs = policy.Mode(m.Mode), nil
+	next.Rules = make([]policy.Rule, 0, len(m.Rules))
+	for _, r := range m.Rules {
+		if why := wire.BypassConflict(r, s.bypass); why != "" {
+			return errors.New(why)
+		}
+		if r.Credential != "" {
+			host, addr, err := policy.CanonicalHost(r.Host)
+			if err != nil || addr.IsValid() || old.slotHost[r.Credential] != host {
+				return fmt.Errorf("the rule %s sends a credential to another host", r.ID)
+			}
+		}
+		next.Rules = append(next.Rules, ruleFromWire(r))
+	}
+	next.Deny = append([]string(nil), m.Deny...)
+	s.st.Store(&state{pol: next, slotHost: old.slotHost})
+	s.log.Info("rules changed", "mode", m.Mode, "rules", len(m.Rules))
+	s.record(wire.RulesSet{Number: m.Number})
 	return nil
 }
 

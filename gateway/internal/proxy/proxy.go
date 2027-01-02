@@ -362,6 +362,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 				s.log.Error("set-mode refused", "reason", err.Error())
 				return fmt.Errorf("%w: set-mode: %w", ErrControlFrame, err)
 			}
+		case wire.SetRules:
+			if err := s.setRules(v); err != nil {
+				s.log.Error("set-rules refused", "reason", err.Error())
+				return fmt.Errorf("%w: set-rules: %w", ErrControlFrame, err)
+			}
 		case wire.Stop:
 			return nil
 		case wire.Start:
@@ -581,6 +586,43 @@ func (s *Server) setMode(m wire.SetMode) error {
 		st.end(wire.StatusReset, "closed by a switch to mode "+m.Mode)
 		_ = st.raw.Close()
 	}
+	return nil
+}
+
+// setRules puts the rules of a pod's live run in the place of the old ones, in one swap. Every open stream that they could
+// not let through is closed, also one in the middle of an exchange and one that has asked for nothing yet, and only then
+// is the message answered. An error means that the message is bad and the policy is unchanged.
+func (s *Server) setRules(m wire.SetRules) error {
+	old := s.pol.Load()
+	if old.Mode != policy.ModeAllowlist && old.Mode != policy.ModeBlocked {
+		return errors.New("the network mode is " + string(old.Mode))
+	}
+	next := *old
+	next.Mode, next.AgentRuleIDs = policy.Mode(m.Mode), nil
+	next.Rules = make([]policy.Rule, 0, len(m.Rules))
+	for _, r := range m.Rules {
+		if why := wire.BypassConflict(r, s.bypass); why != "" {
+			return errors.New(why)
+		}
+		next.Rules = append(next.Rules, ruleFromWire(r))
+	}
+	next.Deny = append([]string(nil), m.Deny...)
+	s.pol.Store(&next)
+	s.added = nil
+	s.mu.Lock()
+	var doomed []*stream
+	for st := range s.streams {
+		if !st.allowedBy(next) || st.relayRefused(next) {
+			doomed = append(doomed, st)
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range doomed {
+		st.end(wire.StatusReset, "closed by a change of the rules")
+		_ = st.raw.Close()
+	}
+	s.log.Info("rules changed", "mode", m.Mode, "rules", len(m.Rules), "closed", len(doomed))
+	s.record(wire.RulesSet{Number: m.Number})
 	return nil
 }
 

@@ -92,6 +92,8 @@ func samples(t testing.TB) []Message {
 		}}, AllowPrivate: []string{"192.168.5.0/24", "fd00::/8"}},
 		AllowRule{Rule: Rule{ID: "extra", Protocol: "http", Host: "example.com", MaxRequestBytes: 1 << 20}},
 		RemoveRule{ID: "extra"},
+		SetRules{Number: 2, Mode: ModeAllowlist, Rules: []Rule{{ID: "docs", Protocol: "http", Host: "docs.example.com"}}, Deny: []string{"*.evil.example.com"}},
+		RulesSet{Number: 2},
 		MakeSealingKey{},
 		SealedSecret{For: `{"name":"token"}`, Enc: base64.StdEncoding.EncodeToString(make([]byte, SealingKeyBytes)), Ciphertext: base64.StdEncoding.EncodeToString(make([]byte, sealTagBytes+1))},
 		KeyAnswer{ID: 1, Answer: KeyRun},
