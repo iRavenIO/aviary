@@ -650,7 +650,7 @@ func (m *machine) environment() map[string]string {
 		maps.Copy(env, m.cfg.placeholders())
 	}
 	if m.cfg.sign != nil {
-		env["SSH_AUTH_SOCK"] = link.SignSocket
+		env["SSH_AUTH_SOCK"], env["GIT_CONFIG_SYSTEM"] = link.SignSocket, link.SignGitConfig
 	}
 	return env
 }
