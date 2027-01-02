@@ -186,3 +186,18 @@ func TestALostLineHelperEndsTheRun(t *testing.T) {
 	e.says(t, pod.RulesSet{Number: 1})
 	b.ends(run.Interrupted, run.EndKeeperLost)
 }
+
+// A run with a line that waits for its variables and for no value: the injector is not asked for a key, which would end it.
+func TestTheKeyOfTheLineWhileTheRunWaits(t *testing.T) {
+	t.Parallel()
+	content := `{"nonce":"` + strings.Repeat("A", 43) + `=","variables":{"A":"b"}}`
+	asked := strings.TrimSuffix(lineAsked, "}") + `,"inputs":{"environment":{"bytes":` + jsonNumber(len(content)) + `,"digest":"` + run.DigestOf([]byte(content)) + `"}}}`
+	b := newBench(t, asked, &guest{onStart: stays}, func(c *Config) { withLineEnd(t, c) })
+	b.until(run.Waiting)
+	if _, err := b.k.sealingKey(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if kinds := b.h.ends["injector"].kinds(); strings.Contains(kinds, "make-sealing-key") {
+		t.Errorf("the injector got %s", kinds)
+	}
+}

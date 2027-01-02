@@ -80,7 +80,7 @@ func TestThePlanOfASecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := planOf(req.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny)
+	p, err := planOf(req.Secrets, nil, start.Mode, start.Policy.Rules, start.Policy.Deny)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +103,11 @@ func TestThePlanOfASecret(t *testing.T) {
 	if !regexp.MustCompile(`^avx_ph_a_[0-9a-f]{32}$`).MatchString(ph) || len(p.variables) != 1 || p.variables["KEY"] != ph {
 		t.Errorf("%q %v", ph, p.variables)
 	}
-	if again, _ := planOf(req.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny); again.given[0].Placeholder == ph {
+	if again, _ := planOf(req.Secrets, nil, start.Mode, start.Policy.Rules, start.Policy.Deny); again.given[0].Placeholder == ph {
 		t.Error("two runs would get one placeholder")
 	}
 	// Without secrets nothing is changed.
-	if p, err := planOf(nil, start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil || len(p.given) > 0 || len(p.variables) > 0 {
+	if p, err := planOf(nil, nil, start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil || len(p.given) > 0 || len(p.variables) > 0 {
 		t.Error(p, err)
 	}
 }

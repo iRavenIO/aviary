@@ -54,6 +54,9 @@ func newIntake(r Request) *intake {
 		}
 	}
 	for _, s := range r.Secrets {
+		if s.OnMac {
+			continue // the run waits for no value
+		}
 		state := "missing"
 		if s.Source != nil { // drivable let it pass, so the keeper has the value
 			state = "held"

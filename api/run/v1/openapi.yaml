@@ -1765,7 +1765,9 @@ components:
       properties:
         slot: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
         choice:
-          description: A way to sign in with a value that can be stored. A sign-in linked to a Mac is not offered.
+          description: >-
+            A way to sign in of the agent's definition. One that reads the sign-in of another program on a Mac needs `line` with the
+            channel `model`: the run waits for no value of it, and the Mac makes the calls to the model itself.
           type: string
           pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
     HeaderUse:

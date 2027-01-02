@@ -120,7 +120,7 @@ func (g *gateway) sealingKey(ctx context.Context) ([]byte, error) {
 func (g *gateway) Secret(ctx context.Context, name string, s run.SealedSecret) error {
 	no := &run.Error{Code: run.SecretUnreadable, Message: "The value does not open for this run and this secret."}
 	at := slices.IndexFunc(g.secrets, func(x run.SecretRequest) bool { return x.Name == name })
-	if at < 0 || g.secrets[at].Source != nil {
+	if at < 0 || g.secrets[at].Source != nil || g.secrets[at].OnMac {
 		return &run.Error{Code: run.NotFound, Message: "The run waits for no value of this name."}
 	}
 	about, err := boundTo(g.asked[at])
@@ -160,11 +160,13 @@ func (g *gateway) Secret(ctx context.Context, name string, s run.SealedSecret) e
 func (k *Keeper) sealingKey(ctx context.Context) (run.SealingKey, error) {
 	r, _ := k.driver.Run()
 	line := k.gateway.line.asked != nil && !r.State.Ended() && r.State != run.Preparing
-	if r.State != run.Waiting && !line {
+	// An injector that nobody sends a value to has no such key, and the question would end it.
+	values := r.State == run.Waiting && slices.ContainsFunc(k.gateway.secrets, func(s run.SecretRequest) bool { return s.Source == nil && !s.OnMac })
+	if !values && !line {
 		return run.SealingKey{}, wrongState(string(r.State), "The run does not wait for secrets.")
 	}
 	var keys []runkey.Key
-	if r.State == run.Waiting {
+	if values {
 		public, err := k.gateway.sealingKey(ctx)
 		if err != nil && (!line || !errors.Is(err, errNotWaiting)) {
 			return run.SealingKey{}, err

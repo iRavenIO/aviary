@@ -78,11 +78,12 @@ type gateway struct {
 	secrets   []run.SecretRequest
 	asked     []run.SecretRequest // the same as the client wrote them, which is what it seals to
 	variables map[string]string
-	clone     []pod.Rule     // allow the clone of the run, from the start until cloned
-	private   bool           // the injector has a login for it, which nobody else knows
-	refusal   chan error     // gets one when the injector does not take a rule of the clone
-	wiped     chan struct{}  // gets one when the injector says that the login is gone
-	blocked   []netip.Prefix // of the cluster: nodes, pods, services, the API server
+	tails     map[string]string // what the placeholder of a variable ends with, see agent.signInTails
+	clone     []pod.Rule        // allow the clone of the run, from the start until cloned
+	private   bool              // the injector has a login for it, which nobody else knows
+	refusal   chan error        // gets one when the injector does not take a rule of the clone
+	wiped     chan struct{}     // gets one when the injector says that the login is gone
+	blocked   []netip.Prefix    // of the cluster: nodes, pods, services, the API server
 	// exceptions are the services of the cluster that this run may reach, and closed what none of them opens.
 	exceptions []Exception
 	closed     []netip.Prefix
@@ -378,7 +379,7 @@ func (g *gateway) Start(ctx context.Context, t run.Terms) error {
 		}
 	}
 	deny, _ := t.Settings[keyDeny].([]string)
-	secrets, err := planOf(g.secrets, start.Mode, start.Policy.Rules, deny)
+	secrets, err := planOf(g.secrets, g.tails, start.Mode, start.Policy.Rules, deny)
 	if err != nil {
 		return err
 	}

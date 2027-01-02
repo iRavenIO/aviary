@@ -2151,7 +2151,7 @@
      "description": "A slot of the agent's definition, which fixes hosts and header.",
      "properties": {
       "choice": {
-       "description": "A way to sign in with a value that can be stored. A sign-in linked to a Mac is not offered.",
+       "description": "A way to sign in of the agent's definition. One that reads the sign-in of another program on a Mac needs `line` with the channel `model`: the run waits for no value of it, and the Mac makes the calls to the model itself.",
        "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
        "type": "string"
       },
@@ -4640,5 +4640,5 @@
    }
   }
  },
- "source_sha384": "f73a2c46bd0856d7c324c967b8c33ac4adef5cfa9d00c2bde2247e3f1bd2eb2fd18ed4e5895d67cac8add1e360cb6cea"
+ "source_sha384": "b89c75bac0eda6758e802ed4e8c5b2bbeddac11705271514ebb7306cddc54af6bb9122cbad16e1e5f01538b0fbd2bbc9"
 }

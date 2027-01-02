@@ -164,6 +164,9 @@ func compare(t *testing.T, at string, schema map[string]any, typ reflect.Type) {
 	for i := range typ.NumField() {
 		tag := typ.Field(i).Tag.Get("json")
 		name, _, _ := strings.Cut(tag, ",")
+		if name == "-" {
+			continue // it never leaves the program
+		}
 		have[name] = typ.Field(i)
 	}
 	for name, p := range props {

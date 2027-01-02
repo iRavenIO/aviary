@@ -197,7 +197,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 		return nil, err
 	}
 	asked := cfg.Request.Secrets
-	if cfg.Request.Secrets, err = program.signIn(asked); err != nil {
+	if cfg.Request.Secrets, err = program.signIn(asked, cfg.Request.Line); err != nil {
 		return nil, err
 	}
 	if err := cfg.check(); err != nil {
@@ -241,6 +241,7 @@ func New(cfg Config) (_ *Keeper, err error) {
 	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
+	k.gateway.tails = program.tails()
 	k.gateway.line = newMacLine(cfg.Request.Line)
 	if cfg.Resolve != nil {
 		k.gateway.resolve = cfg.Resolve
