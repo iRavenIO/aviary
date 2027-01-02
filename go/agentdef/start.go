@@ -28,7 +28,7 @@ type Choices struct {
 	SignIn string
 	// Args come after all the others, before the prompt.
 	Args []string
-	// Environment is that of the run. What the definition needs wins over it.
+	// Environment is that of the run. It wins over the variables of the definition.
 	Environment map[string]string
 	// Terminal is the value of TERM. Empty: the run has no terminal.
 	Terminal string
@@ -115,8 +115,8 @@ func (d *Definition) Start(c Choices) (Start, error) {
 	if c.Terminal != "" {
 		env["TERM"] = c.Terminal
 	}
-	maps.Copy(env, c.Environment)
 	maps.Copy(env, l.Environment)
+	maps.Copy(env, c.Environment)
 	return Start{Argv: argv, Environment: env}, nil
 }
 

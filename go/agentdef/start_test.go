@@ -35,7 +35,7 @@ func oneAgent() *Definition {
 	return &Definition{ID: "one", Guests: []DefinitionGuestsItem{GuestLinux}, Launch: &DefinitionLaunch{
 		Argv: []string{"one"}, SkipPermissionsArgs: []string{"--yes"}, ModelArgs: []string{"--model", "{model}"},
 		EffortArgs: []string{"-c", "effort={effort}"}, EffortLevels: []string{"low"}, PromptArgs: []string{"--", "{prompt}"},
-		Environment: map[string]string{"A": "definition"},
+		Environment: map[string]string{"A": "definition", "C": "definition"},
 		Headless:    &DefinitionLaunchHeadless{Argv: []string{"one", "exec"}, SkipPermissionsArgs: []string{"-y"}},
 	}, Credentials: []DefinitionCredentialsItem{{Choices: []DefinitionCredentialsItemChoicesItem{{ID: "key", LaunchArgs: []string{"-k"}}}}}}
 }
@@ -50,7 +50,7 @@ func TestStart(t *testing.T) {
 	if want := "one|-k|--yes|--model|m[1m]|-c|effort=low|--own|--|--do it"; strings.Join(got.Argv, "|") != want {
 		t.Errorf("%q", got.Argv)
 	}
-	if e := got.Environment; e["A"] != "definition" || e["B"] != "run" || e["TERM"] != "own" {
+	if e := got.Environment; e["A"] != "run" || e["C"] != "definition" || e["B"] != "run" || e["TERM"] != "own" {
 		t.Errorf("%v", e)
 	}
 	all.Alone = true
