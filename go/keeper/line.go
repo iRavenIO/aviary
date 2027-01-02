@@ -94,14 +94,15 @@ func (l *macLine) notes(by run.Actor) []run.Record {
 		Actor: &by, Attrs: map[string]any{"note": "line", "step": "allowed", "channels": l.asked.Channels}}}
 }
 
-// tell records when the line begins to stand and when it breaks. It ends with ctx.
+// tell records when the line begins to stand and when it breaks, the first change at once. It ends with ctx.
 func (l *macLine) tell(ctx context.Context, began func() bool, record func(context.Context, run.Record) error) {
 	if l.asked == nil {
 		return
 	}
-	t := time.NewTicker(l.every)
+	t := time.NewTicker(l.every / 50)
 	defer t.Stop()
 	was := false
+	var last time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -109,7 +110,7 @@ func (l *macLine) tell(ctx context.Context, began func() bool, record func(conte
 		case <-t.C:
 		}
 		now := l.up.Load()
-		if now == was || !began() {
+		if now == was || time.Since(last) < l.every || !began() {
 			continue
 		}
 		step, summary := "up", "The line to the Mac stands"
@@ -117,7 +118,7 @@ func (l *macLine) tell(ctx context.Context, began func() bool, record func(conte
 			step, summary = "down", "The line to the Mac is broken"
 		}
 		if record(ctx, run.Record{Kind: "system", Outcome: outcomeOK, Summary: summary, Attrs: map[string]any{"note": "line", "step": step}}) == nil {
-			was = now
+			was, last = now, time.Now()
 		}
 	}
 }

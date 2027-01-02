@@ -163,6 +163,17 @@ func TestTheStateOfTheLineIsRecorded(t *testing.T) {
 	if got := <-steps; got != "down" {
 		t.Error(got)
 	}
+
+	// The first change is told at once, and the next only after the whole time.
+	l = newMacLine(&run.LineRequest{})
+	l.every = 5 * time.Second
+	l.up.Store(true)
+	first := make(chan any, 8)
+	go l.tell(ctx, func() bool { return true }, func(_ context.Context, r run.Record) error { first <- r.Attrs["step"]; return nil })
+	begin := time.Now()
+	if got := <-first; got != "up" || time.Since(begin) > 4*time.Second {
+		t.Errorf("%v after %s", got, time.Since(begin))
+	}
 }
 
 func TestARunWithoutALine(t *testing.T) {
