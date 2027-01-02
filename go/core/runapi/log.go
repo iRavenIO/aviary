@@ -325,6 +325,10 @@ func (c *call) getRun() error {
 	if out.State = now.State; out.State != run.Waiting {
 		out.WaitingFor = nil
 	}
+	out.Standby = nil
+	if since := c.known.Standby; out.State == run.Running && !since.IsZero() {
+		out.Standby = &run.Standby{Reason: run.StandbyLine, Since: run.Time{Time: since}}
+	}
 	if out.State != run.StateCutOff {
 		out.CutOff = nil
 	}

@@ -300,6 +300,8 @@ the value or limit of the other one holds, also when it is less strict than the 
 | `run.agent.importSettings` | Mac | agent | No order | This version takes only false, so nothing tells two values apart. |
 | `run.agent.mcp.allow` | Both | agent | Fewer entries | Only listed servers are loaded. No list at all loads every server. |
 | `run.agent.model` | Both | agent | No order | The models are names; none is stricter. |
+| `run.agent.modelGateway.address` | Both | agent | No order | No address is stricter than another. |
+| `run.agent.modelGateway.ceiling` | Both | agent | The lower | The run may cost less. Without a value the gateway's own ceilings hold. |
 | `run.agent.signIn` | Both | agent | No order | The ways are names in the definition of the agent. |
 | `run.agent.skipPermissions` | Both | agent | `false`, `true` | Off: the agent starts by asking before it acts. |
 | `run.agent.subagents` | Both | agent | No order | It adds files the agent reads, and no right. |

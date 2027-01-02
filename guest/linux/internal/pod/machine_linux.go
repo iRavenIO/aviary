@@ -4,6 +4,7 @@ package pod
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/iRavenIO/aviary/go/link"
 	"github.com/iRavenIO/aviary/guest/linux/internal/provision"
+	"github.com/iRavenIO/aviary/guest/linux/internal/run"
 	"golang.org/x/sys/unix"
 )
 
@@ -28,6 +31,9 @@ import (
 type machine struct {
 	keeper netip.AddrPort
 	root   rootRun
+
+	filesMu sync.Mutex
+	files   map[int]bool // the processes that Start made for files
 }
 
 // asRoot is set once the run's program is root: signals go out as root then.
@@ -239,6 +245,8 @@ type process struct {
 
 	mu   sync.Mutex
 	over bool // its number may be another's now
+
+	ended func() // nil, or what follows its end
 }
 
 func (p *process) Input() io.WriteCloser { return p.in }
@@ -277,6 +285,9 @@ func (p *process) Wait() (status, signal int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.over = true
+	if p.ended != nil {
+		p.ended()
+	}
 	_ = p.cmd.Wait()
 	if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		return 0, int(ws.Signal())
@@ -351,12 +362,66 @@ func (m *machine) Start(ctx context.Context, s link.Start) (Process, error) {
 		closeAll(ours)
 		return nil, err
 	}
+	if s.ID == forFiles {
+		m.filesMu.Lock() // so that Halt finds it with its name
+		defer m.filesMu.Unlock()
+	}
 	p.cmd, err = launch(ctx, s, child)
 	if err != nil {
 		closeAll(ours)
 		return nil, err
 	}
+	if s.ID == forFiles {
+		pid := p.cmd.Process.Pid
+		if m.files == nil {
+			m.files = map[int]bool{}
+		}
+		m.files[pid] = true
+		p.ended = func() {
+			m.filesMu.Lock()
+			defer m.filesMu.Unlock()
+			delete(m.files, pid)
+		}
+	}
 	return p, nil
+}
+
+// Halt implements Machine. What was started first stands still first and goes on last: a shell that saw its command stand still
+// would take it for one that somebody stopped by hand.
+func (m *machine) Halt(on bool) error {
+	const looks = 20
+	for range looks {
+		all, err := run.Processes()
+		if err != nil {
+			return err
+		}
+		slices.SortFunc(all, func(a, b run.ProcInfo) int { return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.Pid, b.Pid)) })
+		if !on {
+			slices.Reverse(all)
+		}
+		changed := false
+		for _, p := range all {
+			m.filesMu.Lock()
+			files := m.files[p.Pgrp]
+			m.filesMu.Unlock()
+			stands := p.State == 'T' || p.State == 't'
+			if files || p.Pgrp == unix.Getpgrp() || p.State == 'Z' || p.State == 'X' || stands == on {
+				continue
+			}
+			sig := syscall.SIGCONT
+			if on {
+				sig = syscall.SIGSTOP
+			}
+			if signalAs(p.Pid, sig) == nil { // another user's is not the program's
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return errors.New("new processes came all the time")
 }
 
 // openTerminal runs inside asProgram: a terminal belongs to the user that opens it.

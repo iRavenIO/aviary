@@ -20,8 +20,8 @@ type secretPlan struct {
 
 // planOf turns the secrets of a request and the network rules of the run into what carries them out, or refuses the
 // run. A secret goes to one host, on port 443, and opens no way out: the policy must allow the host already. Each
-// call makes new placeholders. rules is not changed.
-func planOf(secrets []run.SecretRequest, mode string, rules []pod.Rule, deny []string) (secretPlan, error) {
+// call makes new placeholders. tails is what the placeholder of a variable ends with. rules is not changed.
+func planOf(secrets []run.SecretRequest, tails map[string]string, mode string, rules []pod.Rule, deny []string) (secretPlan, error) {
 	p := secretPlan{rules: slices.Clone(rules), variables: map[string]string{}}
 	if len(secrets) > 0 && mode != pod.ModeAllowlist {
 		return secretPlan{}, forbiddenSecret(keyMode, "A secret needs the network, and this run has none.")
@@ -50,9 +50,9 @@ func planOf(secrets []run.SecretRequest, mode string, rules []pod.Rule, deny []s
 		}
 		var random [16]byte
 		_, _ = rand.Read(random[:]) // it does not fail
-		ph := "avx_ph_" + s.Name + "_" + hex.EncodeToString(random[:])
+		ph := "avx_ph_" + s.Name + "_" + hex.EncodeToString(random[:]) + tails[s.Use.Variable]
 		names[s.Name], hosts[host], p.variables[s.Use.Variable] = true, true, ph
-		p.given = append(p.given, pod.GivenCredential{Slot: s.Name, Header: s.Use.Header, Prefix: prefix, Placeholder: ph})
+		p.given = append(p.given, pod.GivenCredential{Slot: s.Name, Header: s.Use.Header, Prefix: prefix, Placeholder: ph, OnMac: s.OnMac})
 	}
 	// What the injector would not take is refused before anything starts.
 	if err := (pod.InjectorConfig{Given: p.given}).Validate(); err != nil {
@@ -101,7 +101,9 @@ func (k *Keeper) secretNotes() []run.Record {
 	list := []map[string]any{}
 	for _, s := range k.cfg.Request.Secrets { // check() and the fold let only this shape pass
 		one := map[string]any{"name": s.Name, "host": s.Use.Hosts[0], "header": s.Use.Header, "variable": s.Use.Variable}
-		if s.Source == nil {
+		if s.OnMac {
+			one["on_mac"] = true
+		} else if s.Source == nil {
 			one["sealed"] = true
 		} else {
 			one["secret"], one["key"] = s.Source.KubernetesSecret.Name, s.Source.KubernetesSecret.Key

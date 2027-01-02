@@ -42,7 +42,7 @@ var may = map[string]func(pod.Message) bool{
 	},
 	"proxy": func(m pod.Message) bool {
 		switch m.(type) {
-		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit, pod.RulesSet:
+		case pod.Connection, pod.Exchange, pod.Alert, pod.Event, pod.Capture, pod.SSHStream, pod.SSHSession, pod.ModelCallLimit, pod.ModelGatewayCeiling, pod.RulesSet:
 			return true
 		}
 		return false
@@ -50,6 +50,13 @@ var may = map[string]func(pod.Message) bool{
 	"injector": func(m pod.Message) bool {
 		switch m.(type) {
 		case pod.Connection, pod.Alert, pod.CloneLoginGone, pod.SealingKey, pod.SecretOpened, pod.RulesSet:
+			return true
+		}
+		return false
+	},
+	"line": func(m pod.Message) bool {
+		switch m.(type) {
+		case pod.LineKey, pod.LineState:
 			return true
 		}
 		return false
@@ -64,18 +71,19 @@ const (
 	quietWait = 5 * time.Second
 )
 
-// gateway is run.Gateway over the three helpers. A helper that goes away before the end closes Down.
+// gateway is run.Gateway over the helpers. A helper that goes away before the end closes Down.
 type gateway struct {
 	connect func(context.Context) (*pod.Conns, error)
 	// secrets are those of the request, and variables the placeholders that the last start made for them.
 	secrets   []run.SecretRequest
 	asked     []run.SecretRequest // the same as the client wrote them, which is what it seals to
 	variables map[string]string
-	clone     []pod.Rule     // allow the clone of the run, from the start until cloned
-	private   bool           // the injector has a login for it, which nobody else knows
-	refusal   chan error     // gets one when the injector does not take a rule of the clone
-	wiped     chan struct{}  // gets one when the injector says that the login is gone
-	blocked   []netip.Prefix // of the cluster: nodes, pods, services, the API server
+	tails     map[string]string // what the placeholder of a variable ends with, see agent.signInTails
+	clone     []pod.Rule        // allow the clone of the run, from the start until cloned
+	private   bool              // the injector has a login for it, which nobody else knows
+	refusal   chan error        // gets one when the injector does not take a rule of the clone
+	wiped     chan struct{}     // gets one when the injector says that the login is gone
+	blocked   []netip.Prefix    // of the cluster: nodes, pods, services, the API server
 	// exceptions are the services of the cluster that this run may reach, and closed what none of them opens.
 	exceptions []Exception
 	closed     []netip.Prefix
@@ -94,6 +102,9 @@ type gateway struct {
 	down      chan struct{}
 	spend     sync.Once
 	spent     chan struct{} // closed at the limit of model calls
+	alone     bool          // nobody is there to raise a ceiling
+	dear      sync.Once
+	ceiling   chan struct{} // closed when the model gateway refuses more cost
 	authority chan string   // the certificate of the run's own authority, once
 	frames    *valve
 	told      chan struct{} // closed when nothing about a wall is still to be recorded
@@ -110,6 +121,8 @@ type gateway struct {
 		opened chan pod.SecretOpened
 	}
 
+	line *macLine
+
 	numbered uint64       // the last set-rules, for the one who holds talk
 	inForce  chan inForce // what the helpers answer to one
 
@@ -124,10 +137,10 @@ type gateway struct {
 
 func newGateway(connect func(context.Context) (*pod.Conns, error), blocked []netip.Prefix, w *Walls, record func(string, pod.Message), fallen func(Fall)) *gateway {
 	g := &gateway{
-		inForce: make(chan inForce),
+		inForce: make(chan inForce), line: newMacLine(nil),
 		connect: connect, blocked: blocked, walls: w, record: record, fallen: fallen,
 		down: make(chan struct{}), authority: make(chan string, 1), frames: &valve{},
-		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), refusal: make(chan error, 1),
+		talk: make(chan struct{}, 1), resolve: lookup, told: make(chan struct{}), wiped: make(chan struct{}, 1), spent: make(chan struct{}), ceiling: make(chan struct{}), refusal: make(chan error, 1),
 	}
 	g.sealed.keys, g.sealed.opened = make(chan pod.SealingKey), make(chan pod.SecretOpened)
 	go func() {
@@ -170,6 +183,10 @@ func (g *gateway) Down() <-chan struct{} { return g.down }
 // Spent implements run.Gateway.
 func (g *gateway) Spent() <-chan struct{} { return g.spent }
 
+// Ceiling is closed when the model gateway refused a call because of the ceiling of the run. Another ceiling, such as that of a
+// person for a day, ends only a run with nobody there: somebody can raise it, or wait.
+func (g *gateway) Ceiling() <-chan struct{} { return g.ceiling }
+
 func (g *gateway) hold(ctx context.Context) error {
 	select {
 	case g.talk <- struct{}{}:
@@ -207,6 +224,9 @@ func (g *gateway) Open(ctx context.Context) error {
 		{name: "netstack", conn: c.Netstack, done: make(chan struct{})},
 		{name: "proxy", conn: c.Proxy, done: make(chan struct{})},
 		{name: "injector", conn: c.Injector, done: make(chan struct{})},
+	}
+	if g.line.asked != nil {
+		g.all = append(g.all, &helper{name: "line", conn: c.Line, done: make(chan struct{})})
 	}
 	for _, h := range g.all {
 		go g.listen(h)
@@ -285,11 +305,23 @@ func (g *gateway) listen(h *helper) {
 			g.spend.Do(func() { close(g.spent) })
 			continue
 		}
+		if g.heard(m) {
+			continue
+		}
 		g.record(h.name, m)
 	}
 }
 
-// answers takes what the injector says about sealed secrets. Only who asked waits for it, so an answer that nobody asked
+// heard takes the word of a model gateway about its ceilings.
+func (g *gateway) heard(m pod.Message) bool {
+	c, is := m.(pod.ModelGatewayCeiling)
+	if is && (c.Of == "run" || g.alone) {
+		g.dear.Do(func() { close(g.ceiling) })
+	}
+	return is
+}
+
+// answers takes what a helper says about keys and rules. Only who asked waits for it, so an answer that nobody asked
 // for is a fault.
 func (g *gateway) answers(h *helper, m pod.Message) bool {
 	late := time.NewTimer(sealWait)
@@ -298,6 +330,17 @@ func (g *gateway) answers(h *helper, m pod.Message) bool {
 	case pod.SealingKey:
 		select {
 		case g.sealed.keys <- v:
+			return true
+		case <-late.C:
+		case <-g.down:
+			return true
+		}
+	case pod.LineState:
+		g.line.up.Store(v.Up)
+		return true
+	case pod.LineKey:
+		select {
+		case g.line.keys <- v:
 			return true
 		case <-late.C:
 		case <-g.down:
@@ -355,7 +398,7 @@ func (g *gateway) Start(ctx context.Context, t run.Terms) error {
 		}
 	}
 	deny, _ := t.Settings[keyDeny].([]string)
-	secrets, err := planOf(g.secrets, start.Mode, start.Policy.Rules, deny)
+	secrets, err := planOf(g.secrets, g.tails, start.Mode, start.Policy.Rules, deny)
 	if err != nil {
 		return err
 	}

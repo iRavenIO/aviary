@@ -137,6 +137,30 @@ func TestTheProxyReachesTheLimitOfModelCalls(t *testing.T) {
 	}
 }
 
+// A ceiling of the run ends it. Another ends a run with nobody there, and leaves a person the time to raise it.
+func TestTheModelGatewayRefusesMoreCost(t *testing.T) {
+	t.Parallel()
+	for of, alone := range map[string]bool{"run": false, "user": true} {
+		b := newBench(t, request, &guest{onStart: stays}, nil)
+		b.k.gateway.alone = alone
+		b.until(run.Running)
+		if err := pod.Send(b.h.ends["proxy"].records, pod.ModelGatewayCeiling{Of: of}); err != nil {
+			t.Error(err)
+		}
+		b.ends(run.Interrupted, run.EndModelCeiling)
+	}
+	w, _ := newTestWalls(t)
+	g := newGateway(nil, nil, w, nil, nil)
+	if !g.heard(pod.ModelGatewayCeiling{Of: "user"}) {
+		t.Error("it is a word of the gateway")
+	}
+	select {
+	case <-g.Ceiling():
+		t.Error("the ceiling of a person ended a session")
+	default:
+	}
+}
+
 // The valve closes with the fault itself, not only when the driver has ended the run.
 func TestAFaultClosesTheValve(t *testing.T) {
 	t.Parallel()
@@ -523,6 +547,13 @@ func TestFold(t *testing.T) {
 	terms, err = fold(``)
 	if err != nil || *terms.MaxMinutes != 60 {
 		t.Errorf("%+v %v", terms, err)
+	}
+	line, _, err := run.ParseRequest([]byte(lineAsked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if terms, err := (settings{most: 90}).Fold(context.Background(), line); err != nil || *terms.MaxMinutes != 90 {
+		t.Errorf("a run with a line: %+v %v", terms, err)
 	}
 	if m, err := startMessage(terms); err != nil || len(m.Policy.Rules) != 0 || m.Mode != pod.ModeAllowlist {
 		t.Errorf("a run that names nothing may reach something: %+v %v", m, err)

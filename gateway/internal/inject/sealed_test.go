@@ -103,6 +103,37 @@ func TestASealedValueForASignIn(t *testing.T) {
 	}
 }
 
+// No definition knows the host of a model gateway, so the one who seals the value names it.
+func TestASealedValueForAModelGateway(t *testing.T) {
+	const about = `{"name":"model","use":{"choice":"gateway-key","hosts":["models.example.test"],"slot":"maker"}}`
+	s, key := sealedWith(t)
+	s.ways = map[SignIn]SignInUse{{"maker", "gateway-key"}: {Header: "Authorization", Format: "Bearer {secret}", Named: true}}
+	enc, text := sealTo(t, key, infoFor(testRunID, about), secretMarker)
+	got, err := s.take(wire.SealedSecret{For: about, Enc: enc, Ciphertext: text})
+	if err != nil || !got.Opened {
+		t.Fatal(got, err)
+	}
+	if v := s.held["model"]; v.host != "models.example.test" || v.header != "authorization" || v.prefix != "Bearer " {
+		t.Errorf("it goes to %q with %q", v.host, v.header)
+	}
+	if s.fits(&state{slotHost: map[string]string{"model": "models.example.test"}}) != nil || s.fits(&state{slotHost: map[string]string{"model": apiHost}}) == nil {
+		t.Error("the rules may send it elsewhere")
+	}
+	other := strings.Replace(about, "models", "evil", 1)
+	if got, err := s.take(wire.SealedSecret{For: other, Enc: enc, Ciphertext: text}); err != nil || got.Opened {
+		t.Errorf("another host: %+v, %v", got, err)
+	}
+	for name, bad := range map[string]string{
+		"no host":   `{"name":"model","use":{"choice":"gateway-key","slot":"maker"}}`,
+		"two hosts": `{"name":"model","use":{"choice":"gateway-key","hosts":["models.example.test","b.example.test"],"slot":"maker"}}`,
+		"a header":  `{"name":"model","use":{"choice":"gateway-key","header":"cookie","hosts":["models.example.test"],"slot":"maker"}}`,
+	} {
+		if _, err := s.take(wire.SealedSecret{For: bad, Enc: enc, Ciphertext: text}); !errors.Is(err, ErrControlFrame) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestASealedValueOfAnotherKeyDoesNotOpen(t *testing.T) {
 	s, _ := sealedWith(t)
 	_, foreign := sealedWith(t)

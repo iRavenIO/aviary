@@ -37,6 +37,8 @@ public enum RunInterruption: Sendable, Equatable {
     case timeLimit
     /// The run reached `run.maxModelCalls`: it ends as a Stop ends it.
     case modelCallLimit
+    /// The model gateway lets the run cost no more: it ends as a Stop ends it.
+    case modelGatewayCeiling
 }
 
 /// How a run ended.
@@ -64,6 +66,8 @@ enum RunEvent: Sendable {
     case timeLimitReached
     /// The run asked for one more call to a model than its limit.
     case modelCallLimitReached
+    /// The model gateway refused a call because of a ceiling, with whose it is.
+    case modelGatewayCeilingReached(String)
 
     /// An event that ends a run which has not reached Running.
     var abortsStart: Bool {
@@ -305,6 +309,8 @@ final class RunSession {
     var timeLimit: RunTimeLimit?
     /// Why the run was paused when it reached its limit; nil when it was not.
     var pausedAtLimit: RunPauseReason?
+    /// Whose ceiling of the model gateway ended the run.
+    var ceilingReached = ""
     /// The daemon's own end asked this run to stop, before anybody else did.
     var stoppedByDaemon = false
     /// Who asked first for the stop of this run (record contract, section 5).

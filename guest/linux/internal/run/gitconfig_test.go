@@ -3,6 +3,7 @@ package run
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -130,5 +131,21 @@ func TestConfigureSetsTheGitRewrite(t *testing.T) {
 		if there == sshAgent || (!sshAgent && got != rewrite) {
 			t.Errorf("sshAgent %v: %q %v", sshAgent, got, there)
 		}
+	}
+}
+
+func TestGitSignsWithTheKeyOfThePerson(t *testing.T) {
+	put(t, filepath.Join(gitRoot, "gitconfig"), gitHubSection+"\n\t"+gitHubLines[0]+"\n[user]\n\tname = A")
+	path := filepath.Join(t.TempDir(), "aviary", "gitconfig")
+	for range 2 {
+		if err := SignGitOverSSH(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "[user]\n\tname = A\n"+signSection {
+		t.Errorf("the settings are %q %v", got, err)
+	}
+	if got, _ := gitConfigOf(t, gitRoot); !strings.Contains(got, gitHubSection) {
+		t.Error("the settings of the image were changed")
 	}
 }

@@ -104,6 +104,8 @@ var (
 	// and hyphens. hostName adds the other rules of the policy.
 	hostPatternRE = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	pathPatternRE = regexp.MustCompile(`^/(([^/*\s]+|\*)/)*([^/*\s]*|\*|\*\*)$`)
+	gatewayBaseRE = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
+	gatewayRunRE  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 	attrKeyRE     = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	methodRE      = regexp.MustCompile(`^[A-Z]+$`)
 	// headerNameRE is the token grammar of RFC 9110, lower case.

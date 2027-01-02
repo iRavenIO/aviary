@@ -580,6 +580,8 @@ struct ServeServices: Sendable {
     /// The credentials block of an agent's definition, or nil for an agent
     /// whose definition does not exist. The default knows no agent.
     var agentCredentials: @Sendable (_ agentId: String) -> [RunAgentCredential]? = { _ in nil }
+    /// The model gateway of the Global settings and the policy, or nil.
+    var modelGateway: @Sendable () -> RunModelGateway? = { nil }
     /// The credential slots. The default answers "not available".
     var credentials: any CredentialManaging = UnavailableCredentials()
     /// The links. The default reads nothing.

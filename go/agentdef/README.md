@@ -11,6 +11,7 @@ started and signed in. The Mac's daemon reads the same files with Swift types fr
 | `agentdef.go` | `Read`: one definition |
 | `check.go` | What `Read` refuses: the checks of the schema, on the JSON as it is written |
 | `session.go` | `Resumes`: whether the agent can go on with a session. `SessionOf`: the session that a file belongs to |
+| `signinfile.go` | The form of a file in which an agent keeps its sign-in, out of `sign-in-files.json` |
 | `start.go` | `Start`: the command and the variables of a run of the agent. `Way`: a way to sign in. `Form`: what the guest must know of the agent: its home, its hooks, its subagents |
 | `managed.go` | `ManagedFile`: the settings of root that stand above those of a project. `RootFolders`: where the files of root lie |
 | `guide.go`, `texts/` | `Guidance`: the guide, the subagents and the skill that Aviary gives the agent |

@@ -41,18 +41,18 @@ type signedKey struct {
 
 var errKey = errors.New("no secret is sent: the core did not sign this key for this run")
 
-// open gives the key to which secrets for this run are sealed. Both signatures are checked with the keys that were
+// check gives the statement about the keys of this run. Both signatures are checked with the keys that were
 // pinned, before anything of the statement is believed.
-func (k signedKey) open(core *Core, run, asked, caller string, now time.Time) (hpke.PublicKey, error) {
+func (k signedKey) check(core *Core, run, asked, caller string, now time.Time) (record.Value, error) {
 	if core == nil {
-		return nil, errors.New("no secret is sent: the place has no fingerprint, so nobody can tell whose key this is")
+		return record.Value{}, errors.New("no secret is sent: the place has no fingerprint, so nobody can tell whose key this is")
 	}
 	if caller == "" {
-		return nil, errors.New("no secret is sent: the file of the place does not say under which name you create runs (created_by)")
+		return record.Value{}, errors.New("no secret is sent: the file of the place does not say under which name you create runs (created_by)")
 	}
 	body, err := record.Parse(k.Statement, 16384)
 	if err != nil || body.Kind() != record.Object || body.Get("signatures").Kind() != record.Absent {
-		return nil, errKey
+		return record.Value{}, errKey
 	}
 	var list []record.Value
 	for _, s := range k.Signatures {
@@ -61,10 +61,10 @@ func (k signedKey) open(core *Core, run, asked, caller string, now time.Time) (h
 	}
 	signed, err := record.ObjectValue(append(slices.Clone(body.Members()), record.Field("signatures", record.ArrayValue(list...)))...).Canonical()
 	if err != nil {
-		return nil, errKey
+		return record.Value{}, errKey
 	}
 	if body, err = record.Open(record.PrefixRunKeyV2, signed, record.PolicyHybrid, core.keys); err != nil {
-		return nil, errKey
+		return record.Value{}, errKey
 	}
 	about, _ := body.Get("run_id").Text()
 	request, _ := body.Get("request_digest").Text()
@@ -74,12 +74,16 @@ func (k signedKey) open(core *Core, run, asked, caller string, now time.Time) (h
 	keeper, hasKeeper := body.Get("keeper").Whole()
 	from, to := time.UnixMicro(made), time.UnixMicro(expires)
 	if about != run || asked == "" || request != asked || creator != caller || !hasMade || !hasEnd || !hasKeeper || keeper < 1 || !to.After(from) || to.Sub(from) > mostKeyLife {
-		return nil, errKey
+		return record.Value{}, errKey
 	}
 	if !now.Before(to) {
-		return nil, errors.New("no secret is sent: the signature on the key of the run has expired")
+		return record.Value{}, errors.New("no secret is sent: the signature on the key of the run has expired")
 	}
-	var found hpke.PublicKey
+	return body, nil
+}
+
+// sealingKey gives the key to which secrets are sealed, out of a statement that was checked.
+func sealingKey(body record.Value) (found hpke.PublicKey, err error) {
 	for _, key := range body.Get("keys").Items() {
 		if use, _ := key.Get("use").Text(); use != "secret" {
 			continue

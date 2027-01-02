@@ -27,7 +27,11 @@ type sealed struct {
 type SignIn struct{ Slot, Choice string }
 
 // SignInUse is where the value of such a way goes.
-type SignInUse struct{ Host, Header, Format string }
+type SignInUse struct {
+	Host, Header, Format string
+	// Named says that the one who seals the value names its host: a model gateway, which no definition knows.
+	Named bool
+}
 
 // sealedValue is an opened value with what the client opened it for.
 type sealedValue struct {
@@ -78,10 +82,13 @@ func (s *sealed) take(m wire.SealedSecret) (wire.SecretOpened, error) {
 	// program, and not in the word of the keeper.
 	if way := (SignIn{about.Use.Slot, about.Use.Choice}); way != (SignIn{}) {
 		use, known := s.ways[way]
-		if !known || len(about.Use.Hosts) > 0 || about.Use.Header != "" || about.Use.Format != "" || about.Use.Variable != "" {
+		if !known || !use.Named && len(about.Use.Hosts) > 0 || about.Use.Header != "" || about.Use.Format != "" || about.Use.Variable != "" {
 			return refuse("the secret has no such way to sign in")
 		}
-		about.Use.Hosts, about.Use.Header, about.Use.Format = []string{use.Host}, use.Header, use.Format
+		about.Use.Header, about.Use.Format = use.Header, use.Format
+		if !use.Named {
+			about.Use.Hosts = []string{use.Host}
+		}
 	}
 	host := ""
 	if len(about.Use.Hosts) == 1 {

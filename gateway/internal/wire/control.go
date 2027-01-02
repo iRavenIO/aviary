@@ -73,6 +73,45 @@ type Rule struct {
 	MaxRequestBytes int64    `json:"maxRequestBytes"`
 	WebSocket       bool     `json:"websocket,omitempty"`
 	Schema          string   `json:"schema,omitempty"`
+	// ModelGateway says that the host is a model gateway in the place of a provider.
+	ModelGateway ModelGateway `json:"modelGateway,omitempty,omitzero"`
+}
+
+// ModelGateway is what av-proxy must know of a model gateway: the provider whose API it speaks, what stands before the paths, and
+// what each call says about the run.
+type ModelGateway struct {
+	For     string `json:"for"`
+	Base    string `json:"base,omitempty"`
+	Run     string `json:"run"`
+	Ceiling int64  `json:"ceiling,omitempty"`
+}
+
+func (g ModelGateway) validate(f string, r Rule) error {
+	if g == (ModelGateway{}) {
+		return nil
+	}
+	// The key goes to this host alone, so it is one name, and a call that is not checked has no place there.
+	if strings.Contains(r.Host, "*") || r.Schema == "" || len(r.Paths) == 0 {
+		return invalid(f, "a model gateway needs one host, paths and a schema")
+	}
+	if err := checkHostPattern(f+".for", g.For); err != nil || strings.Contains(g.For, "*") {
+		return invalid(f+".for", "not a host")
+	}
+	if g.Base != "" && !gatewayBaseRE.MatchString(g.Base) || len(g.Base) > MaxPathBytes {
+		return invalid(f+".base", "not a path")
+	}
+	for _, p := range r.Paths {
+		if !strings.HasPrefix(p, g.Base+"/") {
+			return invalid(f+".base", "a path of the rule does not begin with it")
+		}
+	}
+	if !gatewayRunRE.MatchString(g.Run) {
+		return invalid(f+".run", "not the id of a run")
+	}
+	if g.Ceiling < 0 || g.Ceiling > MaxSafeInteger {
+		return invalid(f+".ceiling", "not from 0 to 2^53 - 1")
+	}
+	return nil
 }
 
 // Validate checks the rule.
@@ -132,7 +171,10 @@ func (r Rule) validate(f string) error {
 	if r.MaxRequestBytes < 0 || r.MaxRequestBytes > MaxSafeInteger {
 		return invalid(f+".maxRequestBytes", "not from 0 to 2^53 - 1")
 	}
-	return checkIdentifier(f+".schema", r.Schema, false)
+	if err := checkIdentifier(f+".schema", r.Schema, false); err != nil {
+		return err
+	}
+	return r.ModelGateway.validate(f+".modelGateway", r)
 }
 
 // Policy is what av-proxy and av-injector decide with.
@@ -531,13 +573,15 @@ func checkSecret(f string, s Secret) error {
 }
 
 // GivenCredential is a slot whose value is not in the frame: av-injector
-// reads it from a file of its own pod. It is a slot of kind header. A Mac
-// never sends one.
+// reads it from a file of its own pod, or nobody here has it: with OnMac the
+// call goes over the line to the Mac of the person, which adds the value (docs/adr/0025).
+// It is a slot of kind header. A Mac never sends one.
 type GivenCredential struct {
 	Slot        string `json:"slot"`
 	Header      string `json:"header"`
 	Prefix      string `json:"prefix,omitempty"`
 	Placeholder string `json:"placeholder"`
+	OnMac       bool   `json:"onMac,omitempty"`
 }
 
 // InjectorConfig is the first control message of av-injector.

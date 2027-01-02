@@ -6,6 +6,7 @@ attacker can do. It is built on [`link`](../link/README.md).
 
 | File | Content |
 |---|---|
+| [`sign/`](sign/README.md) | What goes over the channel `sign`, and the checks of the Mac |
 | `line.go` | The channels `sign`, `model` and `files`, their limits, and `Request`: one question and its answer |
 | `gateway.go` | `Gateway`: the end in the cluster. It asks, and takes the connections that come |
 | `mac.go` | `Mac`: the end on the Mac. It dials, comes back after a break, and answers only what the person allowed |
@@ -40,5 +41,5 @@ They have a relay that keeps, changes, repeats and cuts what passes, a gateway t
 
 ## Not finished
 
-Nothing uses it yet: the program `av-line`, the call of the run API and the channels come with
-[issue 94](https://github.com/iRavenIO/aviary/issues/94) and those after it.
+[`av-line`](../../gateway/cmd/av-line/README.md) is the end in a run and `Client.Line` of [go/client](../client/README.md) the one on a
+Mac. What asks and what answers on the channels is not built.

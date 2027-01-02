@@ -1,6 +1,6 @@
 # keeper
 
-The program that drives one run on a cluster. It stands in the keeper pod, beside the three helpers of the
+The program that drives one run on a cluster. It stands in the keeper pod, beside the helpers of the
 gateway, and the machine of the run connects to it. The module joins three parts that know nothing of each
 other:
 
@@ -8,16 +8,21 @@ other:
 |---|---|---|
 | The states of a run and the order of its steps | [`go/run`](../run/README.md) | `keeper.go` gives it the interfaces it asks for |
 | The connection to the guest program | [`go/link`](../link/README.md) | `guest.go`, `output.go` |
-| The helpers `av-netstack`, `av-proxy`, `av-injector` | [`gateway/pod`](../../gateway/pod/README.md) | `helpers.go` |
+| The helpers `av-netstack`, `av-proxy`, `av-injector`, and `av-line` in a run with a line | [`gateway/pod`](../../gateway/pod/README.md) | `helpers.go` |
 
 | File | What |
 |---|---|
 | `keeper.go` | `Config`, `New`, `Drive`; what this keeper refuses |
 | `secrets.go` | What the secrets of a request become: given slots, marked network rules and placeholders, or a refusal |
 | `agent.go` | The coding agent of a run: its definition, its settings, its sign-in, and how it is started |
+| `modelgateway.go` | A run with `run.agent.modelGateway.address`: the key goes to that gateway alone, no provider can be reached, and a reached ceiling ends the run |
 | `countries.go` | The blocked countries and addresses, as the ranges of the injector |
 | `rules.go` | The network rules of a live run: a person changes them in one step, or not at all |
 | `questions.go` | What the program asks for and a person allows or denies |
+| `sign.go` | A question of a program for a signature with the SSH key of the person: on the line, and in the log |
+| `signinfile.go` | The file with a placeholder for an agent that reads its sign-in from a file |
+| `line.go` | The line to the Mac of the person: the key of `av-line`, its connections, and the records about it |
+| `standby.go` | What happens while the line is broken: after 30 seconds the program of a run that needs its Mac stands still, and the time of every question waits |
 | `controls.go` | The mode, the model and the effort of an agent that runs: what Aviary types for a person, and when |
 | `policy.go` | The fold of the policies of the cluster and of the client over the request |
 | `upload.go` | The files that a client sent: fetched from the core and given to the driver |

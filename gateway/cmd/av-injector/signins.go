@@ -27,9 +27,10 @@ func readSignIns(dir string) (map[inject.SignIn]inject.SignInUse, error) {
 				Slot    string   `json:"slot"`
 				Hosts   []string `json:"hosts"`
 				Choices []struct {
-					ID     string `json:"id"`
-					Header string `json:"header"`
-					Format string `json:"format"`
+					ID      string    `json:"id"`
+					Header  string    `json:"header"`
+					Format  string    `json:"format"`
+					Gateway *struct{} `json:"modelGateway"`
 				} `json:"choices"`
 			} `json:"credentials"`
 		}
@@ -42,6 +43,9 @@ func readSignIns(dir string) (map[inject.SignIn]inject.SignInUse, error) {
 			}
 			for _, c := range slot.Choices {
 				way, use := inject.SignIn{Slot: slot.Slot, Choice: c.ID}, inject.SignInUse{Host: slot.Hosts[0], Header: c.Header, Format: c.Format}
+				if c.Gateway != nil {
+					use.Host, use.Named = "", true
+				}
 				if other, twice := out[way]; twice && other != use {
 					return nil, fmt.Errorf("%s: the sign-in %s of %s goes to another place in another definition", file, c.ID, slot.Slot)
 				}

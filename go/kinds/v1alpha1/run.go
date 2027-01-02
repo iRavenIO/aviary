@@ -52,11 +52,37 @@ type Run struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// +required
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus) && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes))",message="the request of a run cannot be changed; create another run"
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf || (has(self.stop) && self.stop && (!has(oldSelf.stop) || !oldSelf.stop) && self.createdBy == oldSelf.createdBy && self.interaction == oldSelf.interaction && self.life == oldSelf.life && has(self.requestDigest) == has(oldSelf.requestDigest) && (!has(self.requestDigest) || self.requestDigest == oldSelf.requestDigest) && has(self.startBefore) == has(oldSelf.startBefore) && (!has(self.startBefore) || self.startBefore == oldSelf.startBefore) && has(self.startOnce) == has(oldSelf.startOnce) && (!has(self.startOnce) || self.startOnce == oldSelf.startOnce) && has(self.title) == has(oldSelf.title) && (!has(self.title) || self.title == oldSelf.title) && has(self.idleMinutes) == has(oldSelf.idleMinutes) && (!has(self.idleMinutes) || self.idleMinutes == oldSelf.idleMinutes) && has(self.pausedStatus) == has(oldSelf.pausedStatus) && (!has(self.pausedStatus) || self.pausedStatus == oldSelf.pausedStatus) && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image) || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes) && (!has(self.resumes) || self.resumes == oldSelf.resumes) && has(self.line) == has(oldSelf.line) && (!has(self.line) || self.line == oldSelf.line))",message="the request of a run cannot be changed; create another run"
 	Spec RunSpec `json:"spec"`
 	// +optional
 	Status RunStatus `json:"status,omitempty"`
 }
+
+// Line names the key of a Mac for one run, and what the run may ask that Mac for.
+type Line struct {
+	// Pin is the SHA-384 of the public key that the client made for this run.
+	//
+	// +required
+	Pin Digest `json:"pin"`
+
+	// +required
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=3
+	Channels []LineChannel `json:"channels"`
+
+	// SSHKey is the public half of the SSH key for `sign`, without a comment. The programs of the run see it.
+	//
+	// +optional
+	// +kubebuilder:validation:MaxLength=12100
+	// +kubebuilder:validation:Pattern=`^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com) [A-Za-z0-9+/]{32,}={0,2}$`
+	SSHKey string `json:"sshKey,omitempty"`
+}
+
+// LineChannel is what one request to the Mac is about.
+//
+// +kubebuilder:validation:Enum=sign;model;files
+type LineChannel string
 
 // RunList is a list of runs.
 //
@@ -167,6 +193,11 @@ type RunSpec struct {
 	//
 	// +optional
 	Resumes RunID `json:"resumes,omitempty"`
+
+	// Line lets the run ask the Mac of whoever made it, over a connection that the Mac opens.
+	//
+	// +optional
+	Line *Line `json:"line,omitempty"`
 
 	// StartBefore is a time after which the run must not start, at most 30 days after the creation. Who made the Run can
 	// then tell from its end whether its work may have run: see the failures start_expired and start_unknown. Without it a
@@ -338,9 +369,10 @@ type SecretSource struct {
 	KubernetesSecret SecretKey `json:"kubernetesSecret"`
 }
 
-// SecretUse is a slot of an agent's definition, or a header for named hosts.
+// SecretUse is a slot of an agent's definition, or a header for named hosts. A slot has a host beside it only for a model gateway,
+// which the definition cannot know.
 //
-// +kubebuilder:validation:XValidation:rule="has(self.slot) ? has(self.choice) && !has(self.hosts) && !has(self.header) && !has(self.format) && !has(self.variable) : has(self.hosts) && has(self.header) && !has(self.choice)",message="either slot and choice, or hosts and header"
+// +kubebuilder:validation:XValidation:rule="has(self.slot) ? has(self.choice) && (!has(self.hosts) || size(self.hosts) == 1) && !has(self.header) && !has(self.format) && !has(self.variable) : has(self.hosts) && has(self.header) && !has(self.choice)",message="either slot and choice, or hosts and header"
 type SecretUse struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
@@ -430,21 +462,22 @@ func (s RunState) Ended() bool {
 
 // EndReason says why a run ended. The words are those of the run API.
 //
-// +kubebuilder:validation:Enum=exited;paused;stopped;time_limit;model_call_limit;idle;keeper_lost;not_supplied;not_started;machine_lost
+// +kubebuilder:validation:Enum=exited;paused;stopped;time_limit;model_call_limit;model_gateway_ceiling;idle;keeper_lost;not_supplied;not_started;machine_lost
 type EndReason string
 
 // The reasons of an end.
 const (
-	EndExited      EndReason = "exited"
-	EndPaused      EndReason = "paused"
-	EndStopped     EndReason = "stopped"
-	EndTimeLimit   EndReason = "time_limit"
-	EndModelCalls  EndReason = "model_call_limit"
-	EndIdle        EndReason = "idle"
-	EndKeeperLost  EndReason = "keeper_lost"
-	EndNotSupplied EndReason = "not_supplied"
-	EndNotStarted  EndReason = "not_started"
-	EndMachineLost EndReason = "machine_lost"
+	EndExited       EndReason = "exited"
+	EndPaused       EndReason = "paused"
+	EndStopped      EndReason = "stopped"
+	EndTimeLimit    EndReason = "time_limit"
+	EndModelCalls   EndReason = "model_call_limit"
+	EndModelCeiling EndReason = "model_gateway_ceiling"
+	EndIdle         EndReason = "idle"
+	EndKeeperLost   EndReason = "keeper_lost"
+	EndNotSupplied  EndReason = "not_supplied"
+	EndNotStarted   EndReason = "not_started"
+	EndMachineLost  EndReason = "machine_lost"
 )
 
 // RunStatus is what the operator knows. Only the operator can write it.

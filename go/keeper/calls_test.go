@@ -241,6 +241,11 @@ type tube struct {
 
 func (h *hand) stream(by *run.Actor, path string) (*tube, map[string]any) {
 	h.t.Helper()
+	return h.streamAs(by, path, subprotocol)
+}
+
+func (h *hand) streamAs(by *run.Actor, path, protocol string) (*tube, map[string]any) {
+	h.t.Helper()
 	conn, err := h.dial(context.Background())
 	if err != nil {
 		h.t.Fatal(err)
@@ -252,7 +257,7 @@ func (h *hand) stream(by *run.Actor, path string) (*tube, map[string]any) {
 		h.t.Fatal(err)
 	}
 	h.about(r, by, "")
-	for name, v := range map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Protocol": subprotocol} {
+	for name, v := range map[string]string{"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Protocol": protocol} {
 		r.Header.Set(name, v)
 	}
 	if err := r.Write(conn); err != nil {
@@ -269,7 +274,7 @@ func (h *hand) stream(by *run.Actor, path string) (*tube, map[string]any) {
 		return nil, out
 	}
 	// The example of RFC 6455, section 1.3.
-	if answer.Header.Get("Sec-WebSocket-Accept") != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" || answer.Header.Get("Sec-WebSocket-Protocol") != subprotocol {
+	if answer.Header.Get("Sec-WebSocket-Accept") != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" || answer.Header.Get("Sec-WebSocket-Protocol") != protocol {
 		h.t.Fatalf("%v", answer.Header)
 	}
 	return &tube{h.t, conn, in}, nil

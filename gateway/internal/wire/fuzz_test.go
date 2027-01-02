@@ -117,6 +117,9 @@ func FuzzDecodeBlockRanges(f *testing.F)    { fuzzBody(f, TypeBlockRanges) }
 func FuzzDecodeConnection(f *testing.F)     { fuzzBody(f, TypeConnection) }
 func FuzzDecodeExchange(f *testing.F)       { fuzzBody(f, TypeExchange) }
 func FuzzDecodeModelCallLimit(f *testing.F) { fuzzBody(f, TypeModelCallLimit) }
+func FuzzDecodeModelGatewayCeiling(f *testing.F) {
+	fuzzBody(f, TypeModelGatewayCeiling)
+}
 func FuzzDecodeCloneLoginGone(f *testing.F) { fuzzBody(f, TypeCloneLoginGone) }
 func FuzzDecodeSealedSecret(f *testing.F)   { fuzzBody(f, TypeSealedSecret) }
 func FuzzDecodeSealingKey(f *testing.F)     { fuzzBody(f, TypeSealingKey) }
@@ -126,3 +129,6 @@ func FuzzDecodeAlert(f *testing.F)          { fuzzBody(f, TypeAlert) }
 func FuzzDecodeCACertificate(f *testing.F)  { fuzzBody(f, TypeCACertificate) }
 func FuzzDecodeEvent(f *testing.F)          { fuzzBody(f, TypeEvent) }
 func FuzzDecodeCapture(f *testing.F)        { fuzzBody(f, TypeCapture) }
+func FuzzDecodeLineConfig(f *testing.F)     { fuzzBody(f, TypeLineConfig) }
+func FuzzDecodeLineKey(f *testing.F)        { fuzzBody(f, TypeLineKey) }
+func FuzzDecodeLineState(f *testing.F)      { fuzzBody(f, TypeLineState) }

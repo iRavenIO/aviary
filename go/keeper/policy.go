@@ -108,7 +108,11 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 	if err != nil {
 		return run.Terms{}, askRules{}, err
 	}
-	base, err := tree(map[string]any{keyMinutes: min(defaultMinutes, s.most), keyMode: pod.ModeAllowlist})
+	minutes := min(defaultMinutes, s.most)
+	if r.Line != nil {
+		minutes = s.most // it can wait for a Mac that sleeps, and its time runs on meanwhile
+	}
+	base, err := tree(map[string]any{keyMinutes: minutes, keyMode: pod.ModeAllowlist})
 	if err != nil {
 		return run.Terms{}, askRules{}, err
 	}
@@ -182,7 +186,7 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 		return t, askRules{}, nil
 	}
 	// And so does a secret that cannot be carried out: nothing has started yet.
-	if _, err := planOf(r.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil {
+	if _, err := planOf(r.Secrets, s.agent.tails(), start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil {
 		return run.Terms{}, askRules{}, err
 	}
 	if err := cloneBesideSecret(r); err != nil {
@@ -430,7 +434,7 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 	switch name {
 	case keyAnswerWait, keyAnswers, keyKinds:
 		c.raw[name] = v
-	case keyAgentModel, keyAgentEffort, keyAgentSignIn, keyAgentHooks, keyAgentFold:
+	case keyAgentModel, keyAgentEffort, keyAgentSignIn, keyAgentHooks, keyAgentFold, keyAgentGateway:
 		var text string
 		if json.Unmarshal(raw, &text) != nil {
 			return notHere(name, "it is no text")
@@ -448,6 +452,12 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 			return notHere(name, "it is not true or false")
 		}
 		c.out[name] = yes
+	case keyAgentCeiling:
+		var most int64
+		if json.Unmarshal(raw, &most) != nil || most < 1 {
+			return notHere(name, "it is no number")
+		}
+		c.out[name] = most
 	case keyMinutes:
 		if json.Unmarshal(raw, &c.minutes) != nil || c.minutes < 1 {
 			return notHere(name, "it is no number of minutes")
@@ -477,7 +487,7 @@ func (c *carrier) key(k policy.Key, name string, v policy.Value) error {
 		}
 		for i := range list {
 			r := &list[i]
-			if r.Credential != "" || r.Schema != "" || r.Protocol != "" && r.Protocol != "http" {
+			if r.Credential != "" || r.Schema != "" || r.ModelGateway != (pod.ModelGateway{}) || r.Protocol != "" && r.Protocol != "http" {
 				return notHere(name, "this keeper has rules for HTTP, without a credential and a schema")
 			}
 			r.Protocol = "http"

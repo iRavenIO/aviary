@@ -328,6 +328,19 @@
                   },
                   "x-aviary-note": "Arguments added after launch.argv when a run signs in this way."
                 },
+                "modelGateway": {
+                  "type": "object",
+                  "properties": {
+                    "variable": {
+                      "type": "string",
+                      "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+                      "x-aviary-note": "The variable that takes the address of the gateway."
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "x-aviary-note": "This way signs in at the model gateway of run.agent.modelGateway.address and not at the provider. {gateway} in launchArgs is its address. Only with setup.paste."
+                },
                 "signInFile": {
                   "type": "object",
                   "properties": {

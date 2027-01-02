@@ -57,6 +57,7 @@ require (
 	github.com/iRavenIO/aviary/gateway v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/defaults v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/files v0.0.0 // indirect
+	github.com/iRavenIO/aviary/go/line v0.0.0 // indirect
 	github.com/iRavenIO/aviary/go/policy v0.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
@@ -119,6 +120,7 @@ replace (
 	github.com/iRavenIO/aviary/go/files => ../files
 	github.com/iRavenIO/aviary/go/keeper => ../keeper
 	github.com/iRavenIO/aviary/go/kinds => ../kinds
+	github.com/iRavenIO/aviary/go/line => ../line
 	github.com/iRavenIO/aviary/go/link => ../link
 	github.com/iRavenIO/aviary/go/record => ../record
 	github.com/iRavenIO/aviary/go/recordsqlite => ../recordsqlite

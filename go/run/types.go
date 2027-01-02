@@ -89,8 +89,17 @@ type Request struct {
 	Policy       *PolicyDocument   `json:"policy,omitempty"`
 	Results      *ResultRequest    `json:"results,omitempty"`
 	Resumes      string            `json:"resumes,omitempty"`
+	Line         *LineRequest      `json:"line,omitempty"`
 	NetworkRules []map[string]any  `json:"network_rules,omitzero"`
 	Notify       *Notify           `json:"notify,omitempty"`
+}
+
+// LineRequest lets a run ask the Mac of its caller, over a connection that the Mac opens. Pin is the key of the Mac, and SSHKey the
+// public half of the one that may sign.
+type LineRequest struct {
+	Pin      string   `json:"pin"`
+	Channels []string `json:"channels"`
+	SSHKey   string   `json:"ssh_key,omitempty"`
 }
 
 // Program is what a run starts: a command with Argv and Cwd, or an agent.
@@ -161,9 +170,12 @@ type SecretRequest struct {
 	Name   string        `json:"name"`
 	Use    SecretUse     `json:"use"`
 	Source *SecretSource `json:"source,omitempty"`
+	// OnMac says that nobody sends the value: the Mac of the person adds it to each request, at the other end of the run's line. The
+	// keeper sets it from the definition of the agent, and no request can.
+	OnMac bool `json:"-"`
 }
 
-// SecretUse is a slot of an agent's definition, or hosts and a header.
+// SecretUse is a slot of an agent's definition, or hosts and a header. A slot has a host only for a model gateway.
 type SecretUse struct {
 	Slot     string   `json:"slot,omitempty"`
 	Choice   string   `json:"choice,omitempty"`
@@ -269,6 +281,7 @@ type Run struct {
 	IdleMinutes int               `json:"idle_minutes,omitempty"`
 	Resumes     string            `json:"resumes,omitempty"`
 	WaitingFor  *WaitingFor       `json:"waiting_for,omitempty"`
+	Standby     *Standby          `json:"standby,omitempty"`
 	CutOff      *CutOff           `json:"cut_off,omitempty"`
 	Policies    []PolicyRef       `json:"policies,omitzero"`
 	End         *End              `json:"end,omitempty"`
@@ -288,6 +301,15 @@ type WaitingFor struct {
 	Secrets []SecretStatus `json:"secrets"`
 	Until   Time           `json:"until"`
 }
+
+// Standby says why the program of a run stands still, and since when.
+type Standby struct {
+	Reason string `json:"reason"`
+	Since  Time   `json:"since"`
+}
+
+// StandbyLine is the one reason: the run needs its Mac, and the line is broken.
+const StandbyLine = "line"
 
 // CutOff says why a run is cut off.
 type CutOff struct {

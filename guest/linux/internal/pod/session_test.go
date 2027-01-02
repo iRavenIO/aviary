@@ -349,6 +349,42 @@ func TestStopEndsAProgramThatRefuses(t *testing.T) {
 	want[link.Stopped](k)
 }
 
+// A run stands still: what it has stops, what starts meanwhile waits, and a stop still lets the program end by itself.
+func TestTheRunStandsStill(t *testing.T) {
+	p := startPod(t, &fakeMachine{}, nil)
+	k := p.keeper.greet().configure()
+	k.send(shell(link.MainExec, `trap "echo over; exit 7" TERM; echo ready; while :; do sleep 0.05; done`))
+	want[link.Started](k)
+	out := k.stream("output/main")
+	if _, err := io.ReadFull(out, make([]byte, 6)); err != nil {
+		t.Fatal(err)
+	}
+	k.send(link.Halt{On: true})
+	k.send(link.Halt{On: true})
+	k.send(shell("second", "true"))
+	started := make(chan struct{})
+	go func() {
+		want[link.Started](k)
+		close(started)
+	}()
+	select {
+	case <-started:
+		t.Fatal("a program started while the run stood still")
+	case <-time.After(300 * time.Millisecond):
+	}
+	k.send(link.Halt{})
+	<-started
+	if got := want[link.Exited](k); got.ID != "second" {
+		t.Fatalf("%+v", got)
+	}
+	k.send(link.Halt{On: true})
+	k.send(link.Stop{GraceSeconds: 60})
+	if got := want[link.Exited](k); got.Status != 7 {
+		t.Errorf("the program could not end by itself: %+v", got)
+	}
+	want[link.Stopped](k)
+}
+
 func TestStopDoesNotWaitForAStart(t *testing.T) {
 	inside := make(chan struct{})
 	hang := func(ctx context.Context) error { close(inside); <-ctx.Done(); return ctx.Err() }

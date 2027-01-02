@@ -50,19 +50,19 @@ func words(h http.Header, name, word string, fold bool) bool {
 }
 
 // opening checks the request for a stream and gives the key of the answer.
-func opening(r *http.Request) (string, error) {
+func opening(r *http.Request, protocol string) (string, error) {
 	key := r.Header.Get("Sec-WebSocket-Key")
 	b, err := base64.StdEncoding.DecodeString(key)
 	if err != nil || len(b) != 16 || !words(r.Header, "Connection", "upgrade", true) || !words(r.Header, "Upgrade", "websocket", true) ||
-		r.Header.Get("Sec-WebSocket-Version") != "13" || !words(r.Header, "Sec-WebSocket-Protocol", subprotocol, false) {
-		return "", &run.Error{Code: run.InvalidRequest, Message: "This call is a WebSocket with the subprotocol " + subprotocol + "."}
+		r.Header.Get("Sec-WebSocket-Version") != "13" || !words(r.Header, "Sec-WebSocket-Protocol", protocol, false) {
+		return "", &run.Error{Code: run.InvalidRequest, Message: "This call is a WebSocket with the subprotocol " + protocol + "."}
 	}
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) //nolint:gosec // see the import
 	return base64.StdEncoding.EncodeToString(sum[:]), nil
 }
 
 // upgrade makes a stream of the connection. accept comes from opening.
-func upgrade(w http.ResponseWriter, accept string) (*socket, error) {
+func upgrade(w http.ResponseWriter, accept, protocol string) (*socket, error) {
 	conn, both, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func upgrade(w http.ResponseWriter, accept string) (*socket, error) {
 	s := &socket{conn: conn, in: both.Reader}
 	_ = conn.SetWriteDeadline(time.Now().Add(takeWait))
 	_, err = io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+
-		accept+"\r\nSec-WebSocket-Protocol: "+subprotocol+"\r\nAviary-Request-Id: "+w.Header().Get("aviary-request-id")+"\r\n\r\n")
+		accept+"\r\nSec-WebSocket-Protocol: "+protocol+"\r\nAviary-Request-Id: "+w.Header().Get("aviary-request-id")+"\r\n\r\n")
 	if err != nil {
 		_ = conn.Close()
 		return nil, err

@@ -3,6 +3,7 @@ package runs
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,6 +214,28 @@ func TestTheFoldersOfAnAgent(t *testing.T) {
 	mounts, volume := container(t, p, "agent").VolumeMounts, p.Spec.Volumes[len(p.Spec.Volumes)-1]
 	if m := mounts[len(mounts)-1]; m.MountPath != "/etc/claude-code" || m.Name != volume.Name || m.ReadOnly || volume.EmptyDir == nil {
 		t.Errorf("%+v %+v", m, volume)
+	}
+}
+
+func TestTheKeeperOfALine(t *testing.T) {
+	p := keeperPod(Config{KeeperImage: keeperI}, runNS, "run_x", "keeper-run-x", "keeper-link-x", firstKeeper, false)
+	before := len(p.Spec.Containers)
+	withLine(Config{KeeperImage: keeperI}, &p.Spec)
+	line, users := container(t, p, "line"), map[int64]bool{}
+	for _, c := range p.Spec.Containers {
+		users[*c.SecurityContext.RunAsUser] = true
+		for _, m := range c.VolumeMounts {
+			for _, other := range []string{"keeper", "injector"} {
+				pair := other + "-line"
+				if (m.Name == pair) != strings.HasSuffix(m.MountPath, "/"+pair) || m.Name == pair && c.Name != other && c.Name != "line" {
+					t.Errorf("%s has the folder %s", c.Name, pair)
+				}
+			}
+		}
+	}
+	if len(p.Spec.Containers) != before+1 || len(users) != before+1 || line.Image != keeperI || len(line.VolumeMounts) != 2 || len(line.Env) != 0 ||
+		!*line.SecurityContext.ReadOnlyRootFilesystem || len(line.SecurityContext.Capabilities.Add) != 0 {
+		t.Errorf("%+v", line)
 	}
 }
 

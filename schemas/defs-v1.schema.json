@@ -1140,6 +1140,51 @@
               "x-aviary-group": "Agent",
               "x-aviary-help": "Picks the way the agent signs in."
             },
+            "modelGateway": {
+              "type": "object",
+              "properties": {
+                "address": {
+                  "type": "string",
+                  "pattern": "^https://[a-z0-9][a-z0-9-]{0,62}([.][a-z0-9][a-z0-9-]{0,62}){1,8}(/[A-Za-z0-9._~-]{1,64}){0,8}$",
+                  "x-aviary-note": "The address of a model gateway in the place of the provider, with what stands before the paths of the provider's API and no slash at the end. It is on port 443. The agent then signs in with a key for this address, and the hosts of its providers are closed. Not a project key: a project's file could send the key to another host. Not set: the provider.",
+                  "x-aviary-levels": [
+                    "G",
+                    "R"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "agent",
+                  "x-aviary-order": "none",
+                  "x-aviary-order-why": "No address is stricter than another.",
+                  "x-aviary-title": "Model gateway",
+                  "x-aviary-group": "Agent",
+                  "x-aviary-help": "Sends the agent's calls to this address and not to the provider."
+                },
+                "ceiling": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000000000,
+                  "x-aviary-note": "What one run may cost at the model gateway, in the gateway's own unit. The gateway counts and refuses. Without an address it does nothing.",
+                  "x-aviary-levels": [
+                    "G",
+                    "P",
+                    "R"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-policy": "policy",
+                  "x-aviary-applies": "both",
+                  "x-aviary-part": "agent",
+                  "x-aviary-order": "lower",
+                  "x-aviary-order-why": "The run may cost less. Without a value the gateway's own ceilings hold.",
+                  "x-aviary-title": "Ceiling of a run",
+                  "x-aviary-group": "Agent",
+                  "x-aviary-help": "The most that one run may cost at the model gateway, in the gateway's unit."
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            },
             "hookSet": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
@@ -1336,6 +1381,8 @@
           "run.vm.cpus",
           "run.vm.memory",
           "run.agent.signIn",
+          "run.agent.modelGateway.address",
+          "run.agent.modelGateway.ceiling",
           "run.agent.hookSet",
           "run.agent.fold",
           "run.agent.subagents",
@@ -1405,6 +1452,7 @@
           "run.agent.effort",
           "run.agent.importSettings",
           "run.agent.signIn",
+          "run.agent.modelGateway.ceiling",
           "run.agent.hookSet",
           "run.agent.fold",
           "run.agent.subagents",
@@ -1434,6 +1482,8 @@
           "run.env",
           "run.agent.args",
           "run.agent.signIn",
+          "run.agent.modelGateway.address",
+          "run.agent.modelGateway.ceiling",
           "run.agent.mcp.allow",
           "run.image.version"
         ]

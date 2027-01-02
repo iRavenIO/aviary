@@ -243,6 +243,10 @@ final class FakeRecords: RunRecords, Sendable {
         log.add("records.modelCallLimit \(calls)")
     }
 
+    func recordModelGatewayCeiling(_ id: RunID, of: String) async {
+        log.add("records.modelGatewayCeiling \(of)")
+    }
+
     func setFailure(_ id: RunID, reason: String) async throws(AviaryError) {
         state.withLock { $0.failure[id] = reason }
     }

@@ -54,7 +54,7 @@ func (ex *exchange) foldRequest(body []byte) (foldedBody, bool) {
 		return foldedBody{}, false
 	}
 	s.foldRuns.Add(1)
-	if d.Schema != anthropic.Schema || req.Method != anthropic.Method || req.Path != anthropic.Path {
+	if _, path := d.ModelGateway.Call("", req.Path); d.Schema != anthropic.Schema || req.Method != anthropic.Method || path != anthropic.Path {
 		return foldedBody{}, false
 	}
 	if len(body) > fold.MaxBodyBytes {

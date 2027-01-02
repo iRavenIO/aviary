@@ -83,7 +83,7 @@ jobs:
           for program in aviary-operator aviary-relay aviary-core aviary-netcheck; do
             try system "/usr/local/bin/$program" --version | grep -F "$VERSION"
           done
-          for program in aviary-keeper av-netstack av-proxy av-injector; do
+          for program in aviary-keeper av-netstack av-proxy av-injector av-line; do
             try keeper "/usr/local/bin/$program" --version | grep -F "$VERSION"
           done
           try base /usr/local/bin/node --version

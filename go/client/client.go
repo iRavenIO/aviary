@@ -336,26 +336,11 @@ func (c *Client) SendSecrets(ctx context.Context, run Run, secrets []Secret, val
 	if secrets = toSeal(secrets); len(secrets) == 0 {
 		return nil
 	}
-	var key signedKey
-	err := c.supply(ctx, func() error {
-		r, err := c.request(ctx, http.MethodGet, "/runs/"+id+"/sealing-key", nil, nil, "")
-		if err != nil {
-			return err
-		}
-		key = signedKey{}
-		_, err = c.json(r, http.StatusOK, &key)
-		return err
-	})
+	body, err := c.runKeys(ctx, run)
 	if err != nil {
 		return err
 	}
-	if c.caller == "" && c.cluster != nil {
-		// A later call with a new client: the cluster says who this is.
-		if c.caller, err = c.cluster.front.Who(ctx); err != nil {
-			return err
-		}
-	}
-	public, err := key.open(c.core, id, run.asked, c.caller, time.Now())
+	public, err := sealingKey(body)
 	if err != nil {
 		return err
 	}

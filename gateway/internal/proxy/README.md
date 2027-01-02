@@ -9,7 +9,7 @@ checks model API requests and sends each allowed one to `av-injector`.
 |---|---|
 | `proxy.go` | `Config`, `Server`, start and control messages |
 | `source.go`, `conn.go`, `stream.go`, `exchange.go` | Streams from the stack and one request at a time |
-| `injector_channel.go`, `injector_header.go` | The channel to the injector |
+| `injector_channel.go`, `injector_header.go` | The channel to the injector (see [passfd](../passfd/README.md)) |
 | `budget.go` | Memory budget for buffered bodies |
 | `bypass.go` | The TLS bypass list, and the relay to the injector it shares with SSH |
 | `ssh.go` | SSH on port 22 |
@@ -17,6 +17,7 @@ checks model API requests and sends each allowed one to `av-injector`.
 | `testdata/ssh_kex.json` | The server's side of real `sshd` exchanges with keys made for them and thrown away; `aviaryd`'s tests read it too |
 | `fold.go` | Where the turn fold is applied |
 | `modelcalls.go` | The count of the calls to a model, and the refusal at `run.maxModelCalls` |
+| `modelgateway.go` | Calls through a model gateway: the id and the ceiling of the run in each of them, and the reason of a refusal |
 | `tap.go`, `decoders.go` | The copy of each exchange: capture records and model decoders |
 | `*_test.go` | Unit, fuzz and streaming tests |
 
@@ -43,6 +44,7 @@ cd gateway && go doc ./internal/proxy
   that wait to grow, one that fits in what is free is served. When none fits, one is refused at
   once, so the others go on.
 - No body buffer is larger than the body's limit. A longer body is answered 403 with the limit.
+- For a model gateway, every field of the box that begins with `Odin-` is removed, and the run's own ones are added.
 - Each inspected body is captured in full.
 - For a host on the bypass list, port 443 only, TLS is not ended.
 - Port 22 takes only SSH 2.0, relayed unchanged; only the server's clear-text key exchange is

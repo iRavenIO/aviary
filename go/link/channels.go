@@ -63,12 +63,15 @@ var (
 	FilesChannel = Channel{Name: "files", Lane: Main, Class: Bulk, Opener: KeeperSide, Many: true}
 	// ReportsChannel carries what the guest saw, as messages.
 	ReportsChannel = Channel{Name: "reports", Lane: Main, Class: Interactive, Opener: GuestSide, Sender: GuestSide}
+	// SignChannel carries one question for a signature with the SSH key of the person, and its answer: one message of an SSH
+	// agent each way, with its length before it (WriteSigned). The guest opens one only after a Configure that allowed it.
+	SignChannel = Channel{Name: "sign", Lane: Main, Class: Interactive, Opener: GuestSide, Many: true}
 	// TunnelChannel carries the packets of the program's network. See WritePacket.
 	TunnelChannel = Channel{Name: "tunnel", Lane: Frames, Class: Interactive, Opener: GuestSide}
 )
 
 var channels = []Channel{
-	ControlChannel, InputChannel, OutputChannel, ErrorChannel, FilesChannel, ReportsChannel, TunnelChannel,
+	ControlChannel, InputChannel, OutputChannel, ErrorChannel, FilesChannel, ReportsChannel, SignChannel, TunnelChannel,
 }
 
 // MainExec is the id of the run's own program. Every other id is an exec beside it.
@@ -176,6 +179,7 @@ const (
 	kindSignal     kind = 0x03
 	kindResize     kind = 0x04
 	kindStop       kind = 0x05
+	kindHalt       kind = 0x06
 	kindHello      kind = 0x41
 	kindConfigured kind = 0x42
 	kindStarted    kind = 0x43
@@ -240,6 +244,9 @@ type Configure struct {
 	// ResumeSeconds is how long the program may go on without its keeper when the link breaks. 0 is DefaultResume; at
 	// most MaxResume.
 	ResumeSeconds int `json:"resume_seconds"`
+	// Sign says that programs may ask for a signature with the SSH key of the person. A guest that does not know the member
+	// refuses the message.
+	Sign bool `json:"sign,omitempty"`
 }
 
 // The time that a program goes on without its keeper.
@@ -323,6 +330,12 @@ type Signal struct {
 // Signals are the names that Signal knows.
 var Signals = []string{"SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGKILL", "SIGUSR1", "SIGUSR2"}
 
+// Halt makes every process of the run stand still, or go on. None ends, and what starts meanwhile waits. The requests about
+// files are answered as before.
+type Halt struct {
+	On bool `json:"on"`
+}
+
 // Resize gives the terminal of a program another size.
 type Resize struct {
 	ID   string `json:"id"`
@@ -369,6 +382,7 @@ func (Started) kind() kind    { return kindStarted }
 func (NotStarted) kind() kind { return kindNotStarted }
 func (Signal) kind() kind     { return kindSignal }
 func (Resize) kind() kind     { return kindResize }
+func (Halt) kind() kind       { return kindHalt }
 func (Exited) kind() kind     { return kindExited }
 func (Stop) kind() kind       { return kindStop }
 func (Stopped) kind() kind    { return kindStopped }
@@ -478,6 +492,7 @@ func (m Signal) check() error {
 	return must(ValidID(m.ID) && slices.Contains(Signals, m.Signal), "signal")
 }
 
+func (Halt) check() error     { return nil }
 func (m Resize) check() error { return must(ValidID(m.ID) && m.Size.valid(), "resize") }
 
 func (m Exited) check() error {
@@ -602,6 +617,8 @@ func decodeMessage(k kind, b []byte) (Message, error) {
 		return strictly[Signal](b)
 	case kindResize:
 		return strictly[Resize](b)
+	case kindHalt:
+		return strictly[Halt](b)
 	case kindExited:
 		return strictly[Exited](b)
 	case kindStop:

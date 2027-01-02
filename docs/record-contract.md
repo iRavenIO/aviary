@@ -504,7 +504,7 @@ with markers, wrote this origin. A `lifecycle` record of trust `host` with a tex
 | `start` | At the first move to Running, once. It need not be `seq` 1: an event of the start can come before it | `state` = `running`; `clock` = `host-realtime`; `policy`: the text `none`, or `{"id", "version", "source", "sha384"}` with the bare hex digest of the document; `source` may be `server`, a server's document also has `fetchedAt` (microseconds), and when several documents took part `layers` names each with the same members, strongest first, while the members beside it are those of the first; absent when not known; `heartbeatSeconds`, below |
 | `heartbeat` | While the run is running or paused, every `log.heartbeatSeconds` (60 unless set; 15 to 600) | none |
 | `sleep`, `wake` | When the Mac sleeps and wakes. A cluster writes neither | none |
-| `end` | At the move to an end state, once, by the run's own writer | `state` = `completed`, `failed` or `interrupted`; `reason` = `time-limit`, or `model-call-limit` with `modelCallLimit`, the limit, when so. On a cluster `reason` is one of the run API's `EndReason`, with a hyphen for each underscore: `exited`, `paused`, `stopped`, `time-limit`, `idle`, `keeper-lost`, `not-supplied`, `not-started`, `machine-lost`. With `failed` a cluster also writes `failure`, the code of the run API, and `failureText`, one sentence for a person. A Mac writes only `time-limit`; a verifier takes any text |
+| `end` | At the move to an end state, once, by the run's own writer | `state` = `completed`, `failed` or `interrupted`; `reason` = `time-limit`, `model-call-limit` with `modelCallLimit`, the limit, or `model-gateway-ceiling`, when so. On a cluster `reason` is one of the run API's `EndReason`, with a hyphen for each underscore: `exited`, `paused`, `stopped`, `time-limit`, `idle`, `keeper-lost`, `not-supplied`, `not-started`, `machine-lost`. With `failed` a cluster also writes `failure`, the code of the run API, and `failureText`, one sentence for a person. A Mac writes only `time-limit`; a verifier takes any text |
 
 - **The interval.** The start marker may hold `heartbeatSeconds`: the time between two
   heartbeats, a whole number of seconds from 15 to 600, the range of the setting. The writer always
@@ -705,6 +705,24 @@ The start marker's form has no member for a level, so these are records of their
 
 A wall that falls while the program runs is a record of the kind `alert` with `alert` = `wall`, `detail`, and where they
 are known `listener` (the address that was reached) and `visitor` (who came). It stands before the end marker.
+
+### 7.3b The line to the Mac of a run on a cluster: kind `system`, `note` = `line`
+
+| `step` | Other attributes | Says |
+|---|---|---|
+| `allowed` | `channels`: an array of `sign`, `model`, `files` | At the start: what the run may ask the Mac of its person for. Actor: who made the run |
+| `up`, `down` | | The line stands, or is broken. No actor. At most one record in 5 seconds, so a shorter break is not in the log |
+
+A run that needs its Mac for all that it does (`model`, `files`) stands still when the line was broken for 30 seconds. Its
+records have `note` = `standby`, the kind `system` and no actor. `step` = `begun` has `since`, when the line broke, and says that
+every process of the program was stopped and none was ended. `step` = `over` says that they go on.
+
+Each question for a signature is a `note` = `access-request` with `kind` = `ssh`, as in 7.3, with the steps `raised`, `answered`,
+`expired` and `dropped` (the program that asked is gone). `target` is `user@host` or `a commit or a tag`. It has `fingerprint`, the
+key of the person, and for a connection `hostKey`, the key that the server proved. Each signature is one `answered` with `once` or
+`session`, and its actor is who made the run. A question that the Mac did not show to the person is an `answered` with `deny`,
+without an actor and with `refused`: `not_chosen` (another key), `not_known` (no connection or commit that it could check) or
+`no_key` (it could not sign).
 
 ### 7.4 Order against the network's events
 

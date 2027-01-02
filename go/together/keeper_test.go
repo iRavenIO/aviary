@@ -60,6 +60,17 @@ func keeperRole(ctx context.Context, file, message string) error {
 		}
 		_ = h.Close()
 	}
+	if c.Request.Line != nil { // three more
+		var streams net.Conn
+		for i, to := range []*net.Conn{&conns.Line.Control, &conns.Line.Records, &streams} {
+			h := os.NewFile(uintptr(10+i), "av-line") //nolint:gosec // small
+			if *to, err = net.FileConn(h); err != nil {
+				return err
+			}
+			_ = h.Close()
+		}
+		conns.Streams = pod.NewStreams(streams.(*net.UnixConn))
+	}
 	c.Connect = func(context.Context) (*pod.Conns, error) { return &conns, nil }
 	k, err := keeper.New(c)
 	if err != nil {

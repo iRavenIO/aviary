@@ -9,8 +9,10 @@ Runs in real pods: a throwaway cluster (kind), the chart, and the images built f
 | `run.sh` | A command and its exit status; the network is closed but for the one host on the list; a run whose keeper is lost |
 | `agents.sh` | Claude Code and Codex go through whole runs; a hostile project gets nothing that the rules forbid |
 | `live.sh` | A person opens and closes a host in a live run, types into terminals of other sizes, and a policy refuses a change |
-| `term.py` | A terminal for `live.sh`: it types, waits for a text and changes the size of its window |
+| `term.py` | A terminal for `live.sh` and `sign.sh`: it types, waits for a text and changes the size of its window |
+| `sign.sh`, `git.Dockerfile` | A commit and a connection to a Git server are signed with a key that stays outside the cluster |
 | `logs.sh` | Keeps what the pods of the runs say. The job shows it when a case fails |
+| `mac-model.sh` | Claude Code and Codex with a made-up sign-in that stays on this machine: a line that is away until the run stands still, a renewed sign-in, and a search for it in the cluster |
 | `keeper.Dockerfile` | The keeper image with an injector that answers as a model. No release builds it |
 
 ## How to use it
@@ -22,6 +24,8 @@ tests/cluster/up.sh out /tmp/place
 tests/cluster/run.sh /tmp/place
 tests/cluster/agents.sh /tmp/place   # after run.sh: it puts the double of the model in the place of the real way out
 tests/cluster/live.sh /tmp/place     # after agents.sh
+tests/cluster/sign.sh /tmp/place     # puts the keeper of the product back
+tests/cluster/mac-model.sh /tmp/place
 kind delete cluster --name aviary && docker rm -f aviary-images
 ```
 

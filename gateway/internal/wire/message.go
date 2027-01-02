@@ -58,6 +58,11 @@ const (
 	// are sealed to, and TypeSealingKey is the answer (ADR 0022).
 	TypeMakeSealingKey Type = "make-sealing-key"
 	TypeSealingKey     Type = "sealing-key"
+	// TypeLineConfig tells av-line whose Mac it may speak with. It answers with TypeLineKey, and then tells in
+	// TypeLineState whether the line stands (ADR 0025).
+	TypeLineConfig Type = "line-config"
+	TypeLineKey    Type = "line-key"
+	TypeLineState  Type = "line-state"
 	// TypeSealedSecret hands av-injector a sealed value, and TypeSecretOpened
 	// says whether it opened.
 	TypeSealedSecret Type = "sealed-secret"
@@ -65,6 +70,8 @@ const (
 	// TypeModelCallLimit says that av-proxy refused a call to a model because the run had made all that its limit
 	// allows. It is sent once, by av-proxy.
 	TypeModelCallLimit Type = "model-call-limit"
+	// TypeModelGatewayCeiling says that the model gateway refused a call because a ceiling of cost is reached. Once in a run.
+	TypeModelGatewayCeiling Type = "model-gateway-ceiling"
 	// TypeKeyQuestion asks whether a key of the person may go into a request.
 	// Only av-injector sends it.
 	TypeKeyQuestion Type = "key-question"
@@ -136,27 +143,31 @@ var registry = map[Type]entry{
 	TypeMakeSealingKey: {ControlChannel, decodePlain[MakeSealingKey]},
 	TypeSealedSecret:   {ControlChannel, decodePlain[SealedSecret]},
 	TypeSealingKey:     {RecordChannel, decodePlain[SealingKey]},
+	TypeLineConfig:     {ControlChannel, decodePlain[LineConfig]},
+	TypeLineKey:        {RecordChannel, decodePlain[LineKey]},
+	TypeLineState:      {RecordChannel, decodePlain[LineState]},
 	TypeSecretOpened:   {RecordChannel, decodePlain[SecretOpened]},
 	TypeKeyQuestion:    {RecordChannel, decodePlain[KeyQuestion]},
 	TypeKeyUse:         {RecordChannel, decodePlain[KeyUse]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeBlockRanges:    {ControlChannel, decodePlain[BlockRanges]},
 	// Agent browser frames.
-	TypeSetBrowserSecret:  {ControlChannel, decodeSetBrowserSecret},
-	TypeBrowserCookies:    {ControlChannel, decodeBrowserCookies},
-	TypeClearBrowserScope: {ControlChannel, decodeClearBrowserScope},
-	TypeBrowserCookieSeen: {RecordChannel, decodeBrowserCookieSeen},
-	TypeConnection:        {RecordChannel, decodePlain[Connection]},
-	TypeSSHStream:         {RecordChannel, decodePlain[SSHStream]},
-	TypeSSHSession:        {RecordChannel, decodePlain[SSHSession]},
-	TypeExchange:          {RecordChannel, decodePlain[Exchange]},
-	TypeDropCounters:      {RecordChannel, decodePlain[DropCounters]},
-	TypeCloneLoginGone:    {RecordChannel, decodePlain[CloneLoginGone]},
-	TypeModelCallLimit:    {RecordChannel, decodePlain[ModelCallLimit]},
-	TypeAlert:             {RecordChannel, decodePlain[Alert]},
-	TypeCACertificate:     {RecordChannel, decodePlain[CACertificate]},
-	TypeEvent:             {RecordChannel, decodePlain[Event]},
-	TypeCapture:           {RecordChannel, decodePlain[Capture]},
+	TypeSetBrowserSecret:    {ControlChannel, decodeSetBrowserSecret},
+	TypeBrowserCookies:      {ControlChannel, decodeBrowserCookies},
+	TypeClearBrowserScope:   {ControlChannel, decodeClearBrowserScope},
+	TypeBrowserCookieSeen:   {RecordChannel, decodeBrowserCookieSeen},
+	TypeConnection:          {RecordChannel, decodePlain[Connection]},
+	TypeSSHStream:           {RecordChannel, decodePlain[SSHStream]},
+	TypeSSHSession:          {RecordChannel, decodePlain[SSHSession]},
+	TypeExchange:            {RecordChannel, decodePlain[Exchange]},
+	TypeDropCounters:        {RecordChannel, decodePlain[DropCounters]},
+	TypeCloneLoginGone:      {RecordChannel, decodePlain[CloneLoginGone]},
+	TypeModelCallLimit:      {RecordChannel, decodePlain[ModelCallLimit]},
+	TypeModelGatewayCeiling: {RecordChannel, decodePlain[ModelGatewayCeiling]},
+	TypeAlert:               {RecordChannel, decodePlain[Alert]},
+	TypeCACertificate:       {RecordChannel, decodePlain[CACertificate]},
+	TypeEvent:               {RecordChannel, decodePlain[Event]},
+	TypeCapture:             {RecordChannel, decodePlain[Capture]},
 }
 
 // ChannelOf returns the channel of a message type, or 0 for an unknown type.

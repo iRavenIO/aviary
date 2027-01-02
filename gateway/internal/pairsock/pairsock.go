@@ -10,6 +10,7 @@
 //	<base>/keeper-injector/sock/{control,records}
 //	<base>/netstack-proxy/sock/streams
 //	<base>/proxy-injector/sock/streams
+//	<base>/injector-line/sock/streams
 //
 // Of a pair, the part further from the program listens. It makes the folder
 // "sock" with its own user as the owner, and opens it to the other part only
@@ -39,6 +40,8 @@ const (
 	Proxy    Party = "proxy"
 	Injector Party = "injector"
 	Keeper   Party = "keeper"
+	// Line is there only in a run that may ask the Mac of its person.
+	Line Party = "line"
 )
 
 // The names of the sockets.
@@ -93,8 +96,10 @@ var pairs = []pair{
 	{"keeper-netstack", Keeper, Netstack, []socket{{name: Control}, {name: Records}, {name: Frames, packet: true}}},
 	{"keeper-proxy", Keeper, Proxy, []socket{{name: Control}, {name: Records}}},
 	{"keeper-injector", Keeper, Injector, []socket{{name: Control}, {name: Records}}},
+	{"keeper-line", Keeper, Line, []socket{{name: Control}, {name: Records}, {name: Streams}}},
 	{"netstack-proxy", Proxy, Netstack, []socket{{name: Streams}}},
 	{"proxy-injector", Injector, Proxy, []socket{{name: Streams}}},
+	{"injector-line", Injector, Line, []socket{{name: Streams}}},
 }
 
 func (p pair) other(self Party) Party {
@@ -104,9 +109,12 @@ func (p pair) other(self Party) Party {
 	return p.listener
 }
 
-func pairsOf(self Party) []pair {
+func pairsOf(self Party, without ...Party) []pair {
 	var own []pair
 	for _, p := range pairs {
+		if slices.Contains(without, p.other(self)) {
+			continue
+		}
 		if p.listener == self || p.connector == self {
 			own = append(own, p)
 		}
@@ -127,7 +135,7 @@ func Peers(self Party) []Party {
 type Config struct {
 	Base string
 	Self Party
-	// UIDs holds the user of Self and of every part in Peers(Self).
+	// UIDs holds the user of Self and of every part in Peers(Self). Line may be missing at the keeper and at the injector.
 	UIDs map[Party]uint32
 }
 
@@ -162,11 +170,18 @@ func (s *Set) Close() {
 // peer. It waits for parts that have not started, until ctx ends. It reads
 // nothing from any connection.
 func Open(ctx context.Context, cfg Config) (_ *Set, err error) {
-	own := pairsOf(cfg.Self)
+	var without []Party
+	if _, there := cfg.UIDs[Line]; !there && (cfg.Self == Keeper || cfg.Self == Injector) {
+		without = append(without, Line)
+	}
+	own := pairsOf(cfg.Self, without...)
 	if len(own) == 0 {
 		return nil, fmt.Errorf("unknown part %q", cfg.Self)
 	}
 	for _, p := range append(Peers(cfg.Self), cfg.Self) {
+		if slices.Contains(without, p) {
+			continue
+		}
 		if _, ok := cfg.UIDs[p]; !ok {
 			return nil, fmt.Errorf("no user given for %s", p)
 		}

@@ -28,6 +28,7 @@ const (
 	proxyUser
 	injectorUser
 	probeUser // in a pod of its own
+	lineUser  // only in a run with a line to a Mac
 )
 
 // linkFolder is where the guest program looks (guest/linux/internal/pod, LinkFolder).
@@ -216,6 +217,29 @@ func withGiven(s *corev1.PodSpec, secret string) {
 			c.VolumeMounts = append(c.VolumeMounts, read("given", givenFolder))
 		}
 	}
+}
+
+// withLine puts av-line beside a keeper, with a folder that it shares with the keeper and one with the injector (docs/adr/0025).
+func withLine(cfg Config, s *corev1.PodSpec) {
+	const withKeeper, withInjector = "keeper-line", "injector-line"
+	for i := range s.Containers {
+		switch c := &s.Containers[i]; c.Name {
+		case PartKeeper:
+			c.VolumeMounts = append(c.VolumeMounts, write(withKeeper, pairFolder+"/"+withKeeper))
+		case "injector": // the calls to the model that the Mac makes
+			c.VolumeMounts = append(c.VolumeMounts, write(withInjector, pairFolder+"/"+withInjector))
+			c.Args = append(c.Args, "--line-uid", strconv.FormatInt(lineUser, 10))
+		}
+	}
+	for _, pair := range []string{withKeeper, withInjector} {
+		s.Volumes = append(s.Volumes, empty(pair, "1Mi", corev1.StorageMediumMemory))
+	}
+	s.Containers = append(s.Containers, corev1.Container{
+		Name: "line", Image: cfg.KeeperImage, Command: []string{"/usr/local/bin/av-line"},
+		Args:            []string{"--pair-dir", pairFolder, "--keeper-uid", strconv.FormatInt(keeperUser, 10), "--injector-uid", strconv.FormatInt(injectorUser, 10)},
+		SecurityContext: closedIn(lineUser), Resources: size("10m", "500m", "32Mi", "256Mi", "16Mi", "64Mi"),
+		VolumeMounts: []corev1.VolumeMount{write(withKeeper, pairFolder+"/"+withKeeper), write(withInjector, pairFolder+"/"+withInjector)},
+	})
 }
 
 // pullSecretOf is the copy of the registry's login in a namespace of a run. No pod mounts it.

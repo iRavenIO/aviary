@@ -42,7 +42,9 @@ import (
 	"syscall"
 
 	"github.com/iRavenIO/aviary/gateway/internal/inject"
+	"github.com/iRavenIO/aviary/gateway/internal/nodump"
 	"github.com/iRavenIO/aviary/gateway/internal/pairsock"
+	"github.com/iRavenIO/aviary/gateway/internal/passfd"
 	"github.com/iRavenIO/aviary/gateway/internal/podmode"
 	"github.com/iRavenIO/aviary/gateway/internal/proxy"
 	"github.com/iRavenIO/aviary/gateway/internal/wire"
@@ -224,6 +226,7 @@ func readGiven(dir string) (map[string][]byte, error) {
 type channels struct {
 	control, records io.ReadWriteCloser
 	streams          *net.UnixConn
+	line             *net.UnixConn // nil: the run has no line to a Mac
 }
 
 // named takes the connections opened over named sockets.
@@ -232,6 +235,7 @@ func named(set *pairsock.Set) channels {
 		control: set.Take(pairsock.Keeper, pairsock.Control),
 		records: set.Take(pairsock.Keeper, pairsock.Records),
 		streams: set.Take(pairsock.Proxy, pairsock.Streams),
+		line:    set.Take(pairsock.Line, pairsock.Streams),
 	}
 }
 
@@ -266,7 +270,7 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 	if o.pod.On() {
 		cfg.Sealing = true
 		// Before any key is read, from a file or from the keeper.
-		if err := keepOutOfDumps(); err != nil {
+		if err := nodump.Set(); err != nil {
 			return 1, err
 		}
 		if cfg.SignIns, err = readSignIns(o.agents); err != nil {
@@ -295,6 +299,10 @@ func serve(o options, log *slog.Logger, sig <-chan os.Signal, newServer func(inj
 	defer func() { _ = control.Close() }()
 	defer func() { _ = records.Close() }()
 
+	if ch.line != nil {
+		defer func() { _ = ch.line.Close() }()
+		cfg.Line = passfd.New(ch.line).Open
+	}
 	cfg.Records = records
 	srv, err := newServer(cfg)
 	if err != nil {

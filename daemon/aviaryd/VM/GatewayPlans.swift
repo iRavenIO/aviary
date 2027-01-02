@@ -53,6 +53,8 @@ public struct GatewayPlanEntry: Sendable {
     /// `run.maxModelCalls`, and what is called when the run has made them all.
     public var maxModelCalls: Int?
     public var onModelCallLimit: (@Sendable () -> Void)?
+    /// Called when the model gateway refused a call because of a ceiling, with whose it is.
+    public var onModelGatewayCeiling: (@Sendable (String) -> Void)?
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -86,6 +88,7 @@ public struct GatewayPlanEntry: Sendable {
         plan.fold = fold
         plan.maxModelCalls = maxModelCalls
         plan.onModelCallLimit = onModelCallLimit
+        plan.onModelGatewayCeiling = onModelGatewayCeiling
         return plan
     }
 }

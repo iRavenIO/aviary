@@ -8,6 +8,7 @@ real run without a model, an account or a network connection.
 | Path | Content |
 |---|---|
 | `handler.go` | The fixed answers in the form of the Anthropic Messages API and the OpenAI Responses API |
+| `provider` | The stand-in as a program, for a client outside the gateway. It takes made-up sign-ins from a file |
 | `standin.go` | The server, its certificate, and the dial and resolver `av-injector` uses with it |
 | `standin_test.go` | Tests |
 
@@ -20,6 +21,9 @@ A word in the prompt chooses the answer:
 | `SPIKE-HOST` | A shell command that asks for two hosts, then a text with their exit statuses |
 | `SPIKE-SLEEP` | A shell command that waits for 100 seconds, then a text |
 | `SPIKE-ERROR` | HTTP 401 |
+
+With a sign-in, Codex asks `chatgpt.com/backend-api/wham/accounts/check` for the workspace of its account before its first call. The
+answer names the account that it asked with, and no other place.
 
 For Codex the command goes through the shell tool the request offers, at the top or in an
 `additional_tools` item. With most models that is `exec`, a custom tool that runs a script. When the

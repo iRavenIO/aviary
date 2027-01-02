@@ -33,6 +33,7 @@ type slot struct {
 	secret      []byte
 	hosts       []string // the only hosts of the secret; empty: the host of the rules
 	askHosts    []string // the hosts for which the person is asked first
+	onMac       bool     // no value is here: the Mac of the person adds it, at the other end of the line
 	// past holds the secrets set-credential replaced in this run, oldest
 	// first, so an answer that echoes one is still masked. It is
 	// guarded by Server.secretMu and wiped at the end of the run.
@@ -56,6 +57,7 @@ const (
 	ReasonUpstreamTLS      = "upstream certificate or TLS handshake refused"
 	ReasonUpstreamAnswer   = "upstream answer refused"
 	ReasonUpstreamTimeout  = "upstream server did not answer in time"
+	ReasonNoLine           = "the line to the Mac of the person could not be used"
 	ReasonRequestFailed    = "request from av-proxy ended early"
 	ReasonAnswerEndedEarly = "answer ended early"
 	ReasonCompressedAnswer = "upstream answer refused: compressed answer to a request that carried a secret"
@@ -160,6 +162,9 @@ func (s *Server) checkCredentials(st *state, req *httpcanon.Request, d policy.De
 		return verdict{status: 403, reason: ReasonPlaceholder, alert: wire.AlertPlaceholderMisuse}
 	}
 	sw := &swap{slot: sl, index: slotIndex}
+	if sl.onMac {
+		return verdict{swap: sw}
+	}
 	switch sl.kind {
 	case wire.CredentialHeader:
 		sw.value = sl.prefix + string(sl.secret)

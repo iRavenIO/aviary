@@ -1849,9 +1849,10 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 throw AviaryError(.invalidState, message: "The request is not valid.")
             }
             // Only the form of an agent id; any other text is an unknown agent and is not echoed.
-            guard let credentials = services.agentCredentials(checked.agentId) else {
+            guard let all = services.agentCredentials(checked.agentId) else {
                 throw AviaryError(.notFound, message: "The agent does not exist.")
             }
+            let credentials = RunModelGateway.ways(all, through: services.modelGateway())
             if let link = checked.link {
                 try await Self.chooseLink(link, credentials: credentials, services: services)
             }

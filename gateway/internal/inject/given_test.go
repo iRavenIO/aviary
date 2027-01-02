@@ -26,14 +26,7 @@ func givenEnv(t *testing.T, up *upstream, value []byte) *env {
 	up.cert = &c.good
 	e := newEnv(t, up, envOptions{roots: c.roots, given: map[string][]byte{apiSlot: value}})
 	e.send(givenConfig())
-	e.send(testStart(wire.ModeAllowlist))
-	deadline := time.Now().Add(5 * time.Second)
-	for e.srv.st.Load() == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("injector did not start")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	e.begin(wire.ModeAllowlist)
 	return e
 }
 

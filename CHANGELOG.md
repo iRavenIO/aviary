@@ -2,6 +2,13 @@
 
 What each version brings for a person who uses Aviary, newest first.
 
+## Next
+
+- **A model gateway.** `run.agent.modelGateway.address` sends the model calls of a run to a server of your own, with a key of that
+  server. The run then cannot reach the provider, and it ends with a clear reason when it reaches its ceiling there.
+- **The rules of a cluster change with the first upgrade too.** The first `helm upgrade` after an install kept the old `clusterPolicy` and
+  said nothing. Later upgrades were right.
+
 ## 0.15.1
 
 - Deleting a run works again while the lock is open. 0.15.0 refused it and showed no password dialog.
@@ -12,6 +19,10 @@ What each version brings for a person who uses Aviary, newest first.
   In a live run `aviary-run attach` is its terminal, `change` changes the allowed hosts, `requests` and `answer` are for the
   hosts that the program asks for, and `control` changes the mode, the model or the effort of Claude Code.
   `aviary-run create --resumes <run>` goes on with the conversation and the files of an ended run of yours.
+  A run can sign a commit and sign in over SSH with a key that stays on your Mac (`--sign-with`): `aviary-run line` checks each
+  request there and asks you.
+  Claude Code and Codex can also use the sign-in that they have on your Mac: it stays there, and `aviary-run line` makes the calls
+  to the model. While the Mac is away such a run stands still, and it goes on by itself when `aviary-run line` is back.
 
 ## 0.15.0
 

@@ -49,8 +49,12 @@ type Machine interface {
 	Start(ctx context.Context, s link.Start) (Process, error)
 	// Modes gives each permission mode that the hook of an agent reports, until stop is called.
 	Modes(said func(mode string)) (stop func(), err error)
+	// Signs lets the programs ask for a signature, until stop is called. ask gives the reply to one message of an SSH agent, or nil.
+	Signs(logf func(format string, a ...any), ask func(ctx context.Context, message []byte) []byte) (stop func(), err error)
 	// SignalAll sends a signal to every process of the program. It gives syscall.ESRCH when there is none.
 	SignalAll(sig syscall.Signal) error
+	// Halt makes every process of the program stand still, or go on, but for those that Start made for files.
+	Halt(on bool) error
 	// Drops says how many packets the filter threw away.
 	Drops(ctx context.Context) (uint64, error)
 }

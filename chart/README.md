@@ -79,11 +79,12 @@ the namespace `aviary-check` yourself, because the operator writes no Secret the
 **The first minute.** A `Run` or a `RunAccess` that was created before the rule `aviary-runs`, or in the first minute
 after it, is refused: nobody checked who created it. Create it again.
 
-**The rules for all runs** are the `ClusterPolicy` named `aviary`. The chart makes it from `clusterPolicy`. Change the values and
-upgrade; do not change the object, since the operator's network rule is made from the same value. On the first install a
-hook makes it after the kinds; from the next upgrade on it is an ordinary object of the release. The keeper applies
-`policy` to each run and refuses a key that it cannot carry out. `guardExceptions` (`host`, `port` and `reason`) names services
-that a run may reach although the guard closes them. A run gets root only at the level `vm` with `root: allow`.
+**The rules for all runs** are the `ClusterPolicy` named `aviary`. The chart makes it from `clusterPolicy`. Change the values
+and upgrade; do not change the object, since the operator's network rule is made from the same value. On the first install a
+hook makes it after the kinds. The first upgrade makes it anew, and from then on it is an ordinary object of the release; a run
+that is started in the moment between waits for it. The keeper applies `policy` to each run and refuses a key that it cannot
+carry out. `guardExceptions` (`host`, `port` and `reason`) names services that a run may reach although the guard closes them. A
+run gets root only at the level `vm` with `root: allow`.
 
 People need rights in their own namespace, given by its owner:
 

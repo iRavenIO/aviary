@@ -26,6 +26,16 @@ type Request struct {
 	Policy       *Policy                    `json:"policy,omitempty"`
 	// Resumes is an ended run of the same person, whose conversation and files this one goes on with.
 	Resumes string `json:"resumes,omitempty"`
+	// Line lets the run ask this Mac, over a connection that the Mac opens with Client.Line.
+	Line *Line `json:"line,omitempty"`
+}
+
+// Line names the key of the Mac for one run, and all that the run may ask for.
+type Line struct {
+	Pin      string   `json:"pin"`
+	Channels []string `json:"channels"`
+	// SSHKey is the public half of the key that may sign, without a comment. The programs of the run see it.
+	SSHKey string `json:"ssh_key,omitempty"`
 }
 
 // Policy is the policy of the client. It can only tighten.
@@ -113,6 +123,11 @@ type Run struct {
 			State string `json:"state"`
 		} `json:"secrets"`
 	} `json:"waiting_for"`
+	// Standby is nil while the program does not stand still.
+	Standby *struct {
+		Reason string `json:"reason"`
+		Since  string `json:"since"`
+	} `json:"standby"`
 	End *struct {
 		Reason     string `json:"reason"`
 		ExitStatus *int   `json:"exit_status"`

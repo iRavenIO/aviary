@@ -142,8 +142,8 @@ func TestArguments(t *testing.T) {
 		// want is the answer for av-netstack and av-proxy, then av-injector.
 		want, injector uint32
 	}{
-		{"pair of streams", "socketpair", []uint64{1, 1 | 0x80800}, yes, no},
-		{"pair of streams, junk above", "socketpair", []uint64{1 | junk, 1 | junk}, yes, no},
+		{"pair of streams", "socketpair", []uint64{1, 1 | 0x80800}, yes, yes},
+		{"pair of streams, junk above", "socketpair", []uint64{1 | junk, 1 | junk}, yes, yes},
 		{"pair of datagrams", "socketpair", []uint64{1, 2}, no, no},
 		{"pair of another family", "socketpair", []uint64{2, 1}, no, no},
 		{"TCP", "socket", []uint64{2, 1 | 0x80800}, no, yes},

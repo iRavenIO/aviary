@@ -119,6 +119,11 @@ func CheckOffer(r Request, p Place) error {
 	case r.Results != nil && r.Results.Push != nil:
 		return notOffered("results.push", "This version pushes no branch. Take the patch.")
 	}
+	if r.Line != nil {
+		if err := feature("line", "line"); err != nil {
+			return err
+		}
+	}
 	if r.Resumes != "" {
 		if err := feature("resumes", "resume"); err != nil {
 			return err

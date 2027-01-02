@@ -32,7 +32,7 @@ jobs:
   pods:
     name: Runs in pods
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       VERSION: 0.0.0
     steps:
@@ -76,6 +76,8 @@ jobs:
       - name: Make the cluster and install Aviary
         id: place
         run: |
+          # Each node and each `kubectl logs --follow` takes some, and the default is for one machine.
+          sudo sysctl -q fs.inotify.max_user_instances=1024 fs.inotify.max_user_watches=524288
           tests/cluster/up.sh out "$RUNNER_TEMP/place"
           nohup tests/cluster/logs.sh "$RUNNER_TEMP/said" > /dev/null 2>&1 &
       - name: Runs in pods
@@ -85,6 +87,12 @@ jobs:
       - name: Live runs in pods
         if: ${{ !cancelled() && steps.place.outcome == 'success' }}
         run: tests/cluster/live.sh "$RUNNER_TEMP/place"
+      - name: Signatures with a key that stays with the person
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/sign.sh "$RUNNER_TEMP/place"
+      - name: Agents whose sign-in stays on the Mac
+        if: ${{ !cancelled() && steps.place.outcome == 'success' }}
+        run: tests/cluster/mac-model.sh "$RUNNER_TEMP/place"
       - name: What was not tried
         if: always()
         run: |

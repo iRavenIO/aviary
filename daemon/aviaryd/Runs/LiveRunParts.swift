@@ -224,6 +224,12 @@ public struct StoredRunRecords: RunRecords {
         }
     }
 
+    public func recordModelGatewayCeiling(_ id: RunID, of: String) async {
+        await writeEvent(id, kind: "lifecycle") { db in
+            try db.setRunStat(id: id, RunModelGateway.member, .string(of))
+        }
+    }
+
     /// A `browser` event of source `host.vm`, trust `host`, made by `BrowserStep` only, so
     /// it carries the five fixed attributes and nothing else.
     public func recordBrowserStep(_ id: RunID, _ step: BrowserStep) async {
@@ -1744,6 +1750,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         } else {
             frozen.maxModelCalls = try RunModelCalls.policyCalls(policy)
         }
+        frozen.modelGateway = try RunModelGateway.read(run.agent, policy: policy)
         if frozen.maxModelCalls != nil {
             try RunModelCalls.refuseUnread(run.network?.tlsPassthrough ?? [])
         }
@@ -2341,6 +2348,7 @@ public final class LiveRunGateways: RunGateways {
             entry.fold = plan.fold
             entry.maxModelCalls = plan.maxModelCalls
             entry.onModelCallLimit = handlers.modelCallLimit
+            entry.onModelGatewayCeiling = handlers.modelGatewayCeiling
             try plans.register(entry, for: owner)
             starts.withLock { $0[run] = start }
         } catch {
@@ -2909,6 +2917,12 @@ extension GRDB.Database {
             return (
                 RunTimeLimit.reason(minutes),
                 ["reason": .string(RunEndReason.timeLimit.rawValue)]
+            )
+        }
+        if let of = RunModelGateway.reached(run) {
+            return (
+                RunModelGateway.reason(of),
+                ["reason": .string(RunEndReason.modelGatewayCeiling.rawValue)]
             )
         }
         return RunModelCalls.reached(run).map { calls in

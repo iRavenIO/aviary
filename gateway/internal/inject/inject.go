@@ -118,6 +118,8 @@ type Config struct {
 	// by the slot's name. The command reads them from the files of its pod; a
 	// Mac has none. They are wiped once the slots have their copies.
 	Given map[string][]byte
+	// Line opens a connection to the Mac of the person for one call to the model. nil: the run has none.
+	Line func() (net.Conn, error)
 	// Sealing says that this injector may make a key that clients seal the
 	// values of slots to (ADR 0022). Only the one of a keeper pod may.
 	Sealing bool
@@ -523,6 +525,13 @@ func (s *Server) configure(m wire.InjectorConfig) ([]netip.Prefix, error) {
 	if err != nil {
 		return nil, err
 	}
+	onMac := map[string]bool{}
+	for _, g := range m.Given {
+		if g.OnMac && s.cfg.Line == nil {
+			return nil, fmt.Errorf("%w: a slot is on the Mac, and there is no line", ErrControlFrame)
+		}
+		onMac[g.Slot] = g.OnMac
+	}
 	all := append(slices.Clone(m.Credentials), given...)
 	defer func() {
 		for _, c := range given {
@@ -535,6 +544,7 @@ func (s *Server) configure(m wire.InjectorConfig) ([]netip.Prefix, error) {
 		sl := &slot{
 			name: c.Slot, kind: c.Kind, header: c.Header, prefix: c.Prefix,
 			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()), hosts: slices.Clone(c.Hosts), askHosts: slices.Clone(c.AskHosts),
+			onMac: onMac[c.Slot],
 		}
 		if sl.kind == wire.CredentialBasic || sl.kind == wire.CredentialAuthorization {
 			sl.header = basicHeader
@@ -586,6 +596,7 @@ func ruleFromWire(r wire.Rule) policy.Rule {
 		ID: r.ID, Name: r.Name, Protocol: r.Protocol, Host: r.Host, Port: r.Port,
 		Methods: append([]string(nil), r.Methods...), Paths: append([]string(nil), r.Paths...),
 		Credential: r.Credential, MaxRequestBytes: &limit, WebSocket: r.WebSocket, Schema: r.Schema,
+		ModelGateway: policy.GatewayOf(policy.ModelGateway(r.ModelGateway)),
 	}
 }
 

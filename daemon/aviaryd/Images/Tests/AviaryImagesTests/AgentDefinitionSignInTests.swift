@@ -53,7 +53,7 @@ import Testing
         }
     }
 
-    @Test func bundledClaudeCodeHasThreeWays() throws {
+    @Test func bundledClaudeCodeHasItsWays() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -63,7 +63,13 @@ import Testing
         let slot = try #require(definition.credentials.first)
         #expect(slot.slot == "anthropic")
         #expect(slot.hosts == ["api.anthropic.com"])
-        #expect(slot.choices.map(\.id) == ["api-key", "subscription", "claude-code-mac"])
+        #expect(
+            slot.choices.map(\.id)
+                == ["api-key", "subscription", "claude-code-mac", "gateway-key"])
+        let gateway = slot.choices[3]
+        #expect(gateway.env == "ANTHROPIC_AUTH_TOKEN" && gateway.setup == .paste)
+        #expect(gateway.modelGateway == .init(variable: "ANTHROPIC_BASE_URL"))
+        #expect(slot.choices.prefix(3).allSatisfy { $0.modelGateway == nil })
         #expect(slot.choices[0].env == "ANTHROPIC_API_KEY")
         #expect(slot.choices[0].format == "{secret}")
         #expect(slot.choices[0].setup == .paste)

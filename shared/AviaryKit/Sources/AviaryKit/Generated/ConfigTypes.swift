@@ -639,6 +639,9 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
             public var id: String?
             /// Arguments added after launch.argv when a run signs in this way.
             public var launchArgs: [String]?
+            /// This way signs in at the model gateway of run.agent.modelGateway.address and not at
+            /// the provider. {gateway} in launchArgs is its address. Only with setup.paste.
+            public var modelGateway: ConfigAgentDefinition.CredentialsItem.ChoicesItem.ModelGateway?
             /// How the secret reaches Aviary: exactly one of paste, hostCommand, hostKeychain and
             /// hostFile.
             public var setup: ConfigAgentDefinition.CredentialsItem.ChoicesItem.Setup?
@@ -655,6 +658,7 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
                 hint: String? = nil,
                 id: String? = nil,
                 launchArgs: [String]? = nil,
+                modelGateway: ConfigAgentDefinition.CredentialsItem.ChoicesItem.ModelGateway? = nil,
                 setup: ConfigAgentDefinition.CredentialsItem.ChoicesItem.Setup? = nil,
                 signInFile: ConfigAgentDefinition.CredentialsItem.ChoicesItem.SignInFile? = nil,
                 title: String? = nil
@@ -665,9 +669,26 @@ public struct ConfigAgentDefinition: Codable, Sendable, Equatable, Hashable {
                 self.hint = hint
                 self.id = id
                 self.launchArgs = launchArgs
+                self.modelGateway = modelGateway
                 self.setup = setup
                 self.signInFile = signInFile
                 self.title = title
+            }
+
+            /// This way signs in at the model gateway of run.agent.modelGateway.address and not at
+            /// the provider. {gateway} in launchArgs is its address. Only with setup.paste.
+            ///
+            /// Schema:
+            /// agent-definition-v1.schema.json#/properties/credentials/items/properties/choices/items/properties/modelGateway.
+            public struct ModelGateway: Codable, Sendable, Equatable, Hashable {
+                /// The variable that takes the address of the gateway.
+                public var variable: String?
+
+                public init(
+                    variable: String? = nil
+                ) {
+                    self.variable = variable
+                }
             }
 
             /// How the secret reaches Aviary: exactly one of paste, hostCommand, hostKeychain and
@@ -2463,6 +2484,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         /// The agent's model, passed through the agent definition's modelArgs. Letters, digits,
         /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.
         public var model: String?
+        public var modelGateway: ConfigRun.Agent.ModelGateway?
         /// The sign-in way of the run's agent: the id of a way in the credentials block of the
         /// agent's definition. Not set: the only way that has a stored credential, or the first in
         /// the definition's order when several have one.
@@ -2479,6 +2501,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             importSettings: Bool? = nil,
             mcp: ConfigRun.Agent.Mcp? = nil,
             model: String? = nil,
+            modelGateway: ConfigRun.Agent.ModelGateway? = nil,
             signIn: String? = nil,
             skipPermissions: Bool? = nil,
             subagents: Bool? = nil
@@ -2490,6 +2513,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             self.importSettings = importSettings
             self.mcp = mcp
             self.model = model
+            self.modelGateway = modelGateway
             self.signIn = signIn
             self.skipPermissions = skipPermissions
             self.subagents = subagents
@@ -2506,6 +2530,27 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
                 allow: [String]? = nil
             ) {
                 self.allow = allow
+            }
+        }
+
+        /// Schema: defs-v1.schema.json#/$defs/run/properties/agent/properties/modelGateway.
+        public struct ModelGateway: Codable, Sendable, Equatable, Hashable {
+            /// The address of a model gateway in the place of the provider, with what stands before
+            /// the paths of the provider's API and no slash at the end. It is on port 443. The
+            /// agent then signs in with a key for this address, and the hosts of its providers are
+            /// closed. Not a project key: a project's file could send the key to another host. Not
+            /// set: the provider.
+            public var address: String?
+            /// What one run may cost at the model gateway, in the gateway's own unit. The gateway
+            /// counts and refuses. Without an address it does nothing.
+            public var ceiling: Int?
+
+            public init(
+                address: String? = nil,
+                ceiling: Int? = nil
+            ) {
+                self.address = address
+                self.ceiling = ceiling
             }
         }
     }
@@ -2908,6 +2953,43 @@ public enum ConfigKeyTable {
             title: "Model",
             group: "Agent",
             help: "Sets the model the agent uses."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
         ),
         ConfigKeyInfo(
             path: "run.agent.signIn",
@@ -4280,6 +4362,43 @@ public enum ConfigKeyTable {
             title: "Model",
             group: "Agent",
             help: "Sets the model the agent uses."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
         ),
         ConfigKeyInfo(
             path: "run.agent.signIn",
@@ -6087,6 +6206,43 @@ public enum ConfigKeyTable {
             title: "Model",
             group: "Agent",
             help: "Sets the model the agent uses."
+        ),
+        ConfigKeyInfo(
+            path: "defaults.run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "defaults.run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "defaults.run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
         ),
         ConfigKeyInfo(
             path: "defaults.run.agent.signIn",
@@ -7908,6 +8064,43 @@ public enum ConfigKeyTable {
             help: "Sets the model the agent uses."
         ),
         ConfigKeyInfo(
+            path: "force.run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "force.run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "force.run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
+        ),
+        ConfigKeyInfo(
             path: "force.run.agent.signIn",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -9053,6 +9246,43 @@ public enum ConfigKeyTable {
             help: "Sets the model the agent uses."
         ),
         ConfigKeyInfo(
+            path: "agents.*.run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
+        ),
+        ConfigKeyInfo(
             path: "agents.*.run.agent.signIn",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -10196,6 +10426,43 @@ public enum ConfigKeyTable {
             title: "Model",
             group: "Agent",
             help: "Sets the model the agent uses."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.address",
+            keyClass: .run,
+            levels: [.global, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: ConfigKeyInfo.Order.none,
+            orderReason: "No address is stricter than another.",
+            title: "Model gateway",
+            group: "Agent",
+            help: "Sends the agent's calls to this address and not to the provider."
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.modelGateway.ceiling",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: nil,
+            hint: nil,
+            policyClass: .policy,
+            applies: .both,
+            part: .agent,
+            order: .lower,
+            orderReason: "The run may cost less. Without a value the gateway's own ceilings hold.",
+            title: "Ceiling of a run",
+            group: "Agent",
+            help: "The most that one run may cost at the model gateway, in the gateway's unit."
         ),
         ConfigKeyInfo(
             path: "run.agent.signIn",

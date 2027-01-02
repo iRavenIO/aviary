@@ -469,6 +469,9 @@ paths:
         5. The key it seals to is the one with `use` = `secret` in `keys` of the statement. There is no
            other copy in the answer.
 
+        A run whose request has `line` gives a key with `use` = `line` too, also after it has started. It is the key of the
+        program `av-line`, and the Mac pins it after the same checks.
+
         A client without a pinned key does not seal. It uses a credential the place holds.
       x-aviary-served-by: keeper
       x-aviary-role: control
@@ -902,6 +905,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Control" }
+        "4XX": { $ref: "#/components/responses/Error" }
+        "5XX": { $ref: "#/components/responses/Error" }
+
+  /runs/{run_id}/line:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: openLine
+      tags: [live]
+      summary: Carry one connection of the Mac line to the gateway of the run.
+      description: >-
+        For a run whose request has `line`. After `101` the connection carries bytes that the keeper cannot read: a TLS 1.3
+        session between the Mac and the program `av-line`, with the key that the caller named in `line.pin` at one end and the key
+        with `use` = `line` of `getSealingKey` at the other. `link` is a random name that the Mac gives to one link. The
+        connections of one link have the same. Another one is taken only while the line does not stand. This call is a WebSocket:
+        [streams.md](streams.md), section 2, says how it carries the bytes.
+      x-aviary-served-by: keeper
+      x-aviary-role: control
+      x-aviary-errors: [run_not_found, run_removed, wrong_state, not_offered, invalid_request, invalid_access, limit_reached, unavailable]
+      x-aviary-records: ["`system` with `note` = `line` and `step` = `up` or `down` when the line begins to stand and when it breaks. Not for each connection."]
+      x-aviary-limits: ["Only the one who made the run. 4 connections at a time."]
+      parameters:
+        - name: link
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[A-Z2-7]{26}$" }
+      responses:
+        "101":
+          description: The WebSocket is open.
         "4XX": { $ref: "#/components/responses/Error" }
         "5XX": { $ref: "#/components/responses/Error" }
 
@@ -1503,6 +1535,7 @@ components:
             keeper asks for the state when the run starts: a run that is not there, one of somebody else and
             one without a state end the new run with the same `not_offered`.
           $ref: "#/components/schemas/RunId"
+        line: { $ref: "#/components/schemas/LineRequest" }
         network_rules:
           description: Not offered in this version. Rules for this run beyond the keys of the policy.
           type: array
@@ -1725,16 +1758,26 @@ components:
           properties:
             kubernetes_secret: { $ref: "#/components/schemas/KubernetesSecretKey" }
     SlotUse:
-      description: A slot of the agent's definition, which fixes hosts and header.
+      description: A slot of the agent's definition, which fixes the host and the header.
       type: object
       required: [slot, choice]
       additionalProperties: false
       properties:
         slot: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
         choice:
-          description: A way to sign in with a value that can be stored. A sign-in linked to a Mac is not offered.
+          description: >-
+            A way to sign in of the agent's definition. One that reads the sign-in of another program on a Mac needs `line` with the
+            channel `model`: the run waits for no value of it, and the Mac makes the calls to the model itself.
           type: string
           pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+        hosts:
+          description: >-
+            The host of `run.agent.modelGateway.address`, for a way to sign in at a model gateway and for no other. The definition
+            does not know it. The client seals the value to it, so the value goes to no host that its owner did not name.
+          type: array
+          minItems: 1
+          maxItems: 1
+          items: { type: string, maxLength: 253, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$" }
     HeaderUse:
       type: object
       required: [hosts, header]
@@ -1864,13 +1907,14 @@ components:
         | `stopped` | `interrupted` | Somebody called `stopRun` |
         | `time_limit` | `interrupted` | `run.maxMinutes` |
         | `model_call_limit` | `interrupted` | `run.maxModelCalls` |
+        | `model_gateway_ceiling` | `interrupted` | The model gateway of `run.agent.modelGateway.address` lets the run cost no more |
         | `idle` | `interrupted` | A session nobody used. Its state is saved |
         | `keeper_lost` | `interrupted` | A new keeper collected what was there |
         | `not_supplied` | `failed` | Files or secrets did not come in time |
         | `not_started` | `failed` | `failure` says why |
         | `machine_lost` | `failed` | Work since the last collected result is lost |
       type: string
-      enum: [exited, paused, stopped, time_limit, model_call_limit, idle, keeper_lost, not_supplied, not_started, machine_lost]
+      enum: [exited, paused, stopped, time_limit, model_call_limit, model_gateway_ceiling, idle, keeper_lost, not_supplied, not_started, machine_lost]
     Run:
       type: object
       required: [id, state, state_since, created_at, created_by, program, interaction, life, level, max_minutes]
@@ -1914,6 +1958,17 @@ components:
               type: array
               items: { $ref: "#/components/schemas/SecretStatus" }
             until: { $ref: "#/components/schemas/Time" }
+        standby:
+          description: >-
+            The program stands still, and no part of it has ended. Only in `running`, and only for a run with `line`: it needs its Mac
+            for all that it does, and the line has been broken for 30 seconds. It goes on by itself when the line stands. The time
+            limit runs on, and the time of a question does not.
+          type: object
+          required: [reason, since]
+          additionalProperties: false
+          properties:
+            reason: { type: string, enum: [line] }
+            since: { $ref: "#/components/schemas/Time" }
         cut_off:
           description: Only in `cut_off`.
           type: object
@@ -1952,6 +2007,8 @@ components:
         - if: { properties: { state: { const: waiting } } }
           then: { required: [waiting_for] }
           else: { properties: { waiting_for: false } }
+        - if: { properties: { state: { const: running } } }
+          else: { properties: { standby: false } }
         - if: { properties: { state: { const: cut_off } } }
           then: { required: [cut_off] }
           else: { properties: { cut_off: false } }
@@ -2064,6 +2121,32 @@ components:
         control: { type: string, enum: [mode, model, effort] }
         value: { type: string, minLength: 1, maxLength: 256 }
 
+    LineRequest:
+      description: >-
+        The run may ask the Mac of the caller for something, over a connection that the Mac opens with `openLine`
+        ([ADR 0025](https://github.com/iRavenIO/aviary/blob/main/docs/adr/0025-the-mac-line.md)). `pin` is the SHA-384 of the
+        public key (SubjectPublicKeyInfo) that the caller made for this run alone. `channels` is all that the run may ask for.
+        Without the line only the program that asked for a signature waits; a run with `model` or `files` stands still as a whole
+        (`standby`). Since it can wait long, a run with a line that names no `run.maxMinutes` has the longest time of the place.
+      type: object
+      required: [pin, channels]
+      additionalProperties: false
+      properties:
+        pin: { $ref: "#/components/schemas/Digest" }
+        channels:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: { type: string, enum: [sign, model, files] }
+        ssh_key:
+          description: >-
+            The public half of the SSH key for `sign`, as in a file `.pub`, without the comment. The programs of the run see it in their
+            SSH agent. Without it they see no key, and nothing is signed.
+          type: string
+          maxLength: 12100
+          pattern: "^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com) [A-Za-z0-9+/]{32,}={0,2}$"
+
     AccessAnswer:
       description: >-
         `once` is for one use, `session` for the rest of this run. `project` is not here: a cluster keeps no
@@ -2076,7 +2159,13 @@ components:
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/AccessRequestId" }
-        kind: { type: string, enum: [host, port, root] }
+        kind:
+          description: >-
+            `ssh` is a signature with the SSH key of the one who made the run. Only that person answers it, on the Mac at the other
+            end of the line, so `answers` is empty and no answer is taken here. It ends when the program that asked ends, and its time
+            runs only while the line stands.
+          type: string
+          enum: [host, port, root, ssh]
         target: { type: string, x-aviary-text: program }
         reason:
           description: What the program says it needs this for.
@@ -2086,7 +2175,7 @@ components:
         raised_at: { $ref: "#/components/schemas/Time" }
         expires_at: { $ref: "#/components/schemas/Time" }
         answers:
-          description: The answers this request takes, by its kind and by the policy.
+          description: The answers this request takes here, by its kind and by the policy.
           type: array
           items: { $ref: "#/components/schemas/AccessAnswer" }
 

@@ -16,6 +16,7 @@ import (
 type modelCalls struct {
 	limit, used atomic.Int64 // limit 0: none
 	told        sync.Once
+	ceiling     sync.Once // a model gateway refused a call because of a ceiling
 }
 
 // take counts one more call, and is false when the run has made all that it may.

@@ -46,6 +46,7 @@ type guest struct {
 	config  link.Configure
 	start   *link.Start
 	stops   int
+	halts   []bool
 	signals int
 	over    bool
 }
@@ -102,6 +103,10 @@ func (g *guest) serve(ctx context.Context) {
 			g.onStart(g, v)
 		case link.Resize:
 			g.resized <- v.Size
+		case link.Halt:
+			g.mu.Lock()
+			g.halts = append(g.halts, v.On)
+			g.mu.Unlock()
 		case link.Signal:
 			g.mu.Lock()
 			g.signals++
@@ -287,6 +292,9 @@ func (e *end) serve() {
 		e.mu.Unlock()
 		if wipes {
 			_ = pod.Send(e.records, pod.CloneLoginGone{})
+		}
+		if m.Type == "line-config" {
+			_ = pod.Send(e.records, pod.LineKey{Public: linePublic})
 		}
 		if m.Type == "make-sealing-key" {
 			_ = pod.Send(e.records, pod.SealingKey{Public: standKey})

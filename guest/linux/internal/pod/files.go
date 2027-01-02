@@ -134,6 +134,9 @@ func (g *Guest) leftOver(ctx context.Context) error {
 	return nil
 }
 
+// forFiles is the id of a process that does a request about files. No program of a keeper has it.
+const forFiles = "files"
+
 // helper is the process that does one request.
 type helper struct {
 	Process
@@ -162,7 +165,7 @@ func (s *session) helper(m link.Message) (*helper, error) {
 		argv = append(slices.Clone(argv), FilesLive)
 	}
 	g.mu.Unlock()
-	proc, err := g.cfg.Machine.Start(ctx, link.Start{ID: "files", Argv: argv, Dir: "/", Env: []string{}, Input: true})
+	proc, err := g.cfg.Machine.Start(ctx, link.Start{ID: forFiles, Argv: argv, Dir: "/", Env: []string{}, Input: true})
 	if err != nil {
 		return nil, fmt.Errorf("the process for files: %w", err)
 	}

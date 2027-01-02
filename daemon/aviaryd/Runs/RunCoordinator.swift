@@ -557,6 +557,8 @@ public actor RunCoordinator {
         }
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         var launch = try parts.agents.launch(agentId: request.agentId)
+        try RunModelGateway.apply(
+            config.modelGateway, to: &launch, config: &config, desktop: desktop)
         // What the configuration does not say is held to what the run before really had.
         let access = kept?.facts.access
         var heldBack: [String] = []
@@ -1983,7 +1985,8 @@ public actor RunCoordinator {
         // keeps only the placeholders.
         let id = s.id
         var plan = try RunNetworkPlan.make(
-            s.config.network, agentRules: s.launch.rules,
+            s.config.network,
+            agentRules: RunModelGateway.named(s.launch.rules, run: s.id.rawValue),
             mcp: (s.hostMcp.rules, s.hostMcp.loopbackPorts),
             agentCredentials: s.launch.credentials)
         plan.mcpCredentials = RunMcpCredentials(s.hostMcp.credentials)
@@ -2009,7 +2012,10 @@ public actor RunCoordinator {
                 notice: { [weak self] notice in
                     Task { await self?.gatewayNotice(id, notice) }
                 },
-                modelCallLimit: { [inbox = s.inbox] in inbox.post(.modelCallLimitReached) }))
+                modelCallLimit: { [inbox = s.inbox] in inbox.post(.modelCallLimitReached) },
+                modelGatewayCeiling: { [inbox = s.inbox] of in
+                    inbox.post(.modelGatewayCeilingReached(of))
+                }))
         s.signInStart = parts.gateways.signInStart(run: id)
         for text in s.signInStart.notes { note(s, text) }
         try check(s)
@@ -2300,7 +2306,8 @@ public actor RunCoordinator {
                     .invalidState, message: "The guest did not answer configureRun in time.")
             case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood, .gatewayStopped:
                 throw RunAborted()
-            case .exit, .graceOver, .timeLimitReached, .modelCallLimitReached:
+            case .exit, .graceOver, .timeLimitReached, .modelCallLimitReached,
+                .modelGatewayCeilingReached:
                 continue
             }
         }
@@ -2342,6 +2349,14 @@ public actor RunCoordinator {
                 return await stopAgent(s, .timeLimit)
             case .modelCallLimitReached:
                 return await stopAgent(s, .modelCallLimit)
+            case .modelGatewayCeilingReached(let of):
+                // Another ceiling than that of the run can be raised while a person is there.
+                guard of == RunModelGateway.ofRun || s.isTask else {
+                    note(s, RunModelGateway.refused(of))
+                    continue
+                }
+                s.ceilingReached = of
+                return await stopAgent(s, .modelGatewayCeiling)
             case .readyTimeout, .graceOver:
                 continue
             }
@@ -2368,7 +2383,8 @@ public actor RunCoordinator {
             case .graceOver, .vmStopped, .relayFailed, .flood:
                 return .interrupted(cause, exit: nil)
             case .guest, .clientClosed, .stopRequested, .readyTimeout, .gatewayStopped,
-                .timeLimitReached, .modelCallLimitReached:
+                .timeLimitReached, .modelCallLimitReached,
+                .modelGatewayCeilingReached:
                 continue
             }
         }
@@ -2407,6 +2423,7 @@ public actor RunCoordinator {
         switch result {
         case .interrupted(.timeLimit, _): cause = .timeLimit
         case .interrupted(.modelCallLimit, _): cause = .modelCallLimit
+        case .interrupted(.modelGatewayCeiling, _): cause = .modelGatewayCeiling
         default: break
         }
         let reachedLimit = cause != nil
@@ -2548,6 +2565,10 @@ public actor RunCoordinator {
         if cause == .modelCallLimit, let calls = s.config.maxModelCalls {
             await parts.records.recordModelCallLimit(s.id, calls: calls)
             note(s, "The run ended because " + RunModelCalls.reason(calls) + ".")
+        }
+        if cause == .modelGatewayCeiling {
+            await parts.records.recordModelGatewayCeiling(s.id, of: s.ceilingReached)
+            note(s, "The run ended because " + RunModelGateway.reason(s.ceilingReached) + ".")
         }
         if cause == .timeLimit, let minutes = s.maxMinutes {
             await parts.records.recordTimeLimit(s.id, minutes: minutes)
@@ -4170,7 +4191,8 @@ extension RunCoordinator {
                     .gatewayStopped:
                     await Self.endTransfer(channels, watchdog, feed, writer)
                     throw RunAborted()
-                case .exit, .graceOver, .timeLimitReached, .modelCallLimitReached:
+                case .exit, .graceOver, .timeLimitReached, .modelCallLimitReached,
+                    .modelGatewayCeilingReached:
                     continue
                 }
             }
@@ -4315,7 +4337,8 @@ extension RunCoordinator {
                     problem = "the guest sent \(message.typeName)"
                     break wait
                 case .stopRequested, .clientClosed, .relayFailed, .flood, .exit, .graceOver,
-                    .gatewayStopped, .timeLimitReached, .modelCallLimitReached:
+                    .gatewayStopped, .timeLimitReached, .modelCallLimitReached,
+                    .modelGatewayCeilingReached:
                     // The agent has exited already. A Stop now waits for the save. A gateway
                     // that died stops the VM, which ends the wait.
                     continue

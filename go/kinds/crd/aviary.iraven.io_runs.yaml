@@ -269,6 +269,39 @@ spec:
                 - task
                 - session
                 type: string
+              line:
+                description: Line lets the run ask the Mac of whoever made it, over
+                  a connection that the Mac opens.
+                properties:
+                  channels:
+                    items:
+                      description: LineChannel is what one request to the Mac is about.
+                      enum:
+                      - sign
+                      - model
+                      - files
+                      type: string
+                    maxItems: 3
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  pin:
+                    description: Pin is the SHA-384 of the public key that the client
+                      made for this run.
+                    maxLength: 103
+                    pattern: ^sha384:[0-9a-f]{96}$
+                    type: string
+                  sshKey:
+                    description: SSHKey is the public half of the SSH key for `sign`,
+                      without a comment. The programs of the run see it.
+                    maxLength: 12100
+                    pattern: ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com)
+                      [A-Za-z0-9+/]{32,}={0,2}$
+                    type: string
+                required:
+                - channels
+                - pin
+                type: object
               pausedStatus:
                 description: |-
                   PausedStatus is the exit status with which the program of a task says that it waits for a person. The run then
@@ -408,8 +441,9 @@ spec:
                       - kubernetesSecret
                       type: object
                     use:
-                      description: SecretUse is a slot of an agent's definition, or
-                        a header for named hosts.
+                      description: |-
+                        SecretUse is a slot of an agent's definition, or a header for named hosts. A slot has a host beside it only for a model gateway,
+                        which the definition cannot know.
                       properties:
                         choice:
                           maxLength: 63
@@ -450,9 +484,10 @@ spec:
                       type: object
                       x-kubernetes-validations:
                       - message: either slot and choice, or hosts and header
-                        rule: 'has(self.slot) ? has(self.choice) && !has(self.hosts)
-                          && !has(self.header) && !has(self.format) && !has(self.variable)
-                          : has(self.hosts) && has(self.header) && !has(self.choice)'
+                        rule: 'has(self.slot) ? has(self.choice) && (!has(self.hosts)
+                          || size(self.hosts) == 1) && !has(self.header) && !has(self.format)
+                          && !has(self.variable) : has(self.hosts) && has(self.header)
+                          && !has(self.choice)'
                   required:
                   - name
                   - use
@@ -516,7 +551,8 @@ spec:
                 && has(self.level) == has(oldSelf.level) && (!has(self.level) || self.level
                 == oldSelf.level) && has(self.image) == has(oldSelf.image) && (!has(self.image)
                 || self.image == oldSelf.image) && has(self.resumes) == has(oldSelf.resumes)
-                && (!has(self.resumes) || self.resumes == oldSelf.resumes))
+                && (!has(self.resumes) || self.resumes == oldSelf.resumes) && has(self.line)
+                == has(oldSelf.line) && (!has(self.line) || self.line == oldSelf.line))
             - message: an agent with nobody there needs a prompt and is a task
               rule: '!(self.program.kind == ''agent'' && self.interaction == ''none'')
                 || (self.life == ''task'' && has(self.inputs) && has(self.inputs.prompt))'
@@ -611,6 +647,7 @@ spec:
                     - stopped
                     - time_limit
                     - model_call_limit
+                    - model_gateway_ceiling
                     - idle
                     - keeper_lost
                     - not_supplied

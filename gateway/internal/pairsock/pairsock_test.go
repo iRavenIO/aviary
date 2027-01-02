@@ -73,7 +73,7 @@ func opened(t *testing.T, dir string, p pair, change func(listen, connect *Confi
 	return
 }
 
-var streamsPair = pairs[4] // proxy-injector
+var streamsPair = pairs[5] // proxy-injector
 
 func TestOnePeerTalks(t *testing.T) {
 	dir := base(t, streamsPair.folder)

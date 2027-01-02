@@ -1,18 +1,38 @@
 {{- /*
 On the first install the cluster does not know the kind yet when Helm reads the objects of the chart. So the object is
-then made by a hook, after everything else. From the next upgrade on it is an ordinary object of the release, and Helm
-takes it over by the marks of its owner, without removing it in between.
+then made by a hook, after everything else. From the next upgrade on it is an ordinary object of the release. Helm takes
+over an object that is there without changing it, so the first upgrade makes it anew: for a moment there is no policy,
+and a run that starts then waits for it.
 */ -}}
+{{- $kind := "aviary.iraven.io/v1alpha1/ClusterPolicy" }}
+{{- $known := .Capabilities.APIVersions.Has $kind }}
+{{- $hooks := list }}
+{{- if not $known }}
+{{- $hooks = list "post-install,post-upgrade" }}
+{{- else }}
+{{- $there := lookup "aviary.iraven.io/v1alpha1" "ClusterPolicy" "" "aviary" }}
+{{- if and $there (not (dig "metadata" "annotations" "aviary.iraven.io/in-release" "" $there)) }}
+{{- $hooks = list "pre-upgrade" "" }}
+{{- else }}
+{{- $hooks = list "" }}
+{{- end }}
+{{- end }}
+{{- range $hook := $hooks }}
+---
 apiVersion: aviary.iraven.io/v1alpha1
 kind: ClusterPolicy
 metadata:
   name: aviary
   labels: {app.kubernetes.io/managed-by: Helm}
   annotations:
-    meta.helm.sh/release-name: {{ .Release.Name | quote }}
-    meta.helm.sh/release-namespace: {{ .Release.Namespace | quote }}
-    {{- if not (.Capabilities.APIVersions.Has "aviary.iraven.io/v1alpha1/ClusterPolicy") }}
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-delete-policy: hook-failed
+    meta.helm.sh/release-name: {{ $.Release.Name | quote }}
+    meta.helm.sh/release-namespace: {{ $.Release.Namespace | quote }}
+    {{- if $known }}
+    aviary.iraven.io/in-release: "true"
     {{- end }}
-spec: {{- toYaml .Values.clusterPolicy | nindent 2 }}
+    {{- if $hook }}
+    helm.sh/hook: {{ $hook }}
+    helm.sh/hook-delete-policy: {{ if $known }}before-hook-creation{{ else }}hook-failed{{ end }}
+    {{- end }}
+spec: {{- toYaml $.Values.clusterPolicy | nindent 2 }}
+{{- end }}

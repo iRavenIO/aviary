@@ -92,6 +92,8 @@ type Config struct {
 	Checkpoint time.Duration
 	// Resume is how long a broken link may take to come back.
 	Resume time.Duration
+
+	standbyAfter time.Duration // for tests: how long the line may be broken before the program stands still
 }
 
 // Keeper drives one run.
@@ -196,8 +198,11 @@ func New(cfg Config) (_ *Keeper, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if program != nil {
+		program.run = cfg.Run.ID
+	}
 	asked := cfg.Request.Secrets
-	if cfg.Request.Secrets, err = program.signIn(asked); err != nil {
+	if cfg.Request.Secrets, err = program.signIn(asked, cfg.Request.Line, cfg.Request.Settings); err != nil {
 		return nil, err
 	}
 	if err := cfg.check(); err != nil {
@@ -237,9 +242,16 @@ func New(cfg Config) (_ *Keeper, err error) {
 		k.store.helper(helper, m)
 		k.rules.saw(helper, m)
 		k.controls.saw(m)
+		k.gateway.line.signing.saw(m)
 	}, k.store.fallen)
 	k.gateway.secrets, k.gateway.asked, k.gateway.countries = cfg.Request.Secrets, asked, cfg.Countries
 	k.gateway.exceptions, k.gateway.closed, k.gateway.ownAddress, k.gateway.coreHost = cfg.Exceptions, cfg.Closed, cfg.OwnAddress, cfg.CoreHost
+	k.gateway.tails = program.tails()
+	k.gateway.alone = cfg.Request.Interaction == run.InteractionNone
+	k.gateway.line = newMacLine(cfg.Request.Line)
+	if cfg.standbyAfter != 0 {
+		k.gateway.line.patience, k.gateway.line.look = cfg.standbyAfter, cfg.standbyAfter/20
+	}
 	if cfg.Resolve != nil {
 		k.gateway.resolve = cfg.Resolve
 	}
@@ -277,6 +289,9 @@ func New(cfg Config) (_ *Keeper, err error) {
 		files:  inMachine,
 		stdout: out, stderr: errOut, outputLost: k.store.outputLost,
 	})
+	if k.gateway.line.signs() {
+		k.machine.cfg.sign = k.sign
+	}
 	var giveRoot func()
 	if wantsRoot(cfg.Request) { // check() let it pass, so it is granted
 		giveRoot = k.machine.grantRoot
@@ -303,12 +318,14 @@ func New(cfg Config) (_ *Keeper, err error) {
 		Given:    true, // av-injector reads the values of secrets of the cluster itself
 		Clock:    run.SystemClock{}, Guest: k.machine, Gateway: k.gateway, Store: k.store, Policy: k.policy,
 		Limits: cfg.Limits, Request: cfg.Request, Run: cfg.Run, Prepared: cfg.Prepared, Greeted: k.machine.greetedAt, Notes: func() []run.Record {
-			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), program.notes())
+			return slices.Concat(k.machine.notes(), k.walls.notes(), k.guardNotes(), k.secretNotes(), k.gateway.line.notes(cfg.Run.CreatedBy), program.notes())
 		},
 	})
 	if err != nil {
 		return nil, err
 	}
+	go k.gateway.line.tell(talk, k.calls.began, k.store.Record)
+	go k.standby(talk)
 	if files := uploaded(cfg.Request); files != nil {
 		go k.fetchFiles(talk, *files)
 	}

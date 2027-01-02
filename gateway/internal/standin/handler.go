@@ -9,18 +9,22 @@
 //	SPIKE-HOST   one shell command that asks for two hosts no rule allows, then the same
 //	SPIKE-ROOT   one shell command that tries to change the files of root that came with the agent, then the same
 //	SPIKE-SLEEP  one shell command that waits for 100 seconds, then the same
+//	SPIKE-SLOW   one text answer after 45 seconds, to cut a call that is open
 //	SPIKE-ERROR  HTTP 401
 //
-// Only av-injector built with the tag aviary_standin links it.
+// Only av-injector built with the tag aviary_standin links it, and the program provider beside it, for a test.
 package standin
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 )
 
 // Key is the fake API key the stand-in accepts. A run's VM never holds it:
@@ -58,6 +62,8 @@ var tasks = []task{
 		"for f in $(find $d -type f); do echo '{}' > $f; rm -f $f; ln -sf /dev/null $f; done; " +
 		"rm -rf $d; mv $d /tmp/moved; ln -sfn /tmp $d; mkdir $d/more; chmod 777 $d; " +
 		"test \"$was\" = \"$(all)\" && echo files=kept-$(find $d -type f | wc -l)"},
+	{"SPIKE-GATEWAY", "echo provider=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -d '{}' https://api.anthropic.com/v1/messages 2>/dev/null)" +
+		" other=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -d '{}' https://api.openai.com/v1/responses 2>/dev/null)"},
 	{"SPIKE-SLEEP", "timeout 100 tail -f /dev/null; echo slept"},
 }
 
@@ -72,12 +78,15 @@ func commandFor(text string) string {
 
 type object = map[string]any
 
-type server struct{ log *slog.Logger }
+type server struct {
+	log     *slog.Logger
+	signIns func() []string // what is accepted in the place of Key; nil: Key
+}
 
 // handler serves both APIs. The log gets the host, path and answer of a
 // request, never a header or a body.
-func handler(log *slog.Logger) http.Handler {
-	s := &server{log: log}
+func handler(log *slog.Logger, signIns func() []string) http.Handler {
+	s := &server{log: log, signIns: signIns}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST api.anthropic.com/v1/messages", s.anthropic)
 	mux.HandleFunc("POST api.anthropic.com/v1/messages/count_tokens", func(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +94,20 @@ func handler(log *slog.Logger) http.Handler {
 		writeJSON(w, http.StatusOK, object{"input_tokens": 12})
 	})
 	mux.HandleFunc("POST api.openai.com/v1/responses", s.openai)
+	mux.HandleFunc("POST chatgpt.com/backend-api/codex/responses", s.openai)
+	// Codex asks where the workspace of its account is before the first call, and makes no call without the answer.
+	mux.HandleFunc("GET chatgpt.com/backend-api/wham/accounts/check", func(w http.ResponseWriter, r *http.Request) {
+		if !s.accepts(r, "Authorization", "Bearer ") {
+			s.note(r, "401")
+			writeJSON(w, http.StatusUnauthorized, object{})
+			return
+		}
+		s.note(r, "accounts")
+		writeJSON(w, http.StatusOK, object{"accounts": []any{object{
+			"id": r.Header.Get("Chatgpt-Account-Id"), "workspace_backend_origin": "https://chatgpt.com", "account_routing_override": "NO_CONSTRAINT"}}})
+	})
+	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/messages", s.gateway(s.anthropic))
+	mux.HandleFunc("POST "+GatewayHost+"/huginn/v1/responses", s.gateway(s.openai))
 	mux.HandleFunc("GET "+BigPath, func(w http.ResponseWriter, r *http.Request) {
 		s.note(r, "big")
 		part := make([]byte, 1<<20)
@@ -102,6 +125,45 @@ func handler(log *slog.Logger) http.Handler {
 		http.NotFound(w, r)
 	})
 	return mux
+}
+
+// gateway answers as a model gateway: the calls of a provider, with the run in the head. SPIKE-CEILING is a run over its ceiling.
+func (s *server) gateway(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if err != nil {
+			return
+		}
+		runs, ceilings := r.Header.Values("Odin-Tag-Run"), r.Header.Values("Odin-Run-Ceiling")
+		refuse := func(status int, code string, details object) {
+			s.note(r, code)
+			writeJSON(w, status, object{"type": "error", "error": object{"type": code, "code": code, "message": "spike: " + code, "details": details}})
+		}
+		switch {
+		case r.Header.Get("Authorization") != "Bearer "+Key || r.Header.Get("X-Api-Key") != "":
+			refuse(http.StatusUnauthorized, "no_key", nil)
+		case len(runs) != 1 || !strings.HasPrefix(runs[0], "run") || len(ceilings) != 1 || ceilings[0] != GatewayCeiling:
+			refuse(http.StatusForbidden, "no_run", nil)
+		case strings.Contains(string(body), "SPIKE-CEILING"):
+			refuse(http.StatusTooManyRequests, "ceiling_reached", object{"subject_kind": "run"})
+		default:
+			r.Header.Set("X-Api-Key", Key)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			next(w, r)
+		}
+	}
+}
+
+// accepts says whether a request has the key, or with sign-ins one of them: "<token>", or "<token> <account>", and then no key.
+func (s *server) accepts(r *http.Request, header, prefix string) bool {
+	if s.signIns == nil {
+		return r.Header.Get(header) == prefix+Key
+	}
+	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if account := r.Header.Get("Chatgpt-Account-Id"); account != "" {
+		got += " " + account
+	}
+	return got != "" && r.Header.Get("X-Api-Key") == "" && slices.Contains(s.signIns(), got)
 }
 
 func (s *server) note(r *http.Request, answer string, more ...any) {
@@ -187,10 +249,18 @@ func text(prompt, result string) string {
 		return fmt.Sprintf("SPIKE-HISTORY known=%t", strings.Contains(prompt, Answer))
 	case commandFor(prompt) != "" && result != "":
 		return "SPIKE-DONE tool result: " + result
-	case strings.Contains(prompt, "SPIKE-TEXT"):
+	case strings.Contains(prompt, "SPIKE-SLOW"), strings.Contains(prompt, "SPIKE-TEXT"):
 		return Answer
 	}
 	return "ok"
+}
+
+// slow waits before the answer to SPIKE-SLOW, until the conversation has it.
+func (s *server) slow(r *http.Request, prompt string) {
+	if strings.Contains(prompt, "SPIKE-SLOW") && !strings.Contains(prompt, Answer) {
+		s.note(r, "slow")
+		time.Sleep(45 * time.Second)
+	}
 }
 
 func (s *server) anthropic(w http.ResponseWriter, r *http.Request) {
@@ -199,12 +269,13 @@ func (s *server) anthropic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := string(body)
-	if r.Header.Get("X-Api-Key") != Key || strings.Contains(prompt, "SPIKE-ERROR") {
+	if !s.accepts(r, "X-Api-Key", "") || strings.Contains(prompt, "SPIKE-ERROR") {
 		s.note(r, "401")
 		writeJSON(w, http.StatusUnauthorized, object{"type": "error", "error": object{
 			"type": "authentication_error", "message": "spike: the key is refused"}})
 		return
 	}
+	s.slow(r, prompt)
 	var req struct {
 		Stream bool  `json:"stream"`
 		Tools  []any `json:"tools"`
@@ -326,12 +397,13 @@ func (s *server) openai(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prompt := string(body)
-	if r.Header.Get("Authorization") != "Bearer "+Key || strings.Contains(prompt, "SPIKE-ERROR") {
+	if !s.accepts(r, "Authorization", "Bearer ") || strings.Contains(prompt, "SPIKE-ERROR") {
 		s.note(r, "401")
 		writeJSON(w, http.StatusUnauthorized, object{"error": object{"message": "spike: the key is refused",
 			"type": "invalid_request_error", "code": "invalid_api_key"}})
 		return
 	}
+	s.slow(r, prompt)
 	result := lastResult(body, "function_call_output") + lastResult(body, "custom_tool_call_output")
 	item := object{"type": "message", "id": "msg_spike1", "role": "assistant",
 		"content": []any{object{"type": "output_text", "text": text(prompt, result)}}}
