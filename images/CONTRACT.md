@@ -51,6 +51,31 @@ Every program above, and each folder over it, belongs to root and nobody else ca
 - A path that is absolute or has `..`, a relative link that leaves the tree, a file written
   through a link.
 
+## What a run may have, by level
+
+One image serves every level. What the program may do is given by the operator, not by the image: an image that needs more
+than its level gives does not work there, and nothing is added for it.
+
+| | `container` | `sandbox` | `vm` | `vm`, with `root: allow` and a run that asks for root |
+|---|---|---|---|---|
+| What stands between the program and the node | The kernel of the node, shared | Not built yet | A kernel of its own | A kernel of its own |
+| User of the program | `agent` | | `agent` | root |
+| Capabilities of the program | None | | None | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `SETFCAP`, `KILL`, `SETUID`, `SETGID` |
+| File system of the image | Read only | | Read only | Writable |
+| Writable folders | `/workspace`, `/home/agent`, `/tmp`, `/run` | | The same | All |
+| Installing packages with `apt` | No | | No | Yes |
+| Building a container image | No | | No | Only with a tool that mounts nothing and makes no namespace |
+
+- **Root is the choice of the installation.** `root` in the ClusterPolicy is `never` unless somebody writes `allow`.
+- **No level gives a privileged pod**, `SYS_ADMIN`, a mount, a device of the node, a folder of the node, or its network, and
+  none switches off the filter of system calls. So Docker, BuildKit and `buildah` do not work as they are. At `container` this
+  stays so: there they would need the kernel that other pods share.
+- **The network is the same at every level.** Before a program starts as root, the guest program gives up `NET_ADMIN`, `MKNOD` and
+  `SETPCAP` for the whole pod, so root cannot change the filter or the tunnel of its machine. Outside it, the rules of the
+  cluster let the machine reach its keeper and nothing else.
+- The level `vm` was not tested on a cluster yet. `TestClusterRootInAMachine` in
+  [`go/together`](../go/together/README.md) is the test for it.
+
 ## Size
 
 | Limit | Value |

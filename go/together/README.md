@@ -122,3 +122,7 @@ export AVIARY_OUTSIDE=198.51.100.7:443 AVIARY_API=192.0.2.10:6443 AVIARY_NODES=1
 cd go/together && GOWORK=off go test -tags cluster -count=1 -v -run TestCluster .
 ```
 
+`TestClusterRootInAMachine` needs the whole chart instead, with the level `vm` and `root: allow` in its ClusterPolicy, and
+`AVIARY_VM_NAMESPACE`: a namespace where you may make a `Run`. Root tries to open the locks of its network and must reach
+no node, no API server and no other host. It has not run yet: no cluster with that level was there.
+
