@@ -140,6 +140,6 @@ extension NewRunChoice {
         out.networkMode = closed.forced(Key.network).flatMap(NetworkMode.init) ?? out.networkMode
         out.guestUser = closed.forced(Key.guestUser) ?? out.guestUser
         out.profile = closed.forced(Key.profile) ?? out.profile
-        return out
+        return out.onPlace
     }
 }

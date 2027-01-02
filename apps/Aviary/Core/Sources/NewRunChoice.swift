@@ -43,11 +43,20 @@ public struct NewRunChoice: Equatable, Sendable, Codable {
     }
     /// Optional so a choice kept by an older version, without it, still decodes.
     private var keptBrowserScope: BrowserScope?
+    /// The cluster the run goes to, by the id of its place. Nil: this Mac.
+    public var placeId: String?
+    /// How far the run is apart on the cluster. Nil: a virtual machine of its own.
+    public var level: RunLevel?
+    /// On a cluster: the agent works on the folder itself, by way of a live copy.
+    public var liveFolder: Bool?
+    /// On a cluster: the run may ask for the SSH key of this Mac.
+    public var placeSSHKey: Bool?
 
     /// What is kept for a folder: everything but `task`.
     private enum CodingKeys: String, CodingKey {
         case folder, agentId, model, effort, networkMode, allowText, filesystemMode, guestUser
         case changeApply, cpus, memory, profile, keepRunning, restart, keptBrowserScope
+        case placeId, level, liveFolder, placeSSHKey
     }
 
     /// The three places of a run's browser sign-ins, as the sheet's picker offers them.
@@ -91,7 +100,25 @@ public struct NewRunChoice: Equatable, Sendable, Codable {
 
     /// Why Start is off, or nil when it is on: a folder and an agent are set, and a typed model,
     /// CPU count or memory has the form the CLI accepts.
-    public var startBlocker: String? {
+    public var startBlocker: String? { onPlace.blocker }
+
+    /// The choice without what a cluster does not have. On this Mac it is the choice itself.
+    public var onPlace: NewRunChoice {
+        guard placeId != nil else { return self }
+        var out = self
+        out.filesystemMode = nil
+        out.guestUser = nil
+        out.changeApply = nil
+        out.cpus = nil
+        out.memory = nil
+        out.profile = nil
+        out.keepRunning = nil
+        out.restart = nil
+        out.keptBrowserScope = nil
+        return out
+    }
+
+    private var blocker: String? {
         guard let folder, !folder.isEmpty else { return "Choose a project folder." }
         guard let agentId, !agentId.isEmpty else { return "Choose an agent." }
         if let model, !SessionSettingsText.isModelName(model) {
@@ -136,7 +163,9 @@ public struct NewRunChoice: Equatable, Sendable, Codable {
     /// The request of `startRun`, or nil while Start is off. The folder is the project root and
     /// the working folder, as for `resumeRun`: the daemon finds the project's root from it.
     /// The run starts detached; the Terminal tab attaches to it.
-    public func request() -> StartRunRequest? {
+    public func request() -> StartRunRequest? { onPlace.made() }
+
+    private func made() -> StartRunRequest? {
         guard canStart, let folder, let agentId else { return nil }
         var request = StartRunRequest(
             agentId: agentId, projectRoot: folder, workingFolder: folder, detached: true)
@@ -154,6 +183,9 @@ public struct NewRunChoice: Equatable, Sendable, Codable {
         request.keepRunning = keepRunning
         if keepRunning == true { request.restart = restart?.rawValue }
         request.prompt = taskPrompt
+        request.place = placeId.map {
+            StartRunPlace(id: $0, level: level, liveFolder: liveFolder, sshKey: placeSSHKey)
+        }
         return request
     }
 
