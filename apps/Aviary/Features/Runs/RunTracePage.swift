@@ -55,6 +55,8 @@ struct RunTracePage: View {
     /// The "Keep running" card of the panel; nil with no daemon.
     @State private var keepRunning: KeepRunningModel?
     private let initialDetailStates: [BlobSlot: BlobState]
+    /// The groups of the session settings that are open at first; none but in a test.
+    private let openGroups: Set<String>
     /// The daemon's file history, for the History controls of Changes and Memory.
     private let history: (any FileHistoryClient)?
     /// The daemon's terminal calls, for the Terminal tab; nil with no daemon.
@@ -169,8 +171,10 @@ struct RunTracePage: View {
         settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil,
         contextTools: RunToolsModel? = nil, contextSift: ContextSiftModel? = nil,
         macSync: (any MacSyncClient)? = nil, containers: RunContainersModel? = nil,
-        browser: RunBrowserModel? = nil, keepRunning: KeepRunningModel? = nil
+        browser: RunBrowserModel? = nil, keepRunning: KeepRunningModel? = nil,
+        openGroups: Set<String> = []
     ) {
+        self.openGroups = openGroups
         self._keepRunning = State(initialValue: keepRunning)
         self.macSync = macSync
         self._containers = State(initialValue: containers)
@@ -565,7 +569,7 @@ struct RunTracePage: View {
     private var panel: RunSessionPanel {
         RunSessionPanel(
             run: run, now: now, feed: feed, settings: settings, keepRunning: keepRunning,
-            loader: loader)
+            loader: loader, openGroups: openGroups)
     }
 
     /// Puts the session panel into the Runs page's right panel.

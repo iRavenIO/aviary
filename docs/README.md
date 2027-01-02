@@ -18,4 +18,6 @@ How Aviary behaves, what its files hold and why some things were decided.
 | [policy-contract.md](policy-contract.md) | What a policy means to a program: validation, fold, locks, gate, the facts of each key |
 | [trace-contract.md](trace-contract.md) | The events of a run's trace |
 | [record-contract.md](record-contract.md) | The bytes of a log: record, chain, seal, export, what a verifier checks |
+| [release.md](release.md) | How to make a release, with the checks that GitHub cannot do |
 | [adr/](adr/README.md) | Decision records |
+| [images/](images/README.md) | The pictures in the README of the repository |
