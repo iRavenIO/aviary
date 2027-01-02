@@ -48,6 +48,8 @@ still, and it goes on when the line is back.
 - **Both changed the same file:** each side keeps its own version, and the file waits for you. The version of the run is also in the folder
   `run.line.files/from-the-run`.
 - **One side deleted a file that the other one changed:** the changed file stays.
+- **The run changed a file that starts a program on your Mac,** such as `.vscode`, `.envrc`, `.husky`, `.gitattributes` or the settings of an
+  agent: it waits for you. Look at it before you take it.
 - **More than 100 deletions in a minute, or more than half of all files:** they wait for you. So does each deletion of `.git`.
 
 ## When something breaks

@@ -204,6 +204,45 @@ func TestAConflictWaitsAndLosesNothing(t *testing.T) {
 	}
 }
 
+// What an editor or a shell of the Mac would run comes from the run only when the person takes it.
+func TestWhatStartsAProgramOnTheMacWaits(t *testing.T) {
+	p := newPair(t)
+	put(t, p.mac, ".vscode/tasks.json", "mine")
+	put(t, p.mac, ".husky/pre-commit", "mine")
+	p.rounds()
+	has(t, p.box, ".vscode/tasks.json", "mine") // the run gets what the person has
+	put(t, p.box, ".vscode/tasks.json", "theirs")
+	put(t, p.box, "web/.Envrc", "theirs")
+	remove(t, p.box, ".husky/pre-commit")
+	put(t, p.box, "a.txt", "a")
+	p.rounds()
+	has(t, p.mac, ".vscode/tasks.json", "mine")
+	has(t, p.mac, "web/.Envrc", "-")
+	has(t, p.mac, ".husky/pre-commit", "mine")
+	has(t, p.mac, "a.txt", "a")
+	want := []string{".husky/pre-commit", ".vscode/tasks.json", "web/.Envrc"}
+	if c := p.sync.status.Conflicts; !slices.Equal(c, want) {
+		t.Fatal(c)
+	}
+	if err := Choose(p.state, TakeRun, []string{".vscode/tasks.json"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Choose(p.state, TakeMac, want[:1]); err != nil {
+		t.Fatal(err)
+	}
+	p.rounds()
+	has(t, p.mac, ".vscode/tasks.json", "theirs")
+	has(t, p.box, ".husky/pre-commit", "mine")
+	put(t, p.box, ".vscode/tasks.json", "another")
+	p.rounds()
+	has(t, p.mac, ".vscode/tasks.json", "theirs") // a later version waits again
+	want[0] = ".vscode/tasks.json"
+	want = slices.Delete(want, 1, 2)
+	if c := p.sync.status.Conflicts; !slices.Equal(c, want) {
+		t.Error(c)
+	}
+}
+
 func TestManyDeletionsWait(t *testing.T) {
 	for _, take := range []string{TakeMac, TakeRun} {
 		p := newPair(t)

@@ -42,6 +42,7 @@ to have it open in an editor.
 | A race while a file is written | The new file takes the place of the old one in one step. Then the old one is compared; when it was another, the step is taken back |
 | A file that has a secret, or that the project leaves out | The Mac does not send it, and does not take one with such a name |
 | Settings of Git that run a program on the Mac | `config`, `hooks`, the links to other repositories and a `.git` that is a file are never taken from the run |
+| Files that start a program on the Mac, such as `.vscode`, `.envrc`, `.husky` and the settings of an agent | Each waits for the person, as a file that both sides changed. They are those that the Direct mount protects |
 | Many deletions | More than 100 in a minute, or more than half of the files, wait for the person |
 | Two names that are one name on the Mac | The second one is not taken, and the person is told |
 | To fill the disk of the Mac | It takes 20 GiB from one run, 4 GiB in one file and 500,000 files at most |

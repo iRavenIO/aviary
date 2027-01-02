@@ -45,6 +45,7 @@ type Sync struct {
 	boxLook             *Look // only for what is unclear
 	kept                map[string]held
 	allowed             map[string]bool
+	chosen              map[string]*Entry // what of the run the person took of files that start a program
 	took                int64
 	deletes             []time.Time
 	status              Status
@@ -112,7 +113,7 @@ func (s *Sync) Open(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err, s.Close())
 	}
-	s.kept, s.allowed, s.status = map[string]held{}, map[string]bool{}, Status{}
+	s.kept, s.allowed, s.chosen, s.status = map[string]held{}, map[string]bool{}, map[string]*Entry{}, Status{}
 	return nil
 }
 
@@ -389,6 +390,11 @@ func (s *Sync) decide(mac *Look, r *result) (toMac, toBox []step) {
 				live(p)
 				continue
 			}
+			if startsPrograms(p) && !isFolder(m, b) && !s.looked(p, b) {
+				conflicts[p], blocked[p] = true, true
+				live(p)
+				continue
+			}
 			toMac = append(toMac, step{p, b, m})
 			if b != nil {
 				live(p)
@@ -420,6 +426,37 @@ func (s *Sync) decide(mac *Look, r *result) (toMac, toBox []step) {
 	toMac, st.RunDeletes = s.guard(toMac, true)
 	toBox, st.MacDeletes = s.guard(toBox, false)
 	return toMac, toBox
+}
+
+// starters are files of a project that an editor, a shell, an agent or Git of the Mac runs or obeys without being asked. They are those
+// that the Direct mount of a run on the Mac protects (RunCoordinator.directProtectedPaths), at any depth.
+var starters = []string{
+	".gitmodules", ".gitattributes", ".claude", ".codex", ".cursor", ".factory", ".mcp.json", ".vscode", ".idea", ".zed",
+	".husky", ".pre-commit-config.yaml", "lefthook.yml", ".lefthook.yml", ".envrc",
+}
+
+// startsPrograms says whether the run may change the thing at p on the Mac only after the person has said so.
+func startsPrograms(p string) bool {
+	for name := range strings.SplitSeq(p, "/") {
+		if slices.ContainsFunc(starters, func(s string) bool { return strings.EqualFold(s, plain(name)) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// looked says whether the person took this very version of the run. A later one waits again.
+func (s *Sync) looked(p string, b *Entry) bool {
+	took, is := s.chosen[p]
+	return is && same(took, b)
+}
+
+// isFolder is for a folder that comes or goes: it starts nothing by itself, and what lies in it waits on its own.
+func isFolder(m, b *Entry) bool {
+	if b == nil {
+		return m != nil && m.Kind == Folder
+	}
+	return b.Kind == Folder
 }
 
 func first(a, b string) string {
@@ -508,6 +545,7 @@ func (s *Sync) choose(mac *Look) {
 				s.base.set(p, at(s.box, p))
 			} else {
 				s.base.set(p, at(mac.Entries, p))
+				s.chosen[p] = at(s.box, p)
 			}
 		}
 		for _, w := range []struct {
