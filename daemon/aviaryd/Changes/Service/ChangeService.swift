@@ -156,7 +156,7 @@ public actor ChangeService {
     /// ended. Pair it with `releaseMacSync` on every way out.
     func holdMacSync(_ run: RunID) async {
         let gate = macSyncGate
-        await Task.detached { gate.hold(run) }.value
+        await Task.detached(executorPreference: DiskWork.executor) { gate.hold(run) }.value
     }
 
     nonisolated func releaseMacSync(_ run: RunID) { macSyncGate.release(run) }

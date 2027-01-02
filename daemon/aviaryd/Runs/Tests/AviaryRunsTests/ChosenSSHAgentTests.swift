@@ -8,7 +8,7 @@ import Testing
 @testable import AviaryRuns
 
 /// The chosen SSH key, with keys that `ssh-keygen` makes for one test.
-@Suite struct ChosenSSHAgentTests {
+@Suite(.ownThreads) struct ChosenSSHAgentTests {
     private struct Mac: SSHAgentClient {
         var isUsable: Bool { true }
         func exchange(_ message: [UInt8], limit: Duration) async throws(AviaryError) -> [UInt8] {

@@ -328,6 +328,7 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             reply(try! XPCEnvelope.encode(started), nil, nil)
             return
         }
+        quietPipe
         var fds: [Int32] = [0, 0]
         socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
         let daemonEnd = fds[1]
@@ -357,6 +358,7 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             reply(nil, try! XPCEnvelope.encode(error))
             return
         }
+        quietPipe
         var fds: [Int32] = [0, 0]
         socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
         let daemonEnd = fds[1]

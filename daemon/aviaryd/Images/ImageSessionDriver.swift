@@ -201,6 +201,7 @@ public final class ImageSessionDriver: Sendable {
     let newBuildID: @Sendable () -> BuildID
     let newImageID: @Sendable () -> CustomImageID
     let notes: @Sendable (String) -> Void
+    let sessions: (any TaskExecutor)?
 
     private struct Registry {
         var sessions: [BuildID: Session] = [:]
@@ -213,6 +214,7 @@ public final class ImageSessionDriver: Sendable {
     ///   - queue: the build queue the build driver uses, so a session and builds take turns.
     ///   - freeBytes: the free space of the data folder's volume.
     ///   - clock: the clock of the idle limit and the answer deadlines.
+    ///   - sessions: where a session runs, for a test whose gateway blocks. nil: on the shared threads.
     public init(
         folder: DataFolder, store: CustomImageStore, host: any ImageSessionHost,
         workspace: any ImageSessionWorkspace, queue: BuildQueue,
@@ -225,8 +227,10 @@ public final class ImageSessionDriver: Sendable {
         newImageID: @escaping @Sendable () -> CustomImageID = {
             CustomImageID(generator: ULIDGenerator())
         },
-        notes: @escaping @Sendable (String) -> Void = { _ in }
+        notes: @escaping @Sendable (String) -> Void = { _ in },
+        sessions: (any TaskExecutor)? = nil
     ) {
+        self.sessions = sessions
         self.folder = folder
         self.store = store
         self.host = host
@@ -274,7 +278,7 @@ public final class ImageSessionDriver: Sendable {
                 message: "An image session is open already. Create its golden image or cancel "
                     + "it first.")
         }
-        let task = Task { await self.run(session) }
+        let task = Task(executorPreference: sessions) { await self.run(session) }
         session.set(task: task)
         return id
     }

@@ -163,7 +163,8 @@ public struct RunFileInbox: Sendable {
         await Self.gate.acquire()
         defer { Self.gate.release() }
         let inbox = self
-        let result = await Task.detached { () -> Result<[String], AviaryError> in
+        let result = await Task.detached(executorPreference: DiskWork.executor) {
+            () -> Result<[String], AviaryError> in
             do throws(AviaryError) {
                 return .success(try inbox.importFiles(files))
             } catch {

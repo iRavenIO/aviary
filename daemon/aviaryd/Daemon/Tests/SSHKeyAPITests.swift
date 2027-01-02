@@ -2,13 +2,14 @@ import AviaryCredentials
 import AviaryKit
 import AviaryRuns
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import Testing
 
 @testable import aviaryd
 
 /// The call that chooses the SSH key, over the real programs of macOS and keys of one test.
-@Suite struct SSHKeyAPITests {
+@Suite(.ownThreads) struct SSHKeyAPITests {
     private struct EmptyMac: SSHAgentClient {
         var isUsable: Bool { false }
         func exchange(_ message: [UInt8], limit: Duration) async throws(AviaryError) -> [UInt8] {

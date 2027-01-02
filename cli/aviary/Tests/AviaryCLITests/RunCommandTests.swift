@@ -1,5 +1,6 @@
 import ArgumentParser
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -149,7 +150,7 @@ final class RunWorld: @unchecked Sendable {
     }
 }
 
-@Suite(.serialized) struct RunCommandTests {
+@Suite(.serialized, .ownThreads) struct RunCommandTests {
     // MARK: Parsing
 
     @Test func parsesEveryFlag() throws {
@@ -1012,7 +1013,7 @@ final class RunWorld: @unchecked Sendable {
     }
 }
 
-@Suite struct SafeTextTests {
+@Suite(.ownThreads) struct SafeTextTests {
     @Test func removesEscapeSequencesAndControls() {
         #expect(SafeText.clean("a\u{1B}[31mb\u{1B}[0m") == "ab")
         #expect(SafeText.clean("a\u{1B}]52;c;QQ==\u{1B}\\b") == "ab")
@@ -1039,7 +1040,7 @@ final class RunWorld: @unchecked Sendable {
     }
 }
 
-@Suite struct DaemonLauncherTests {
+@Suite(.ownThreads) struct DaemonLauncherTests {
     @Test func theDurationReads() {
         #expect(RunText.duration(5) == "5s")
         #expect(RunText.duration(754) == "12m 34s")
@@ -1071,7 +1072,7 @@ final class RunWorld: @unchecked Sendable {
 
 /// The notes of a run's summary, as `aviary run` and `aviary attach`
 /// print them before the result line.
-@Suite struct RunNoteLinesTests {
+@Suite(.ownThreads) struct RunNoteLinesTests {
     @Test func notesAreMadeSafeForTheTerminal() {
         var run = RunSummary(
             id: "run_01", projectId: "p", agentId: "claude-code", state: .completed, cwd: "/x",

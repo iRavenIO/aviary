@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -7,7 +8,7 @@ import Testing
 
 @testable import AviaryGateway
 
-@Suite struct RecordSinkTests {
+@Suite(.ownThreads) struct RecordSinkTests {
     /// A sink over a database in a fresh temporary home, never the real data folder.
     final class Fixture: Sendable {
         let home: URL

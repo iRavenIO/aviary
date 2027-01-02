@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -130,7 +131,7 @@ private func waitReadable(_ fd: Int32, milliseconds: Int32) -> Bool {
     return poll(&entry, 1, milliseconds) == 1
 }
 
-@Suite struct HelperSupervisorTests {
+@Suite(.ownThreads) struct HelperSupervisorTests {
     // MARK: Descriptors
 
     @Test func theChildSeesExactlyThePassedDescriptors() async throws {

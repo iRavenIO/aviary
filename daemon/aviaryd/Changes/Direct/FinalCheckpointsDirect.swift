@@ -28,7 +28,7 @@ extension FinalCheckpoints {
         }
         guard Self.directSnapshotEnabled(row?.effectiveConfig) else { return nil }
         let data = folders.data
-        let outcome = await Task.detached {
+        let outcome = await Task.detached(executorPreference: DiskWork.executor) {
             DirectSnapshot.take(
                 project: projectRoot.path, destination: data.baseline(run),
                 dataRoot: data.root, limit: limit)
@@ -108,7 +108,7 @@ extension FinalCheckpoints {
             return DirectChangeList(
                 snapshot: true, changes: [], note: "The changed files could not be listed.")
         }
-        let git = await Task.detached {
+        let git = await Task.detached(executorPreference: DiskWork.executor) {
             GitSensitiveCompare.changes(base: base, head: projectRoot.path)
         }.value
         for item in git {

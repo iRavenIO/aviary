@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -8,7 +9,7 @@ import Testing
 @testable import AviaryChanges
 
 /// At the service: the interrupted-apply refusal, and the delete of a finished run.
-@Suite struct ChangeServiceDeleteTests {
+@Suite(.ownThreads) struct ChangeServiceDeleteTests {
     /// Security negative test: while an apply of the run is interrupted, delete is refused and
     /// the run, its change set and its folder stay. After Finish it can be deleted.
     @Test func anInterruptedApplyRefusesTheDelete() async throws {

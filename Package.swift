@@ -68,7 +68,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryTelemetryTests",
-            dependencies: ["AviaryTelemetry"],
+            dependencies: ["AviaryTelemetry", "AviaryTestSupport"],
             path: "daemon/aviaryd/Telemetry/Tests"
         ),
         .target(
@@ -84,7 +84,7 @@ let package = Package(
             name: "AviaryGatewayTests",
             dependencies: [
                 "AviaryGateway", "AviaryStorage", "AviaryKit",
-                .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "GRDB", package: "GRDB.swift"), "AviaryTestSupport",
             ],
             path: "daemon/aviaryd/Gateway/Tests"
         ),
@@ -126,7 +126,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryImagesTests",
-            dependencies: ["AviaryImages"],
+            dependencies: ["AviaryImages", "AviaryTestSupport"],
             path: "daemon/aviaryd/Images/Tests"
         ),
         .target(
@@ -174,7 +174,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryRunsTests",
-            dependencies: ["AviaryRuns"],
+            dependencies: ["AviaryRuns", "AviaryTestSupport"],
             path: "daemon/aviaryd/Runs/Tests"
         ),
         .executableTarget(

@@ -1,6 +1,7 @@
 import AviaryCredentials
 import AviaryGateway
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -11,7 +12,7 @@ import Testing
 /// The data swap on the coordinator: it fails closed, a run's scope is fixed at
 /// its start, and the run scope goes with the run's deletion, not its end. Temporary
 /// folders and memory stores only.
-@Suite(.serialized) struct RunBrowserDataTests {
+@Suite(.serialized, .ownThreads) struct RunBrowserDataTests {
     final class Pushes: Sendable {
         let frames = Mutex<[GatewayBrowserCookies]>([])
     }

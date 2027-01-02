@@ -415,7 +415,8 @@ extension ChangeService {
         _ work: @escaping @Sendable () throws -> T
     ) async throws(AviaryError) -> T {
         do {
-            return try await Task.detached { try work() }.value
+            return try await Task.detached(executorPreference: DiskWork.executor) { try work() }
+                .value
         } catch let error as ApplyError {
             throw error.aviaryError
         } catch let error as AviaryError {

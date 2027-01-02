@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import AviaryWorkspace
 import CoreServices
 import Darwin
@@ -100,7 +101,7 @@ private struct SyncFixture {
     var comparing: MacCopyFolder { MacCopyFolder(mac: mac.path, baseline: base) }
 }
 
-@Suite(.serialized) struct MacCopySyncTests {
+@Suite(.serialized, .ownThreads) struct MacCopySyncTests {
     private func make(
         _ f: SyncFixture, folder: MacCopyFolder? = nil, exclude: [String] = [],
         start: Bool = true, timer: SyncTimer, _ notices: SyncNotices

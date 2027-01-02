@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -11,7 +12,7 @@ import Testing
 /// channel of a Running run open, calls work for a Running run with a guest of protocol 13 or
 /// later only, only the latest picture is kept, trace steps keep only the fixed attributes,
 /// and the lock reads as held only while the guest has it.
-@Suite(.serialized) struct RunBrowserTests {
+@Suite(.serialized, .ownThreads) struct RunBrowserTests {
     /// Backoff and write waits of a second or more pass in 20 ms, so a test sees a reopen and
     /// a write that times out without waiting.
     static let quickSleep: @Sendable (Duration) async throws -> Void = { duration in

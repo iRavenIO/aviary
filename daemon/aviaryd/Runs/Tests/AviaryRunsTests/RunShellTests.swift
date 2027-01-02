@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -9,7 +10,7 @@ import Testing
 
 /// Shell terminals on the coordinator: Running runs only, at most 8
 /// a run, closed with the run, never recorded, and an open shell keeps the run from standby.
-@Suite struct RunShellTests {
+@Suite(.ownThreads) struct RunShellTests {
     // MARK: Helpers
 
     private func until(_ condition: @Sendable () async -> Bool) async -> Bool {

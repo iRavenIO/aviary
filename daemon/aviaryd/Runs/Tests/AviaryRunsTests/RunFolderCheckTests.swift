@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import AviaryWorkspace
 import Foundation
 import Synchronization
@@ -36,7 +37,7 @@ final class HeldCheck: Sendable {
 }
 
 /// The check of a folder runs beside the coordinator, so a slow one holds up no other call.
-@Suite struct RunFolderCheckTests {
+@Suite(.ownThreads) struct RunFolderCheckTests {
     @Test func otherCallsAnswerWhileAFolderIsChecked() async throws {
         let w = World()
         let first = try await w.startRunning()

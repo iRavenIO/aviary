@@ -2,6 +2,7 @@ import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Synchronization
@@ -31,7 +32,7 @@ private final class PlanGateways: RunGateways {
 }
 
 /// Through the coordinator.
-@Suite struct HeadlessRunTests {
+@Suite(.ownThreads) struct HeadlessRunTests {
     static let headless = AgentDefinition.Launch.Headless(
         argv: ["claude", "-p", "--output-format", "json"], result: .claudeCodeJson,
         refusesWithoutAnswer: true)

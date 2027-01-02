@@ -1,6 +1,7 @@
 import AviaryKit
 import AviaryStorage
 import AviaryTelemetry
+import AviaryTestSupport
 import AviaryVM
 import Darwin
 import Foundation
@@ -75,7 +76,7 @@ final class FakeShellConnection: GuestConnection {
     private let closed = Mutex(false)
     var isClosed: Bool { closed.withLock { $0 } }
     func read(maxLength: Int) async throws(AviaryError) -> [UInt8] {
-        while !isClosed { try? await Task.sleep(for: .milliseconds(5)) }
+        while !isClosed { await steadyPause(.milliseconds(5)) }
         return []
     }
     func write(_ bytes: [UInt8]) async throws(AviaryError) {}
@@ -213,7 +214,7 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
 // MARK: Tests
 
 /// Image sessions: the session rows.
-@Suite struct ImageSessionDriverTests {
+@Suite(.ownThreads) struct ImageSessionDriverTests {
     private static let generator = ULIDGenerator()
     private static let agent = "claude-code"
 
@@ -258,7 +259,8 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
             driver = ImageSessionDriver(
                 folder: folder, store: store, host: host,
                 workspace: FakeSessionWorkspace(folder: folder), queue: queue,
-                gateways: gateways, freeBytes: free.function, clock: clock, idleLimit: idleLimit)
+                gateways: gateways, freeBytes: free.function, clock: clock, idleLimit: idleLimit,
+                sessions: OwnThreads.executor)
         }
 
         func plan(tag: String? = "web") -> ImageSessionPlan {
@@ -644,7 +646,7 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
         h.gateways.onRegister { id in
             // The cancel runs to its end inside the register, before the mark.
             let done = DispatchSemaphore(value: 0)
-            Task {
+            Task(executorPreference: OwnThreads.executor) {
                 try? await driver.cancel(id)
                 done.signal()
             }

@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Files given to a Running run: `RunFileInbox` and the
 /// coordinator's `inboxVM`. Every limit has a negative test.
-@Suite struct RunFileInboxTests {
+@Suite(.ownThreads) struct RunFileInboxTests {
     /// A share folder in a fresh temporary folder, and a place for source files beside it.
     final class Place {
         let root: URL

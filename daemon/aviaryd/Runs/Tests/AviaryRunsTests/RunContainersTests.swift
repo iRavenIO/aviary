@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Testing
 
@@ -6,7 +7,7 @@ import Testing
 
 /// Waits until `condition` holds. No time limit: the test run's own limit ends a hang.
 private func until(_ condition: @Sendable () async -> Bool) async {
-    while !(await condition()) { try? await Task.sleep(for: .milliseconds(5)) }
+    while !(await condition()) { await steadyPause(.milliseconds(5)) }
 }
 
 private let idA = "aaaaaaaaaaaa"

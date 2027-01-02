@@ -33,7 +33,8 @@ struct LiveMacSync: MacSyncServing {
         let roots = target.roots
         let gate = watchers.gate
         let forbidden = watchers.forbidden
-        let outcome = await Task.detached { () -> AviaryError? in
+        let outcome = await Task.detached(executorPreference: DiskWork.executor) {
+            () -> AviaryError? in
             do throws(AviaryError) {
                 try MacSyncTake.take(
                     run: run, roots: roots, path: relative, gate: gate, forbidden: forbidden)

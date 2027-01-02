@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -61,7 +62,7 @@ enum GoldenFixtures {
 }
 
 /// `aviary image golden` against the fake daemon.
-@Suite(.serialized) struct ImageGoldenCommandTests {
+@Suite(.serialized, .ownThreads) struct ImageGoldenCommandTests {
     // MARK: new and edit
 
     @Test func newWithYesCreatesAfterTheShellEnds() async throws {

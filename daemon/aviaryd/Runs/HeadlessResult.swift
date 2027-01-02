@@ -156,7 +156,9 @@ public enum HeadlessResult {
         }
         guard let output, let headless else { return result }
         let kept = output.taken()
-        let reading = await Task.detached { read(headless.result, kept.output) }.value
+        let reading = await Task.detached(executorPreference: DiskWork.executor) {
+            read(headless.result, kept.output)
+        }.value
         result.lastMessage = reading.lastMessage
         result.isError = reading.isError
         result.refusedToolCalls = reading.refusedToolCalls

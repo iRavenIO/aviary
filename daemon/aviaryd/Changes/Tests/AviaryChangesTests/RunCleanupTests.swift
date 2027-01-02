@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Darwin
 import Foundation
 import GRDB
@@ -9,7 +10,7 @@ import Testing
 @testable import AviaryChanges
 
 /// At the service: the clean-up of a run once its Changes are final.
-@Suite struct RunCleanupTests {
+@Suite(.ownThreads) struct RunCleanupTests {
     // MARK: Positive
 
     /// After an apply that decides the set, the working copy goes, the saved copies keep only

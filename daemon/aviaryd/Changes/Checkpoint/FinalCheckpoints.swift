@@ -281,7 +281,9 @@ public struct FinalCheckpoints: Sendable {
         let clock = ContinuousClock()
         let start = clock.now
         let folders = self.folders
-        let result: Result<CloneWalk.Report, any Error> = await Task.detached {
+        let result: Result<CloneWalk.Report, any Error> = await Task.detached(
+            executorPreference: DiskWork.executor
+        ) {
             Result {
                 try folders.clone(
                     run: run, parent: parent, name: "workspace", vmLocal: settings.vmLocal)

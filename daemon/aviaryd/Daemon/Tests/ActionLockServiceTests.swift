@@ -82,7 +82,7 @@ import Testing
         }
         let open = try await world.service.answer(
             ActionLockRequest(.unlock, authorization: Self.form))
-        #expect(open.isOpen && open.secondsLeft > 290)
+        #expect(open.isOpen && open.minutes == 5 && (1...300).contains(open.secondsLeft))
         #expect(try await !world.service.answer(ActionLockRequest(.lock)).isOpen)
         let kept = try await world.changes()
         #expect(kept.count == 2)

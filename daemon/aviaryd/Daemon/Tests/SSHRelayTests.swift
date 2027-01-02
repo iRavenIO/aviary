@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryTelemetry
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -77,7 +78,7 @@ private final class FakeGuest: HalfClosableConnection {
 
 /// The relay between a client's socket and the guest's SSH gate: the end of either side reaches
 /// the other (a guest whose sshd refused the login ended and the client waited for 30 minutes).
-@Suite struct SSHRelayTests {
+@Suite(.ownThreads) struct SSHRelayTests {
     private func readSome(_ descriptor: Int32, timeout: Int32 = 30_000) -> [UInt8]? {
         var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
         guard poll(&poller, 1, timeout) > 0 else { return nil }

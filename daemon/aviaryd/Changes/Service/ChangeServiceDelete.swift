@@ -48,7 +48,9 @@ extension ChangeService {
                 message: "The run's live changes are being listed. Try again in a moment.")
         }
         deletingRuns.insert(run)
-        if let hold = deleteHold { await Task.detached { hold() }.value }
+        if let hold = deleteHold {
+            await Task.detached(executorPreference: DiskWork.executor) { hold() }.value
+        }
         let remover = RunDelete(
             database: database, store: BlobStore(folder: data), data: data, longWrite: longWrite,
             removeLater: removeLater)

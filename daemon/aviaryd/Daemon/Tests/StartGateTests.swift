@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Testing
 
@@ -7,7 +8,7 @@ import Testing
 // The listener opens before the recovery; `hello` answers at once, every other call waits at
 // one gate. No test here reads a clock: the gate counts its waiters, and a test polls for that.
 
-@Suite struct StartGateTests {
+@Suite(.ownThreads) struct StartGateTests {
     @Test func aWaiterResumesWhenTheGateOpens() async throws {
         let gate = StartGate(starting: true)
         #expect(gate.isStarting)
@@ -85,7 +86,7 @@ private final class Answer: @unchecked Sendable {
     }
 }
 
-@Suite struct StartGateAPITests {
+@Suite(.ownThreads) struct StartGateAPITests {
     private func api(_ fixture: ServeFixture, _ gate: StartGate) -> DaemonAPI {
         DaemonAPI(services: fixture.services, state: ServeState(gate: gate))
     }
@@ -184,7 +185,7 @@ private final class Answer: @unchecked Sendable {
     }
 }
 
-@Suite struct SlowRecoveryServeTests {
+@Suite(.ownThreads) struct SlowRecoveryServeTests {
     @Test func helloSaysStartingDuringASlowRecoveryAndAnotherCallThenSucceeds() async throws {
         let hold = StartGate(starting: true)
         let fixture = try ServeFixture(runs: FakeRuns(recoverHold: hold))

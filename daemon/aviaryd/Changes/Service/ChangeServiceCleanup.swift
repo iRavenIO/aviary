@@ -83,7 +83,9 @@ extension ChangeService {
         } catch {
             // a refused path or failed file work is counted, so the start gives up
             // on a run whose clean-up keeps failing. A busy or refused run is not counted.
-            _ = await Task.detached { FolderTrim.recordFailure(data: data, run: run) }.value
+            _ = await Task.detached(executorPreference: DiskWork.executor) {
+                FolderTrim.recordFailure(data: data, run: run)
+            }.value
             throw error
         }
         // Set last: a clean-up cut short before this line is finished at the next start.
@@ -248,7 +250,7 @@ extension ChangeService {
         for id in ids {
             guard !isStopping, !Task.isCancelled else { break }
             guard let run = RunID(rawValue: id) else { continue }
-            let failed = await Task.detached {
+            let failed = await Task.detached(executorPreference: DiskWork.executor) {
                 FolderTrim.failedAttempts(data: data, run: run)
             }.value
             guard failed < Self.maxCleanupAttempts else { continue }

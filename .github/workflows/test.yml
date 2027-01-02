@@ -126,9 +126,6 @@ jobs:
       - name: Test
         run: |
           export AV_REMOTE="$PWD/.build/go/av-remote"
-          # Some tests hold a thread while they wait. The runner has three for all of them: with hundreds of tests at
-          # once each waits for the other.
-          export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=2
           scripts/ci-swift-test.sh 60 "$RUNNER_TEMP/swift.log"
           echo "Skipped by the tests themselves:"
           # Swift Testing marks a skipped test with an arrow, XCTest says it of the test case.

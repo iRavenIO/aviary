@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import AviaryWorkspace
 import Foundation
 import Synchronization
@@ -43,7 +44,7 @@ final class FakeCleanup: RunCleaning {
         calls.withLock { $0.append(seen) }
         callLog.withLock { $0 }?.add("cleanup.runEnded")
         while held.withLock({ $0 }), !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(5))
+            await steadyPause(.milliseconds(5))
         }
         if Task.isCancelled { cancelled.withLock { $0 = true } }
         return ["cleanup note"]

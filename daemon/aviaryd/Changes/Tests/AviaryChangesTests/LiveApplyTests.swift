@@ -1,5 +1,6 @@
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Darwin
 import Foundation
 import GRDB
@@ -11,7 +12,7 @@ import Testing
 // An apply of the live change set at a turn end, while the run goes on. Every
 // folder is in a temporary home. The turn signals are given to the gate by hand.
 
-@Suite(.serialized) struct LiveApplyTests {
+@Suite(.serialized, .ownThreads) struct LiveApplyTests {
     private let vm: VMID = "vm-001"
 
     /// The run is `running`, has a VM, and the VM's share workspace exists.
@@ -191,8 +192,8 @@ import Testing
         }
         // A bound in steps, not in time: the input task must reach the gate.
         var steps = 0
-        while f.service.applyGate.waitingCount(run: f.run) == 0, steps < 1_000_000 {
-            await Task.yield()
+        while f.service.applyGate.waitingCount(run: f.run) == 0, steps < 30_000 {
+            try await Task.sleep(for: .milliseconds(1))
             steps += 1
         }
         #expect(f.service.applyGate.waitingCount(run: f.run) == 1)

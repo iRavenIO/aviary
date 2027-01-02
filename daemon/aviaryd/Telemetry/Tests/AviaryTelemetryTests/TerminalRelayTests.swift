@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Foundation
 import Synchronization
@@ -47,7 +48,7 @@ final class RelayEvents: Sendable {
 }
 
 /// The relay over a socket pair standing in for the client.
-@Suite struct TerminalRelayTests {
+@Suite(.ownThreads) struct TerminalRelayTests {
     private struct Rig {
         let relay: TerminalRelay
         let client: GuestEnd
@@ -153,7 +154,7 @@ final class RelayEvents: Sendable {
         let total = 512
         let read = Mutex(0)
         let readerEnded = Mutex(false)
-        let reader = Task.detached { () -> Int in
+        let reader = Task.detached(executorPreference: OwnThreads.executor) { () -> Int in
             defer { readerEnded.withLock { $0 = true } }
             while read.withLock({ $0 }) < total, rig.client.blockingReadTerminal(.fromGuest) != nil
             {
@@ -255,7 +256,7 @@ final class GatedLink: TerminalGuestLink {
 }
 
 /// The relay: cut and failed clients.
-@Suite struct TerminalRelayReviewTests {
+@Suite(.ownThreads) struct TerminalRelayReviewTests {
     // MARK: A finished leg forwards nothing more
 
     @Test func aFinishedLegForwardsNothingMoreFromItsRead() async throws {

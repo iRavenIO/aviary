@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTestSupport
 import Darwin
 import Dispatch
 import Synchronization
@@ -12,7 +13,7 @@ import Testing
 /// Every blocking socket call of a test runs on a Dispatch queue (`blocking`), never on the
 /// cooperative pool, so it cannot starve the tests beside it. A time limit here only ends a
 /// test that hangs; no result rests on one.
-@Suite struct PortRelayTests {
+@Suite(.ownThreads) struct PortRelayTests {
     static let runId = "r_01JAAAAAAAAAAAAAAAAAAAAAAA"
 
     /// Runs `body` on a Dispatch queue and waits for it without holding a cooperative thread.
