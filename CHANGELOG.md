@@ -5,6 +5,8 @@ What each version brings for a person who uses Aviary, newest first.
 ## 0.15.1
 
 - Deleting a run works again while the lock is open. 0.15.0 refused it and showed no password dialog.
+- **Preview of the cluster edition:** a run on a cluster can start Claude Code or Codex from its definition, with a terminal or
+  with nobody there, and sign it in with a sealed key. It was not tried in a pod yet.
 
 ## 0.15.0
 

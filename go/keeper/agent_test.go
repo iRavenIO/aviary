@@ -79,6 +79,9 @@ func TestAnAgentStarts(t *testing.T) {
 			if (one.id == "claude-code") != strings.Contains(s.Form, `".claude.json"`) {
 				t.Errorf("the form: %q", s.Form)
 			}
+			if got := b.k.calls.main.about.Argv; !slices.Equal(got, []string{one.id}) {
+				t.Errorf("the list of programs names %q", got)
+			}
 			b.over()
 			if strings.Contains(b.core.text(), "hello") {
 				t.Error("the prompt is in the log")
@@ -108,6 +111,13 @@ func TestAnAgentThatCannotStart(t *testing.T) {
 	}
 	if _, err := agentOf(r, ""); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
 		t.Errorf("a keeper without definitions: %v", err)
+	}
+	asRoot, _, err := run.ParseRequest([]byte(agentBody("codex", "terminal", `{"run.guest.user":"root"}`, "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (Config{Request: asRoot, Root: true, Run: run.Run{Level: "container"}}).check(); !errors.Is(err, &run.Error{Code: run.NotOffered}) {
+		t.Errorf("an agent as root: %v", err)
 	}
 	for name, value := range map[string]string{
 		"an effort it does not have": `{"run.agent.effort":"endless"}`, "a model that is an option": `{"run.agent.model":"--yes"}`,
@@ -155,7 +165,7 @@ func TestTheSignInOfAnAgent(t *testing.T) {
 	if err := a.take(map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := a.start("", nil, false); err != nil || !slices.Contains(s.Argv, `model_provider="aviary"`) {
+	if s, err := a.start("", nil); err != nil || !slices.Contains(s.Argv, `model_provider="aviary"`) {
 		t.Errorf("without the arguments of the sign-in: %q %v", s.Argv, err)
 	}
 	if err := a.take(map[string]any{keyAgentSignIn: "chatgpt-mac"}); err == nil {
