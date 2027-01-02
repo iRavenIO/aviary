@@ -16,12 +16,16 @@ import (
 )
 
 const (
-	noHookSet = "none"
-	// foldable is the one decoder whose requests av-proxy can fold.
-	foldable     = "anthropic-messages"
+	noHookSet    = "none"
 	mostHookSet  = 16 << 10
 	mostModeNews = 64 // a guest could change its mode without an end
 )
+
+// foldable says whether av-proxy can fold the requests of the agent. It needs the token use that its decoder reads, and the
+// definition names the decoder as the reader of it.
+func foldable(d *agentdef.Definition) bool {
+	return d.Context != nil && d.Context.Usage != "" && d.Context.Usage == d.Decoder
+}
 
 // governed is what the settings of a run and its policy say about the files of root that its agent gets.
 type governed struct {
@@ -54,7 +58,7 @@ func (a *agent) govern(settings map[string]any, skips bool, p *policy.Policy) (g
 		g.hookSet, g.managed.HookSet = name, text
 	}
 	if fold, set := settings[keyAgentFold].(string); set && fold != agentdef.FoldOff {
-		if a.definition.Decoder != foldable {
+		if !foldable(a.definition) {
 			return g, notHere(keyAgentFold, "the requests of this agent cannot be folded")
 		}
 		g.fold = fold
