@@ -170,6 +170,9 @@ type SecretRequest struct {
 	Name   string        `json:"name"`
 	Use    SecretUse     `json:"use"`
 	Source *SecretSource `json:"source,omitempty"`
+	// OnMac says that nobody sends the value: the Mac of the person adds it to each request, at the other end of the run's line. The
+	// keeper sets it from the definition of the agent, and no request can.
+	OnMac bool `json:"-"`
 }
 
 // SecretUse is a slot of an agent's definition, or hosts and a header.

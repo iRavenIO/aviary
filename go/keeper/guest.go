@@ -683,7 +683,10 @@ func (m *machine) Start(ctx context.Context, p run.Program) error {
 		if err != nil {
 			return err
 		}
-		msg.Argv, msg.Form, env = s.Argv, a.form, s.Environment
+		if msg.Form, err = a.formFor(s.Environment); err != nil {
+			return err
+		}
+		msg.Argv, env = s.Argv, s.Environment
 	}
 	if msg.Dir == "" {
 		msg.Dir = DefaultDir

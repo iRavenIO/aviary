@@ -150,7 +150,7 @@ func TestTheSignInOfAnAgent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := a.signIn(r.Secrets)
+		out, err := a.signIn(r.Secrets, r.Line)
 		if err == nil && r.Secrets[0].Use.Slot == "" {
 			t.Error("the request was changed")
 		}
@@ -196,7 +196,7 @@ func TestTheRulesOfTheSignIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Secrets, err = a.signIn(r.Secrets); err != nil {
+		if r.Secrets, err = a.signIn(r.Secrets, r.Line); err != nil {
 			t.Fatal(err)
 		}
 		terms, _, err := settings{most: 60, agent: a, cluster: doc}.fold(r, live)
@@ -207,7 +207,7 @@ func TestTheRulesOfTheSignIn(t *testing.T) {
 		if err != nil {
 			return start, err
 		}
-		p, err := planOf(r.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny)
+		p, err := planOf(r.Secrets, nil, start.Mode, start.Policy.Rules, start.Policy.Deny)
 		start.Policy.Rules = p.rules
 		return start, err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/iRavenIO/aviary/gateway/pod"
 	"github.com/iRavenIO/aviary/go/agentdef"
+	"github.com/iRavenIO/aviary/go/line"
 	"github.com/iRavenIO/aviary/go/link"
 	"github.com/iRavenIO/aviary/go/policy"
 	"github.com/iRavenIO/aviary/go/run"
@@ -47,8 +48,9 @@ type agent struct {
 	prompted   bool
 	hookSets   string // the folder of the hook sets, beside that of the definitions
 	governed   governed
-	builtIn    string     // the file of the built-in rules, beside them
-	rules      []pod.Rule // those of its sign-in
+	builtIn    string      // the file of the built-in rules, beside them
+	rules      []pod.Rule  // those of its sign-in
+	file       *signInFile // the file of the agent's home that holds its placeholder, or nil
 }
 
 // agentOf reads the definition of the run's agent in folder.
@@ -98,8 +100,9 @@ func agentOf(r run.Request, folder string) (*agent, error) {
 }
 
 // signIn puts the host, the header and the variable of the agent's definition in the place of a slot. The definition and
-// not the request says where such a secret goes.
-func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
+// not the request says where such a secret goes. A way that reads the sign-in of a Mac needs the line of the run: the Mac makes those
+// calls, and the value never comes here.
+func (a *agent) signIn(asked []run.SecretRequest, mac *run.LineRequest) ([]run.SecretRequest, error) {
 	out := slices.Clone(asked)
 	for i, s := range out {
 		if s.Use.Slot == "" && s.Use.Choice == "" {
@@ -109,13 +112,14 @@ func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
 			return nil, refused("secrets", "A command has no slot. Name a host and a header.")
 		}
 		slot, way, ok := a.definition.Way(s.Use.Slot, s.Use.Choice)
+		onMac := way.Setup.HostKeychain != "" || way.Setup.HostFile != ""
 		switch {
 		case !ok:
 			return nil, refused("secrets", "The agent has no such way to sign in.")
 		case s.Source != nil:
 			return nil, refused("secrets", "A slot takes a sealed value. A Kubernetes Secret needs a host and a header.")
-		case way.Setup.HostKeychain != "" || way.Setup.HostFile != "":
-			return nil, refused("secrets", "This way to sign in needs the Mac, and the run has no line to one.")
+		case onMac && (mac == nil || !slices.Contains(mac.Channels, string(line.Model))):
+			return nil, refused("secrets", "This way to sign in needs the Mac, and the run has no line to one for the calls to the model.")
 		case a.choices.SignIn != "":
 			return nil, refused("secrets", "An agent signs in once.")
 		}
@@ -123,7 +127,11 @@ func (a *agent) signIn(asked []run.SecretRequest) ([]run.SecretRequest, error) {
 		if err != nil {
 			return nil, err
 		}
+		if a.file, err = signInFileOf(way); err != nil {
+			return nil, err
+		}
 		a.choices.SignIn, a.rules = way.ID, rules
+		out[i].OnMac = onMac
 		out[i].Use = run.SecretUse{Hosts: slot.Hosts, Header: strings.ToLower(way.Header), Format: way.Format, Variable: way.Env}
 	}
 	return out, nil

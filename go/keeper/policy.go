@@ -182,7 +182,7 @@ func (s settings) fold(r run.Request, live bool) (run.Terms, askRules, error) {
 		return t, askRules{}, nil
 	}
 	// And so does a secret that cannot be carried out: nothing has started yet.
-	if _, err := planOf(r.Secrets, start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil {
+	if _, err := planOf(r.Secrets, s.agent.tails(), start.Mode, start.Policy.Rules, start.Policy.Deny); err != nil {
 		return run.Terms{}, askRules{}, err
 	}
 	if err := cloneBesideSecret(r); err != nil {
